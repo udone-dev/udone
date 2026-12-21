@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The docs are reorganized for learning: grouped navigation (Start here, Core workflow, Reference, Why udone), task-first guides with shorter steps, an "On this page" index on long pages, and a dedicated Changelog page.
+
 ## [v0.6.1] - 2026-12-19
 
 ### Changed
