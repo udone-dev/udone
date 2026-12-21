@@ -42,7 +42,6 @@ export default function DocsLayout(props: { page: DocsPage }) {
       </nav>
       <article class={["docs-article", { "is-wide": Boolean(props.page.wide) }]} ref={(element) => (article = element)}>
         <h1>{props.page.title}</h1>
-        <Show when={props.page.since}>{(since) => <span class="since">v{since()}+</span>}</Show>
         <Dynamic component={props.page.view} />
         <Show when={next()}>
           {(page) => (
