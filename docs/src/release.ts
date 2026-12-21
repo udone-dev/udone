@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 // them. Anything about something new says the version it came in, with
 // data-since="0.2.0" on an element, or since on a page in pages.tsx, and shows
 // once that version is the latest release. The stylesheet hides an element with
-// data-since until it is marked data-released, and writes the version on it.
+// data-since until it is marked data-released.
 
 const api = "https://api.github.com/repos/udone-dev/udone/releases/latest";
 
@@ -21,8 +21,7 @@ export function loadLatestRelease() {
 }
 
 // released reports whether to show what came in the version since, when version
-// is the latest release. Without an answer from GitHub it shows everything: the
-// version written on it still tells.
+// is the latest release. Without an answer from GitHub it shows everything.
 export function released(since: string | undefined, version: string | undefined): boolean {
   if (since === undefined) return true;
   if (version === undefined) return false;

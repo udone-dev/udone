@@ -402,25 +402,9 @@ td:first-child {
   margin: 0;
 }
 
-/* ---------- Version a feature came in (see release.ts) ---------- */
+/* ---------- Unreleased docs (see release.ts) ---------- */
 [data-since]:not([data-released]) {
   display: none;
-}
-
-.since,
-[data-since]:not(dd)::before {
-  display: inline-block;
-  margin-right: var(--space-2);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--text-dim);
-  font-size: 0.75rem;
-  font-weight: 400;
-}
-
-[data-since]:not(dd)::before {
-  content: "v" attr(data-since) "+";
 }
 
 /* ---------- Docs ---------- */
