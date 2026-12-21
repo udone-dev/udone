@@ -42,7 +42,7 @@ const commands: readonly Command[] = [
         Writes the app as static files for any host and base path: the app's modules bundled into
         one file per page, and each package file minified into the output, so the page loads
         nothing from a third party. Fails when js.lock or js.importmap.json is out of date; never
-        rewrites them.
+        rewrites them. See <a href="/deploying">Deploying</a>.
       </>
     ),
   },

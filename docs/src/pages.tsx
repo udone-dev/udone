@@ -1,6 +1,7 @@
 import type { Component } from "solid-js";
 import GettingStarted from "./GettingStarted.tsx";
 import Commands from "./Commands.tsx";
+import Deploying from "./Deploying.tsx";
 import PackageManagement from "./PackageManagement.tsx";
 import SupplyChain from "./SupplyChain.tsx";
 import DevServer from "./DevServer.tsx";
@@ -26,6 +27,7 @@ export interface DocsPage {
 export const docsPages: readonly DocsPage[] = [
   { slug: "getting-started", title: "Getting started", view: GettingStarted },
   { slug: "commands", title: "Commands", view: Commands },
+  { slug: "deploying", title: "Deploying", view: Deploying },
   { slug: "packages", title: "Package management", view: PackageManagement },
   { slug: "supply-chain", title: "Supply chain", view: SupplyChain },
   { slug: "dev-server", title: "Dev server and HMR", view: DevServer },
