@@ -531,7 +531,7 @@ export default function App() {
               goHome();
             }}
           >
-            <img class="brand-logo" src={logo} alt="udone" width="1299" height="484" />
+            <img class="brand-logo" src={logo} alt="udone" width="1196" height="484" />
             <span class="pill">Play</span>
           </a>
           <Show when={view() === "ide"}>
