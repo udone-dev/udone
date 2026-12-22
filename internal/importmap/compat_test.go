@@ -1,8 +1,10 @@
 package importmap
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -221,6 +223,48 @@ func TestMake_SheetImportsPackageSheet_LeftAlone(t *testing.T) {
 			require.NoError(t, err)
 			assert.Empty(t, made.Styles)
 			assert.NotContains(t, made.Integrity, "greet@1.0.0/style.css")
+		})
+	}
+}
+
+// A package's sheet that Tailwind inlines is not served, but the files it
+// refers to are, for tailwind.PackageURLs to point its url()s at: those of
+// the sheets it @imports too. tailwindcss's own sheets are not walked.
+func TestMake_TailwindInlinesPackageSheet(t *testing.T) {
+	tests := map[string]struct {
+		files map[string]string // of the app
+		// plain is whether the sheet that @imports it is a plain sheet too,
+		// which the page may link, and which dev and build point at it.
+		plain bool
+	}{
+		"in a sheet Tailwind compiles": {files: map[string]string{
+			"src/main.ts":   `import "./style.css";`,
+			"src/style.css": `@import "greet/all.css"; @import "tailwindcss";`,
+		}},
+		"in a partial of one": {files: map[string]string{
+			"src/main.ts":   `import "./style.css";`,
+			"src/style.css": `@import "./fonts.css"; @import "tailwindcss";`,
+			"src/fonts.css": `@import url(greet/all.css) layer(base);`,
+		}, plain: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app, pkgDir := sheetApp(t, tt.files)
+			require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "greet", "all.css"), []byte(`@import "./style.css"; @font-face { font-family: Bold; src: url("./bold.woff2?v=1") format("woff2"), url(https://cdn.example/x.woff2) }`), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "greet", "bold.woff2"), []byte("bold"), 0o644))
+			c := jsx.Compiler{ImportSource: "react"}
+
+			made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, nil, []string{tailwind.Plugin})
+
+			require.NoError(t, err)
+			for _, m := range []Map{made.Map, made.Production} {
+				assert.Contains(t, m.Integrity, "greet@1.0.0/bold.woff2")
+				assert.Contains(t, m.Integrity, "greet@1.0.0/font.woff2", "of the sheet it @imports")
+				if !tt.plain {
+					assert.Equal(t, []string{"greet@1.0.0/bold.woff2", "greet@1.0.0/font.woff2"}, slices.Sorted(maps.Keys(m.Integrity)), "the fonts, not the sheets")
+					assert.Empty(t, m.Styles)
+				}
+			}
 		})
 	}
 }

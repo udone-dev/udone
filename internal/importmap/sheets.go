@@ -1,12 +1,14 @@
 package importmap
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -151,4 +153,93 @@ func (r *Map) Sheet(app fs.FS, name string, css []byte, url func(file string) st
 		last = end
 	}
 	return append(out, css[last:]...), errors.Join(errs...)
+}
+
+// inlinedSheets gives the packages' sheets that Tailwind inlines into the
+// sheets it compiles, with the URL of each url() in them, by the sheet's file
+// below pkgDir: those that a sheet Tailwind compiles, or a partial of one,
+// @imports by a bare specifier, and the sheets they @import in turn, as
+// Tailwind follows them. tailwindcss's own are left out, as they refer to no
+// file. A specifier that resolves to no sheet is left to Tailwind to report.
+func inlinedSheets(appDir, pkgDir string) (map[string][]string, error) {
+	if pkgDir == "" {
+		return nil, nil
+	}
+	app := os.DirFS(appDir)
+	tracked, err := tailwind.TrackedSheets(app)
+	if err != nil {
+		return nil, err
+	}
+	var specifiers []string
+	for name := range tracked {
+		css, err := fs.ReadFile(app, name)
+		if err != nil {
+			continue // a partial that a sheet @imports and that is not there, which Tailwind reports
+		}
+		for _, at := range tailwind.ImportURLs(css) {
+			specifier := string(css[at[0]:at[1]])
+			if PackageImport(app, name, specifier) && !ofTailwind(specifier) && !slices.Contains(specifiers, specifier) {
+				specifiers = append(specifiers, specifier)
+			}
+		}
+	}
+	if len(specifiers) == 0 {
+		return nil, nil
+	}
+	slices.Sort(specifiers)
+	var entry strings.Builder
+	for _, specifier := range specifiers {
+		fmt.Fprintf(&entry, "@import %q;\n", specifier)
+	}
+	type resolving struct{}
+	plugin := api.Plugin{Name: "udone-inlined-sheets", Setup: func(b api.PluginBuild) {
+		b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+			external := api.OnResolveResult{Path: args.Path, External: true}
+			if _, ok := args.PluginData.(resolving); ok {
+				return api.OnResolveResult{}, nil
+			}
+			if args.Kind != api.ResolveCSSImportRule || strings.HasPrefix(args.Path, "/") || strings.ContainsAny(args.Path, ":?#") || ofTailwind(args.Path) {
+				return external, nil
+			}
+			found := b.Resolve(args.Path, api.ResolveOptions{ResolveDir: args.ResolveDir, Kind: args.Kind, PluginData: resolving{}})
+			if len(found.Errors) > 0 {
+				return external, nil
+			}
+			return api.OnResolveResult{Path: found.Path}, nil
+		})
+	}}
+	result := api.Build(api.BuildOptions{
+		Stdin:         &api.StdinOptions{Contents: entry.String(), ResolveDir: pkgDir, Loader: api.LoaderCSS},
+		AbsWorkingDir: pkgDir,
+		NodePaths:     []string{pkgDir},
+		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
+		LogLevel: api.LogLevelSilent,
+		Plugins:  []api.Plugin{plugin},
+	})
+	if len(result.Errors) > 0 {
+		return nil, fmt.Errorf("the packages' sheets that Tailwind inlines: %s", result.Errors[0].Text)
+	}
+	var meta metafile
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return nil, err
+	}
+	inlined := map[string][]string{}
+	for file, input := range meta.Inputs {
+		if !filepath.IsLocal(file) || path.Ext(file) != ".css" {
+			continue // the entry, which is no file
+		}
+		urls := []string{}
+		for _, imp := range input.Imports {
+			if imp.Kind == "url-token" {
+				urls = append(urls, imp.Path)
+			}
+		}
+		inlined[file] = urls
+	}
+	return inlined, nil
+}
+
+// ofTailwind reports whether specifier names tailwindcss or a file of it.
+func ofTailwind(specifier string) bool {
+	return PackageName(specifier) == "tailwindcss"
 }
