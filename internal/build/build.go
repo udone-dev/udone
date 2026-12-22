@@ -213,7 +213,8 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 // pageLinks checks the links by which index.html loads files of the app
 // against what build writes (reach.MissingLinks). A file the app has where
 // udone does not serve it from, as under Vite's public/, is an error; one it
-// does not have is a warning, as the host may serve it.
+// does not have is a warning, as the host may serve it. A file of a local
+// package, which build writes below localpkg.Prefix, is the app's.
 func pageLinks(appDir string) (warnings []string, err error) {
 	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -222,8 +223,15 @@ func pageLinks(appDir string) (warnings []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	locals, err := localpkg.Read(appDir)
+	if err != nil {
+		return nil, err
+	}
 	var misplaced []error
 	for _, m := range reach.MissingLinks(os.DirFS(appDir), page) {
+		if _, ok := localFile(locals, m.File); ok {
+			continue
+		}
 		if m.Misplaced {
 			misplaced = append(misplaced, errors.New(m.String()))
 			continue
@@ -608,16 +616,8 @@ func (c *copier) copy(name string) (reach.File, error) {
 // is named; what dev does not serve of it, as its package.json or what is in
 // a node_modules, is skipped.
 func (c *copier) copyLocal(name string) error {
-	file, ok := localpkg.File(c.joiner.locals, name)
+	file, ok := localFile(c.joiner.locals, name)
 	if !ok {
-		return nil
-	}
-	_, rel, ok := localpkg.Holding(c.joiner.locals, file)
-	if !ok || compat.HiddenAppPath(rel) {
-		return nil
-	}
-	info, err := os.Stat(file)
-	if err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
 	content, err := os.ReadFile(file)
@@ -625,6 +625,22 @@ func (c *copier) copyLocal(name string) error {
 		return err
 	}
 	return c.write(name, name, copied{content: content})
+}
+
+// localFile is the path on disk of the file of a local package at name,
+// below localpkg.Prefix, if dev serves it: not its package.json, nor what is
+// in a node_modules.
+func localFile(locals []localpkg.Package, name string) (string, bool) {
+	file, ok := localpkg.File(locals, name)
+	if !ok {
+		return "", false
+	}
+	_, rel, ok := localpkg.Holding(locals, file)
+	if !ok || compat.HiddenAppPath(rel) {
+		return "", false
+	}
+	info, err := os.Stat(file)
+	return file, err == nil && info.Mode().IsRegular()
 }
 
 // styleModule writes what an import of the style sheet by a copied module

@@ -2221,12 +2221,12 @@ func TestBuild_LocalPackage(t *testing.T) {
 
 // A local package's assets are written below udone's prefix, as dev serves
 // them, whether the app imports one by the package's name, the package's
-// module imports one, or names one by its URL.
+// module imports one, names one by its URL, or index.html links one there.
 func TestBuild_LocalPackageAssets(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
-		"index.html":   `<!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
+		"index.html":   `<link rel="icon" href="/@udone/local/@acme/brand/favicon.svg"><!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
 		"package.json": `{"dependencies": {"@acme/brand": "file:../brand"}}`,
 		"js.lock":      testLock,
 		"src/main.tsx": `import logo from "@acme/brand/logo.svg"; import { icon, data, words } from "@acme/brand"; console.log(logo, icon, data, words);`,
@@ -2236,21 +2236,24 @@ func TestBuild_LocalPackageAssets(t *testing.T) {
 		"brand/mod.ts": `import icon from "./icon.png"; import words from "./words.json" with { type: "json" };
 export const data = new URL("./data.txt", import.meta.url).href;
 export { icon, words };`,
-		"brand/logo.svg":   "<svg>logo</svg>",
-		"brand/icon.png":   "png",
-		"brand/data.txt":   "data",
-		"brand/words.json": `{"hi": "there"}`,
-		"brand/unused.svg": "<svg/>",
+		"brand/logo.svg":    "<svg>logo</svg>",
+		"brand/icon.png":    "png",
+		"brand/data.txt":    "data",
+		"brand/words.json":  `{"hi": "there"}`,
+		"brand/unused.svg":  "<svg/>",
+		"brand/favicon.svg": "<svg>icon</svg>",
 	} {
 		apptest.Write(t, filepath.Join(filepath.Dir(app), filepath.FromSlash(name)), content)
 	}
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
+	warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, false, nil, nil)
 
+	require.NoError(t, err)
+	assert.Empty(t, warnings, "index.html's link is to a file the output has")
 	_, main := readHashed(t, out, "src/main.js")
 	local := "@udone/local/@acme/brand/"
-	for file, content := range map[string]string{"logo.svg": "<svg>logo</svg>", "icon.png": "png", "data.txt": "data", "words.json": `{"hi": "there"}`} {
+	for file, content := range map[string]string{"favicon.svg": "<svg>icon</svg>", "logo.svg": "<svg>logo</svg>", "icon.png": "png", "data.txt": "data", "words.json": `{"hi": "there"}`} {
 		got, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(local+file)))
 		require.NoError(t, err, file)
 		assert.Equal(t, content, string(got), file)

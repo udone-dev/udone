@@ -470,7 +470,9 @@ export default function PackageManagement() {
       </div>
       <p data-since="0.7.0">
         <code>dev</code> serves it below <code>/@udone/local/&lt;name&gt;/</code>, and{" "}
-        <code>build</code> writes it there in the output, as it is, when the app refers to it.
+        <code>build</code> writes it there in the output, as it is, when the app refers to it.{" "}
+        <code>index.html</code> links one at that URL, as a favicon:{" "}
+        <code>&lt;link rel="icon" href="/@udone/local/@acme/brand/favicon.svg"&gt;</code>.
       </p>
 
       <h2>Verification</h2>
