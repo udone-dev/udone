@@ -19,6 +19,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -33,6 +34,10 @@ import (
 // Options say what to prerender and with which browser.
 type Options struct {
 	OutDir string // the built app
+	// Base is the path the app is built to be served at, as udone build
+	// -base gives it: "/", a path such as "/app/", or "./" for URLs
+	// relative to the page. The app is served there to render.
+	Base string
 	// Paths are pages to render though no link may reach them, as "/404".
 	Paths []string
 	// RendersInPlace says that the app draws in place of what its element
@@ -103,8 +108,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if err != nil {
 		return rep, err
 	}
-	origin := "http://" + ln.Addr().String()
-	srv := &http.Server{Handler: site{dir: o.OutDir, shell: string(content)}, ReadHeaderTimeout: 10 * time.Second}
+	// The pages are rendered at the app's path, which the links are read
+	// against, escaped as the browser gives them, as /%E3%82%A2/ for /ア/.
+	root := o.root()
+	at := (&url.URL{Scheme: "http", Host: ln.Addr().String(), Path: root}).String()
+	srv := &http.Server{Handler: below(root, site{dir: o.OutDir, shell: string(content)}), ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	defer func() {
@@ -121,8 +129,8 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, nil
 	}
 	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
-		return render(ctx, b, origin+p, s.mounts)
-	}, origin, o.OutDir)
+		return render(ctx, b, at+p, s.mounts)
+	}, at, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
 	// a warning, not a failed build.
 	if err := b.Stop(); err != nil {
@@ -146,8 +154,9 @@ type crawled struct {
 // on, until there is no new one or max have been taken, a few at once. Each
 // page's links are followed as soon as it is rendered, so a slow page holds
 // up no other. A link to a file below dir that is not index.html is not a
-// page. The results are in the order of their paths.
-func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), origin, dir string) ([]crawled, []string) {
+// page. Links are read against at, the URL the app is served at (see
+// pageLink). The results are in the order of their paths.
+func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
 	var queue []string
 	taken := 0 // pages queued or rendered
@@ -189,7 +198,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		links := slices.Clone(c.result.links)
 		slices.Sort(links)
 		for _, href := range links {
-			if p, ok := pageLink(href, origin); ok {
+			if p, ok := pageLink(href, at); ok {
 				add(p)
 			}
 		}
@@ -214,13 +223,44 @@ func isFile(dir, p string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// root is the path the app is served at, without its trailing slash: "" for
+// the root of the host, and for URLs relative to the page.
+func (o Options) root() string {
+	if !strings.HasPrefix(o.Base, "/") {
+		return ""
+	}
+	return strings.TrimSuffix(o.Base, "/")
+}
+
+// below serves h at the path root, as "/app", to which the paths h is given
+// are relative; elsewhere, nothing.
+func below(root string, h http.Handler) http.Handler {
+	if root == "" {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := within(r.URL.Path, root)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path, r2.URL.RawPath = p, ""
+		h.ServeHTTP(w, r2)
+	})
+}
+
 // write writes each page that rendered into its file, and each that did not
 // as it was built, with a warning.
 func write(o Options, s shell, results []crawled, rep *Report) error {
-	takeOver := ""
+	takeOver, takeOverURL := "", ""
 	if !o.RendersInPlace {
 		sum := sha256.Sum256([]byte(takeOverScript))
 		takeOver = "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
+		// Below the base, as the build's URLs: from a path, as a host may
+		// answer with the page at / for a page deeper down; from ./,
+		// relative to the output (see fromPage).
+		takeOverURL = o.Base + takeOver
 	}
 	for _, c := range results {
 		file, depth, err := outputFile(c.path)
@@ -242,7 +282,7 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(s.write(depth, r, takeOver)), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(s.write(depth, r, takeOverURL)), 0o644); err != nil {
 			return err
 		}
 	}

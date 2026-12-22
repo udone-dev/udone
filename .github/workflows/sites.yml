@@ -69,7 +69,7 @@ jobs:
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" play/src/wasm/wasm_exec.js
           udone build site
           for demo in solid react preact; do
-            udone build -out "site/dist/demo/$demo" "demos/$demo"
+            udone build -base "/demo/$demo/" -out "site/dist/demo/$demo" "demos/$demo"
           done
           udone build docs
           udone build play
