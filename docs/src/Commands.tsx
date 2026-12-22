@@ -6,7 +6,7 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone check [flags] [DIR]
-udone test [flags] [DIR]
+udone test [flags] [DIR] [FILE...]
 udone shot [flags] [DIR] [ROUTE...]
 udone env [flags] [DIR]
 udone tidy [flags] [DIR]
@@ -70,7 +70,8 @@ const commandGroups: readonly CommandGroup[] = [
         name: "test",
         body: (
           <>
-            Runs the tests below src in a headless browser. See <a href="/testing">Testing (udone test)</a>.
+            Runs the tests below src in a headless browser, or only those of each FILE named. See{" "}
+            <a href="/testing">Testing (udone test)</a>.
           </>
         ),
         since: "0.6.0",

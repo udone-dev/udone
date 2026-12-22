@@ -378,6 +378,26 @@ func TestHiddenAppPath(t *testing.T) {
 	}
 }
 
+func TestIsTestName(t *testing.T) {
+	tests := map[string]bool{
+		"a_test.ts":                   true,
+		"src/ui/a.test.tsx":           true,
+		`src\ui\a.spec.js`:            true, // as Windows writes it
+		"../app/src/a_test.mjs":       true,
+		"a.ts":                        false,
+		"src":                         false,
+		"my-app":                      false,
+		"a.test.d.ts":                 false,
+		"src/features/chat/":          false,
+		"src/__snapshots__/a_test.md": false,
+	}
+	for name, want := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, want, IsTestName(name))
+		})
+	}
+}
+
 func TestIsTest(t *testing.T) {
 	tests := map[string]bool{
 		"src/a_test.ts":          true,

@@ -20,6 +20,10 @@ test("increments on click", () => {
   assertEquals(root.textContent, "Count: 1");
 });`;
 
+const named = `udone test src/features/chat/parse_test.ts
+udone test src/features/chat/*_test.ts
+udone test -run '^parses' my-app my-app/src/parse_test.ts`;
+
 const output = `$ udone test
 ok  	src/math_test.ts	0.369s
 ok  	src/ui/dom.test.ts	0.406s`;
@@ -76,6 +80,13 @@ export default function Testing() {
         in <code>deno test</code>: it throws, leaves a step unawaited, or a timer it started throws
         after it ended. Tests cannot read the file system yet.
       </p>
+      <p data-since="0.7.0">
+        To run some files only, name them after the app's directory, if any, as a shell completes
+        them; a glob covers a directory. udone reads no other file. <code>-run</code> still narrows
+        by name within them, and <code>-inspect</code> pauses only on them. A name that is not a
+        test file of the app is an error.
+      </p>
+      <CodeBlock code={named} label="Some files" />
 
       <h2>Timers, workers and audio</h2>
       <p>
