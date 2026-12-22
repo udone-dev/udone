@@ -51,9 +51,9 @@ import (
 // module scripts must import none of them.
 //
 // Minifying takes out what esbuild calls legal comments, such as React's
-// @license header, which licenses gathers by package for one file of the
-// output, so that the page does not download them. Files that are not
-// JavaScript are copied as they are.
+// @license header, which shake gathers by package for one file of the
+// output from the files whose code the output holds, so that the page does
+// not download them. Files that are not JavaScript are copied as they are.
 func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importmap.Map, page []byte) (*hostedPackages, error) {
 	files := slices.Sorted(maps.Keys(made.Integrity))
 	effects, err := readSideEffects(pkgDir, files)
@@ -116,7 +116,7 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 	wg.Wait()
 	codes := make(map[string][]byte, len(files))
 	bodies := map[string][]byte{}  // each CommonJS file's code, minified
-	legal := map[string][]string{} // the legal comments of each package, by packageDir
+	legal := map[string][]string{} // the legal comments of each file
 	for i, file := range files {
 		switch r := results[i]; {
 		case r.err != nil:
@@ -126,18 +126,20 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 		default:
 			codes[file] = r.code
 		}
-		legal[packageDir(file)] = append(legal[packageDir(file)], results[i].legal...)
+		legal[file] = results[i].legal
 	}
 	hosted := withoutForwarders(made, bodies)
 	required := requiredFiles(hosted)
 	modules := joinedFiles(hosted)
+	held := map[string][]string{} // the files whose code each module joined holds
 	for _, file := range slices.Sorted(maps.Keys(modules)) {
 		var err error
 		var comments []string
-		if codes[file], comments, err = commonJSModule(m, append([]string{file}, modules[file]...), bodies, hosted, required[file]); err != nil {
+		held[file] = append([]string{file}, modules[file]...)
+		if codes[file], comments, err = commonJSModule(m, held[file], bodies, hosted, required[file]); err != nil {
 			return nil, err
 		}
-		legal[packageDir(file)] = append(legal[packageDir(file)], comments...)
+		legal[file] = append(legal[file], comments...)
 	}
 	// A file joined to another's module is no file of the output.
 	for _, joined := range modules {
@@ -151,11 +153,11 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 		return nil, err
 	}
 	shake := &shaker{effects: effects}
-	removed, err := joinESModules(ctx, codes, hosted, shake)
+	removed, err := joinESModules(ctx, codes, held, hosted, shake)
 	if err != nil {
 		return nil, err
 	}
-	return &hostedPackages{made: hosted, codes: codes, licenses: licenses(legal), removed: removed, shaker: shake}, nil
+	return &hostedPackages{made: hosted, codes: codes, legal: legal, held: held, removed: removed, shaker: shake}, nil
 }
 
 // hostedPackages is what hostPackages made.
@@ -168,7 +170,12 @@ type hostedPackages struct {
 	// codes are the files to write below dir, by their path there.
 	codes map[string][]byte
 
-	// licenses is what licensesFile holds, if anything.
+	// legal holds the legal comments of each package file, and held the
+	// files whose code each module that joins files holds; any other
+	// module holds its own. shake gathers from them licenses, what
+	// licensesFile holds, if anything.
+	legal    map[string][]string
+	held     map[string][]string
 	licenses []byte
 
 	removed []string // the files written into others' modules
@@ -211,10 +218,36 @@ func (h *hostedPackages) shake(app [][]byte) error {
 		whole.Write(codes[file])
 	}
 	h.dir = udone + "/npm/" + hex.EncodeToString(whole.Sum(nil)[:4]) + "/"
+	h.licenses = licenses(h.legalOfOutput())
 	for file, code := range codes {
 		hosted.Integrity[file] = integrity(code)
 	}
 	return hostFiles(hosted, codes)
+}
+
+// legalOfOutput is the legal comments of the package files whose code the
+// modules written hold, by package, as licenses takes them.
+func (h *hostedPackages) legalOfOutput() map[string][]string {
+	modules := slices.Collect(maps.Keys(h.codes))
+	for specifier := range h.made.Barrels {
+		modules = append(modules, importmap.BarrelPath(specifier))
+	}
+	var files []string
+	for _, module := range modules {
+		if held, ok := h.held[module]; ok {
+			files = append(files, held...)
+		} else {
+			files = append(files, module)
+		}
+	}
+	slices.Sort(files)
+	byPackage := map[string][]string{}
+	for _, file := range slices.Compact(files) {
+		if comments := h.legal[file]; len(comments) > 0 {
+			byPackage[packageDir(file)] = append(byPackage[packageDir(file)], comments...)
+		}
+	}
+	return byPackage
 }
 
 // licensesFile is where the output holds the legal comments of the
