@@ -167,10 +167,11 @@ func TestOpen_PackageURLs(t *testing.T) {
 	pkgDir := t.TempDir()
 	write(t, filepath.Join(pkgDir, "@scope", "font", "package.json"), "{}")
 	write(t, filepath.Join(pkgDir, "@scope", "font", "files", "a.woff2"), "font")
+	write(t, filepath.Join(pkgDir, "@scope", "font", "files", "a b.woff2"), "font")
 	write(t, filepath.Join(pkgDir, "@scope", "font", "index.css"), `@import "./more.css";
 @import url(./more.css) layer(base);
 /* url(./files/a.woff2) */
-@font-face { src: url(./files/a.woff2) format("woff2"), url('./files/a.woff2?#iefix'), url("./files/missing.woff2"), url(data:font/woff2;base64,AA), url(/abs.woff2), url(https://cdn.example/a.woff2) }`)
+@font-face { src: url(./files/a.woff2) format("woff2"), url('./files/a.woff2?#iefix'), url("./files/missing.woff2"), url("./files/a b.woff2"), url(data:font/woff2;base64,AA), url(/abs.woff2), url(https://cdn.example/a.woff2) }`)
 	packages := []npm.Package{{Name: "@scope/font", Version: "5.0.0"}}
 
 	c, err := Open(t.Context(), Options{Pin: pin, Releases: url, CacheDir: t.TempDir(), PkgDir: pkgDir, Packages: packages, LockID: "lock"})
@@ -181,7 +182,7 @@ func TestOpen_PackageURLs(t *testing.T) {
 	assert.Equal(t, `@import "./more.css";
 @import url(./more.css) layer(base);
 /* url(./files/a.woff2) */
-@font-face { src: url("udone-package:@scope/font@5.0.0/files/a.woff2") format("woff2"), url("udone-package:@scope/font@5.0.0/files/a.woff2?#iefix"), url("./files/missing.woff2"), url(data:font/woff2;base64,AA), url(/abs.woff2), url(https://cdn.example/a.woff2) }`, string(got))
+@font-face { src: url("udone-package:@scope/font@5.0.0/files/a.woff2") format("woff2"), url("udone-package:@scope/font@5.0.0/files/a.woff2?#iefix"), url("./files/missing.woff2"), url("./files/a b.woff2"), url(data:font/woff2;base64,AA), url(/abs.woff2), url(https://cdn.example/a.woff2) }`, string(got))
 }
 
 func TestPackageURLs(t *testing.T) {

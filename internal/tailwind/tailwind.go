@@ -501,7 +501,8 @@ var urlToken = regexp.MustCompile(`url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'\s)]+))\s
 // schemeURLs is css, the sheet name of the package tree, with each url()
 // that names a file of a package in tree by a relative URL, but in an
 // @import, naming it by packageScheme. A URL whose file is not there stays as
-// it is, for the browser not to find either.
+// it is, for the browser not to find either, and so does one that schemeURL
+// would not find whole.
 func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []byte {
 	blank := comments.ReplaceAllFunc(css, func(c []byte) []byte {
 		return bytes.Repeat([]byte(" "), len(c))
@@ -513,14 +514,14 @@ func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []b
 	var out []byte
 	last := 0
 	for _, m := range urlToken.FindAllSubmatchIndex(blank, -1) {
-		start, end := -1, -1
+		var start, end int
 		for g := 2; g < len(m); g += 2 {
 			if m[g] >= 0 {
 				start, end = m[g], m[g+1]
 				break
 			}
 		}
-		if start < 0 || imports[start] {
+		if imports[start] {
 			continue
 		}
 		url := string(css[start:end])
@@ -538,9 +539,9 @@ func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []b
 		if info, err := fs.Stat(tree, target); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		versioned, ok := recorded(packages, target)
-		if !ok {
-			continue
+		versioned, ok := npm.VersionedFile(packages, target)
+		if scheme := packageScheme + versioned; !ok || schemeURL.FindString(scheme) != scheme {
+			continue // as a space or a parenthesis in a file's name, which PackageURLs would not read back
 		}
 		out = append(append(out, css[last:m[0]]...), `url("`+packageScheme+versioned+suffix+`")`...)
 		last = m[1]
@@ -549,21 +550,6 @@ func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []b
 		return css
 	}
 	return append(out, css[last:]...)
-}
-
-// recorded is file, a path of the package tree, as js.importmap.json names
-// it: name@version/path, of the package of the longest name that holds it.
-func recorded(packages []npm.Package, file string) (string, bool) {
-	var best npm.Package
-	for _, p := range packages {
-		if strings.HasPrefix(file, p.Name+"/") && len(p.Name) > len(best.Name) {
-			best = p
-		}
-	}
-	if best.Name == "" {
-		return "", false
-	}
-	return best.Name + "@" + best.Version + "/" + strings.TrimPrefix(file, best.Name+"/"), true
 }
 
 // schemeURL finds what styles named by packageScheme in what Tailwind made,

@@ -53,6 +53,23 @@ func OfJSR(p Package) bool {
 	return strings.HasPrefix(p.Name, jsrScope)
 }
 
+// VersionedFile is file, a path of a tree of packages, as js.importmap.json
+// names it: name@version/path, of the package of the longest name that
+// holds it. It is false when none of packages does.
+func VersionedFile(packages []Package, file string) (string, bool) {
+	var best Package
+	var bestRest string
+	for _, p := range packages {
+		if rest, ok := strings.CutPrefix(file, p.Name+"/"); ok && len(p.Name) > len(best.Name) {
+			best, bestRest = p, rest
+		}
+	}
+	if best.Name == "" {
+		return "", false
+	}
+	return best.Name + "@" + best.Version + "/" + bestRest, true
+}
+
 // GitDist locates a package fetched from a git repository.
 type GitDist struct {
 	Repo   string `json:"repo"`

@@ -534,15 +534,8 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		return nil, err
 	}
 	versioned := func(file string) (string, error) {
-		var best npm.Package
-		var bestRest string
-		for _, p := range packages {
-			if rest, ok := strings.CutPrefix(file, p.Name+"/"); ok && len(p.Name) > len(best.Name) {
-				best, bestRest = p, rest
-			}
-		}
-		if best.Name != "" {
-			return best.Name + "@" + best.Version + "/" + bestRest, nil
+		if name, ok := npm.VersionedFile(packages, file); ok {
+			return name, nil
 		}
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
