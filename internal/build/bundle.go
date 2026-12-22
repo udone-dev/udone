@@ -93,7 +93,7 @@ type bundled struct {
 	// refs are the files of the app, relative to the output, that the
 	// modules name and copyApp writes: the assets they import, what they
 	// import with a type, and what they name by new URL() or
-	// import.meta.resolve(). patterns are reach.Module's patterns of files.
+	// import.meta.resolve(). patterns are compat.ModuleFiles' patterns of files.
 	refs, patterns []string
 }
 

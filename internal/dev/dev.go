@@ -99,7 +99,7 @@ type server struct {
 	// the page.
 	cssClasses sync.Map
 	// named holds, by each module served, the files it names relative to
-	// itself and the patterns of files it names (reach.Module), as served
+	// itself and the patterns of files it names (compat.ModuleFiles), as served
 	// last.
 	named sync.Map
 	globs sync.Map // module name to the patterns of its import.meta.glob calls
@@ -688,7 +688,7 @@ func (s *server) globPatterns() []string {
 	return all
 }
 
-// named is what a module names, as reach.Module finds it.
+// named is what a module names, as compat.ModuleFiles finds it.
 type named struct {
 	files, patterns []string
 }
