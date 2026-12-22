@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `udone run src/gen.ts` runs a module of the app in a browser instead of Node: the browser of `udone test`, chrome-headless-shell or `UDONE_BROWSER`'s, with the app's packages and import map, so a code generator or a check that needs the app's own code or real browser APIs runs with no Node.js. What the module logs streams to stdout (`console.log`) and stderr (`console.error`, `console.warn`); then its default export, awaited, prints to stdout, a string as it is and anything else as JSON. The module cannot write files or start processes itself: it exports `files`, `{ path: contents }`, and udone lists them, then writes them, only below the app's `src` or `public`, and through no hidden name or link. One that throws writes nothing and exits with 1. The network is denied, as in Deno: every request of the module's page, its frames and workers, `fetch`, imports and WebSockets alike, goes through a proxy of udone's that lets it reach only the app, and udone names the host it blocked and the flag; the page opens no other page, and has no WebRTC or WebTransport. `-allow-net` lets the module reach every host, `-allow-net=api.example.com,localhost:8080` only those; `udone.proxy` routes are off unless every host is allowed. It takes a file only, below `src`: no code on the command line or standard input, and no scripts of `package.json`, which udone does not have; `udone run build` is an error that names `udone build`.
 
+### Fixed
+
+- With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.
+- `udone/licenses.txt`, which `build` writes, lists the license comments of the package files whose code is in the output, once packages are shaken: no longer those of a module that tree shaking drops, or of a file it leaves out of the module it was joined to. A file whose code the output holds still has its comments listed.
+
 ## [v0.6.1] - 2026-12-19
 
 ### Changed
