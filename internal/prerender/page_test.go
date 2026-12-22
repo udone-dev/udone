@@ -43,6 +43,30 @@ func TestPageLink(t *testing.T) {
 	}
 }
 
+func TestPageLink_Path(t *testing.T) {
+	at := testOrigin + "/app"
+	tests := map[string]struct {
+		href string
+		want string
+		ok   bool
+	}{
+		"the app's root":        {href: at + "/", want: "/", ok: true},
+		"the app's root, no /":  {href: at, want: "/", ok: true},
+		"a page":                {href: at + "/about", want: "/about", ok: true},
+		"out of the path":       {href: testOrigin + "/about"},
+		"a path that starts so": {href: testOrigin + "/application"},
+		"another origin":        {href: "https://example.com/app/about"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, ok := pageLink(tt.href, at)
+
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestPagePath(t *testing.T) {
 	tests := map[string]struct {
 		path string

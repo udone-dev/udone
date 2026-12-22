@@ -17,6 +17,8 @@ const wranglerConfig = `{
 
 const workers = `wrangler deploy`;
 
+const subPath = `udone build -base /app/`;
+
 const pages = `wrangler pages deploy dist --project-name my-app`;
 
 const tunnel = `python3 -m http.server 8000 --directory dist
@@ -29,9 +31,35 @@ export default function Deploying() {
     <>
       <p class="lead">
         <code>udone build</code> writes a static site to <code>dist/</code>. Nothing in it needs
-        Node.js or udone on the host: copy it to any web server or static host. URLs are relative,
-        so it works under a subdirectory as well as at a domain's root.
+        Node.js or udone on the host: copy it to any web server or static host.
       </p>
+
+      <section data-since="0.7.0">
+        <h2 id="base-path">Base path</h2>
+        <p>
+          The URLs <code>index.html</code> has of the files build writes start at the root of the
+          host, as <code>/src/main.1a2b3c4d.js</code> and <code>/udone/npm/…</code>: the script
+          tags, the style sheet and <code>modulepreload</code> links, and the import map. So too
+          the page's own URLs that start with <code>/</code>, as{" "}
+          <code>&lt;link rel="icon" href="/favicon.svg"&gt;</code>. They name the same files
+          whatever page the host answers with <code>index.html</code>, so a route such as{" "}
+          <code>/blog/a-post</code> loads behind a single-page-application fallback. The modules
+          and style sheets name each other relatively, so they need no base.
+        </p>
+        <p>
+          For an app served below a path of the host, as <code>https://example.com/app/</code>,
+          build with <code>-base</code>; the URLs then start with that path. The app reads it as{" "}
+          <code>import.meta.env.BASE_URL</code>, for its router's base and its own links.{" "}
+          <code>-base ./</code> writes URLs relative to <code>index.html</code>, as udone did before
+          0.7.0: they name the files from a page at the top of <code>dist/</code> only, so use it
+          for an app with no routes, whose output may be moved anywhere.
+        </p>
+        <CodeBlock code={subPath} label="Shell" />
+        <p>
+          <code>dev</code> serves the app at the root, with <code>BASE_URL</code>{" "}
+          <code>/</code>, and so does <code>udone shot -build</code>.
+        </p>
+      </section>
 
       <section data-since="0.5.0">
         <h2 id="what-build-writes">What build writes</h2>

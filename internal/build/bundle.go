@@ -96,8 +96,8 @@ type bundled struct {
 	// import with a type, and what they name by new URL() or
 	// import.meta.resolve(). patterns are reach.Module's patterns of files.
 	refs, patterns []string
-	// chunks map the specifier of each chunk of a split bundle to its URL,
-	// relative to the page, for the import map.
+	// chunks map the specifier of each chunk of a split bundle to its file,
+	// relative to the output, for the import map.
 	chunks map[string]string
 }
 
@@ -305,7 +305,7 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: joinNamespace}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
 			var code strings.Builder
 			for _, entry := range entries {
-				quoted, _ := json.Marshal(href(entry))
+				quoted, _ := json.Marshal("./" + entry) // resolved from appDir, as esbuild reads it
 				code.WriteString(`import(` + string(quoted) + `).catch(reportError);` + "\n")
 			}
 			joined := code.String()

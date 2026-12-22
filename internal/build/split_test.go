@@ -41,17 +41,18 @@ runs.push("main");
 		"src/shared.ts": `import { runs } from "./state.ts";
 runs.push("shared");
 export let count = 0;
-export function bump() { count++; }`,
+export function bump() { count++; }
+export default function name() { return "shared's default"; }`,
 		"src/first.ts": `import { runs } from "./state.ts"; runs.push("first");`,
 		"src/big.ts":   `export const big = "` + strings.Repeat("0123456789abcdef", splitAt/16+1) + `";`,
 		"src/Large.ts": `import * as state from "./state.ts";
+import name, { bump, count } from "./shared.ts";
 import "./first.ts";
-import { bump, count } from "./shared.ts";
 import { big } from "./big.ts";
 import { file } from "greet";
 state.runs.push("large");
 bump();
-export const large = () => [count, big.length, file];
+export const large = () => [count, big.length, file, name()];
 export const work = () => new Worker(new URL("./work.ts", import.meta.url), { type: "module" });`,
 		"src/work.ts": `postMessage("working");`,
 		"src/Small.ts": `import { runs } from "./state.ts";
@@ -88,9 +89,9 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.Contains(t, large, `"./`+path.Base(workFile)+`"`, "the chunk names the bundle of the worker it starts")
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(page), `"@udone/chunk/src/Large.js":"./`+largeFile+`"`, "the import map maps the chunk")
-	assert.Contains(t, string(page), `src="./`+mainFile+`"`)
-	assert.NotContains(t, string(page), `modulepreload" href="./src/`, "the chunk loads when the page asks for it")
+	assert.Contains(t, string(page), `"@udone/chunk/src/Large.js":"/`+largeFile+`"`, "the import map maps the chunk")
+	assert.Contains(t, string(page), `src="/`+mainFile+`"`)
+	assert.NotContains(t, string(page), `modulepreload" href="/src/`, "the chunk loads when the page asks for it")
 
 	b := browsertest.Launch(t)
 	defer func() { assert.NoError(t, b.Stop()) }()
@@ -119,10 +120,11 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 		require.True(t, time.Now().Before(deadline), "the page never had a result: %v", err)
 		time.Sleep(50 * time.Millisecond)
 	}
-	assert.Equal(t, []string{"main", "first", "shared", "large", "small"}, got.Runs, "the order the modules run in unbundled")
-	require.Len(t, got.Large, 3)
+	assert.Equal(t, []string{"main", "shared", "first", "large", "small"}, got.Runs, "the order the modules run in unbundled")
+	require.Len(t, got.Large, 4)
 	assert.JSONEq(t, `2`, string(got.Large[0]), "Large reads the count Small bumped: one module, live")
 	assert.JSONEq(t, `"greet@1.0.0/index.js"`, string(got.Large[2]))
+	assert.JSONEq(t, `"shared's default"`, string(got.Large[3]))
 	assert.Equal(t, 2, got.Small)
 }
 
@@ -170,7 +172,8 @@ func TestBuild_SplitSharedAwaitsAtTop(t *testing.T) {
 	defer cancel()
 	app := splitApp(t)
 	apptest.Write(t, filepath.Join(app, "src", "shared.ts"), `export let count = await Promise.resolve(0);
-export function bump() { count++; }`)
+export function bump() { count++; }
+export default function name() { return ""; }`)
 	out := filepath.Join(app, "dist")
 
 	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
@@ -240,6 +243,21 @@ func TestPlanSplit(t *testing.T) {
 
 	delete(sizes, "src/A.tsx")
 	imports["src/main.ts"] = imports["src/main.ts"][:len(imports["src/main.ts"])-1]
+	sizes["src/a.mjs"] = 10
+	imports["src/A.ts"] = append(imports["src/A.ts"], [2]string{static, "src/a.mjs"})
+	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	assert.NotNil(t, plan, "a chunk's .mjs module that imports nothing of the page's file")
+
+	imports["src/a.mjs"] = [][2]string{{static, "src/shared.ts"}}
+	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	assert.Nil(t, plan, "a chunk's .mjs module would take a stub's exports as Node.js does")
+
+	delete(sizes, "src/a.mjs")
+	imports["src/A.ts"] = imports["src/A.ts"][:len(imports["src/A.ts"])-1]
 	sizes["src/a-big.ts"] = splitAt - 6000
 	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
 

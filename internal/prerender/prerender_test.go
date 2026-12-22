@@ -184,6 +184,41 @@ func TestSite(t *testing.T) {
 	}
 }
 
+func TestBelow(t *testing.T) {
+	srv := httptest.NewServer(below("/app", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.URL.Path) // not actionable: the test reads it
+	})))
+	defer srv.Close()
+	tests := map[string]struct {
+		path   string
+		status int
+		body   string
+	}{
+		"the app's root":        {path: "/app/", status: 200, body: "/"},
+		"the app's root, no /":  {path: "/app", status: 200, body: "/"},
+		"a file":                {path: "/app/src/main.js", status: 200, body: "/src/main.js"},
+		"out of the path":       {path: "/src/main.js", status: 404},
+		"a path that starts so": {path: "/application", status: 404},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+tt.path, nil)
+			require.NoError(t, err)
+
+			res, err := http.DefaultClient.Do(req)
+
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, res.Body.Close()) }()
+			assert.Equal(t, tt.status, res.StatusCode)
+			if tt.body != "" {
+				body, err := io.ReadAll(res.Body)
+				require.NoError(t, err)
+				assert.Equal(t, tt.body, string(body))
+			}
+		})
+	}
+}
+
 // TestRun_NoBrowser builds nothing when there is no browser to render in:
 // the pages stay as they were built, with a warning, and the build goes on.
 func TestRun_NoBrowser(t *testing.T) {
@@ -267,6 +302,38 @@ func TestWrite(t *testing.T) {
 				assert.Empty(t, scripts)
 				assert.NotContains(t, string(home), `data-udone-prerendered`)
 			}
+		})
+	}
+}
+
+// The script that takes over is named from the root of the host, as the
+// build's URLs are, unless they are relative: a host may answer a page that
+// was not prerendered with the one at the root.
+func TestWrite_TakeOverBase(t *testing.T) {
+	tests := map[string]struct{ base, home, nested string }{
+		"the root": {base: "/", home: `src="/udone/prerender.`, nested: `src="/udone/prerender.`},
+		"a path":   {base: "/app/", home: `src="/app/udone/prerender.`, nested: `src="/app/udone/prerender.`},
+		"relative": {base: "./", home: `src="./udone/prerender.`, nested: `src="../../udone/prerender.`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := apptest.App(t, map[string]string{"index.html": testPage})
+			s, err := newShell(testPage)
+			require.NoError(t, err)
+			results := []crawled{
+				{path: "/", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>home</p>"}}}},
+				{path: "/docs/start", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>start</p>"}}}},
+			}
+			var rep Report
+
+			require.NoError(t, write(Options{OutDir: dir, Base: tt.base}, s, results, &rep))
+
+			home, err := os.ReadFile(filepath.Join(dir, "index.html"))
+			require.NoError(t, err)
+			assert.Contains(t, string(home), tt.home)
+			start, err := os.ReadFile(filepath.Join(dir, "docs", "start", "index.html"))
+			require.NoError(t, err)
+			assert.Contains(t, string(start), tt.nested)
 		})
 	}
 }

@@ -114,7 +114,9 @@ type splitMeta struct {
 
 // planSplit plans where the modules of the one-file bundle that rawMeta
 // describes go, or returns nil to keep it one file: when what only
-// import()s reach comes to less than splitAt.
+// import()s reach comes to less than splitAt, or when a chunk's .mjs or .mts
+// module imports one of the page's file. esbuild gives such a module what
+// Node.js would of a stub, which is CommonJS: all of it as the default.
 //
 // The page's file keeps what entry reaches through static imports. Each
 // module an import() loads that the page does not hold has a chunk of what
@@ -234,6 +236,9 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			if imp.Kind != "dynamic-import" {
 				// What a chunk's module imports, its target alone reaches,
 				// or others do too, and the page's file holds it.
+				if ext := path.Ext(key); ext == ".mjs" || ext == ".mts" {
+					return nil, nil
+				}
 				stubs[imp.Path] = true
 			} else if _, ok := plan.loaders[imp.Path]; !ok {
 				plan.loaders[imp.Path] = "L" + strconv.Itoa(len(plan.loaders))
@@ -376,9 +381,6 @@ func (p *splitPlan) entryCode(file int) string {
 			code.WriteString("export const " + p.loaders[key] + "=()=>import(" + jsString(fileMark+key) + ");\n")
 		}
 	}
-	if code.Len() == 0 {
-		code.WriteString("export{};")
-	}
 	return code.String()
 }
 
@@ -426,7 +428,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 			}
 			return "import(" + jsString(from) + ").then(m=>m." + plan.loaders[key] + "())"
 		})
-		code = mainImport.ReplaceAllString(code, jsString(relativeURL(path.Dir(out), made.script)))
+		code = mainImport.ReplaceAllLiteralString(code, jsString(relativeURL(path.Dir(out), made.script)))
 		code, made.refs = relativePaths(code, path.Dir(out), made.refs)
 		return workers.finish(ctx, code)
 	}
@@ -445,7 +447,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		}
 		file := contentName(name, code)
 		made.files[file] = code
-		made.chunks[chunkSpecifier+name] = href(file)
+		made.chunks[chunkSpecifier+name] = file
 	}
 	maps.Copy(made.files, workers.out)
 	made.refs = append(made.refs, workers.refs...)

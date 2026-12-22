@@ -511,6 +511,7 @@ func TestPrepare(t *testing.T) {
 		"src/a.ts":          "export * from \"./deep\";\nexport const a = 1;\n",
 		"src/deep/index.ts": "export const d = 1;\n",
 		"src/t.ts":          "export type T = number;\n",
+		"src/text.ts":       "export const text = 'no import from\"./format\" here';\n",
 		"src/index_test.ts": "import \"udone:test\";\n",
 		"src/style.css":     "body {}\n",
 	})
@@ -540,6 +541,7 @@ func TestPrepare(t *testing.T) {
 	assert.Contains(t, index, `from "./a.js"`)
 	assert.NotContains(t, index, `"./t"`, "a type-only import is gone")
 	assert.Contains(t, readFile(t, dir, "src/a.js"), `from "./deep/index.js"`)
+	assert.Contains(t, readFile(t, dir, "src/text.js"), `"./format"`, "text in a string is left as it is")
 	assert.NoFileExists(t, filepath.Join(dir, "src", "index_test.js"))
 }
 
@@ -644,6 +646,12 @@ func TestCheck(t *testing.T) {
 				"x.ts: imports @/a, which resolves only in an app; import it by a relative path",
 				"x.ts: imports /src/b, which resolves only in an app; import it by a relative path",
 				"x.ts: imports lodash, which package.json's dependencies and peerDependencies do not declare",
+			},
+		},
+		"text in a string is no import": {
+			files: map[string]string{
+				"package.json": `{"exports": "./x.ts", "sideEffects": false}`,
+				"x.ts":         "export function send(c: { send?: () => void }) {\n  if (c.send === undefined) throw new TypeError(\"the channel is only to receive from\");\n  return { type: \"sent\" };\n}\n",
 			},
 		},
 		"relative import escaping package": {

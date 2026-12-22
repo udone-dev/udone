@@ -111,6 +111,16 @@ p a {
   border-radius: 6px;
 }
 
+/* Words for screen readers that the eye gets from a mark. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 code {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
@@ -589,27 +599,17 @@ code {
 }
 
 /* ---------- Milestones ----------
-   What udone stands for, as a strip of five, then the road: one stop per
-   release, from the version out now to 1.0. A stop's mark fills as its release
-   gets closer, and the road is dashed where nothing is built yet. Principles
-   and items show their names; each opens in place for the rest, so the whole
-   road fits in one window. On a narrow screen the road runs down the left; on
-   a wide one, across the top. */
+   The road first: one stop per release, from the version out now to 1.0, each
+   with its items as links to where their detail is. Then what udone stands
+   for. On a narrow screen the road runs down the left; on a wide one, across
+   the top, its stops sharing rows so their parts line up. */
 .ms-top {
   padding-top: 2.5rem;
 }
 
-.ms-intro {
-  margin-bottom: 1.75rem;
-}
-
-.ms-lead {
-  max-width: 50rem;
-  margin-bottom: 0;
-}
-
-.ms-road {
-  padding-top: 2rem;
+.ms-stand {
+  padding-top: 3.5rem;
+  padding-bottom: 5rem;
 }
 
 .road-heading {
@@ -617,76 +617,6 @@ code {
   font-size: 1.35rem;
   letter-spacing: -0.02em;
   line-height: 1.25;
-}
-
-.road-lead {
-  margin: 0.25rem 0 1.25rem;
-  color: var(--text-dim);
-}
-
-/* A name that opens in place: the marker turns from + to − when open. */
-.principle summary,
-.road-item summary {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  cursor: pointer;
-  list-style: none;
-}
-
-.principle summary::-webkit-details-marker,
-.road-item summary::-webkit-details-marker {
-  display: none;
-}
-
-.principle summary::after,
-.road-item summary::after {
-  content: "+";
-  margin-left: auto;
-  color: var(--text-faint);
-  font-weight: 400;
-}
-
-.principle details[open] summary::after,
-.road-item details[open] summary::after {
-  content: "\2212";
-}
-
-.principles {
-  margin: 0.75rem 0 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 0.6rem;
-  align-items: start;
-}
-
-.principle {
-  padding: 0.6rem 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-}
-
-.principle summary {
-  font-size: 0.95rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.principle .icon {
-  flex: none;
-  width: 2.1rem;
-  height: 2.1rem;
-  padding: 0.45rem;
-  border-radius: 0.6rem;
-}
-
-.principle p {
-  margin: 0.6rem 0 0;
-  color: var(--text-dim);
-  font-size: 0.9rem;
-  line-height: 1.5;
 }
 
 .road {
@@ -697,94 +627,50 @@ code {
 
 .road-stop {
   position: relative;
-  padding: 0 0 2.5rem 2.75rem;
+  padding: 0 0 2rem 2.5rem;
 }
 
-.road-stop:last-child {
-  padding-bottom: 0;
-}
-
-/* The road from this stop to the next. */
+/* The road from this stop to the next: dashed, as nothing past now is out. */
 .road-stop::before {
   content: "";
   position: absolute;
-  top: 1.75rem;
-  bottom: 0.25rem;
-  left: calc(0.75rem - 1px);
-  width: 2px;
-  background: repeating-linear-gradient(to bottom, var(--line-strong) 0 6px, transparent 6px 12px);
+  top: 1.6rem;
+  bottom: 0.2rem;
+  left: calc(0.6rem - 1px);
+  border-left: 2px dashed var(--line-strong);
 }
 
-.road-stop-now::before {
-  background: linear-gradient(to bottom, var(--text), var(--line-strong));
-}
-
-/* The road ends at the goal. */
 .road-stop:last-child::before {
   content: none;
 }
 
-/* Full for the release out now, then three quarters, a half, a quarter and
-   none. */
+/* Open for a release to come, filled for the one out now, a diamond for the
+   goal. */
 .road-mark {
   position: absolute;
-  top: 0.2rem;
+  top: 0.15rem;
   left: 0;
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 3px;
+  width: 1.2rem;
+  height: 1.2rem;
   border: 2px solid var(--text);
   border-radius: 50%;
-  background: conic-gradient(var(--text) 0 var(--road-fill), transparent 0) content-box, var(--bg);
+  background: var(--bg);
 }
 
 .road-stop-now .road-mark {
-  --road-fill: 100%;
-  box-shadow: 0 0 0 4px var(--bg), 0 0 0 7px var(--dashi);
+  background: var(--text);
+  outline: 3px solid var(--dashi);
+  outline-offset: 3px;
 }
 
-.road-stop-next .road-mark {
-  --road-fill: 75%;
-}
-
-.road-stop-building .road-mark {
-  --road-fill: 50%;
-}
-
-.road-stop-planned .road-mark {
-  --road-fill: 25%;
-}
-
-.road-stop-designing .road-mark {
-  --road-fill: 0%;
-  border-style: dashed;
-  border-color: var(--text-dim);
-}
-
-/* The goal is not a release in progress: a diamond, ringed in dashi. */
 .road-stop-goal .road-mark {
-  border-radius: 3px;
+  border-radius: 2px;
   transform: rotate(45deg) scale(0.85);
-  background: linear-gradient(var(--text), var(--text)) content-box, var(--bg);
-  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--dashi);
-}
-
-.road-stop-goal .road-stage {
-  color: var(--text);
+  background: var(--text);
 }
 
 .road-stage {
   margin: 0;
-  color: var(--text-dim);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1.8;
-  text-transform: uppercase;
-}
-
-.road-stop-now .road-stage {
-  color: var(--text);
 }
 
 .road-version {
@@ -792,232 +678,123 @@ code {
   font-size: 1.6rem;
   font-weight: 850;
   letter-spacing: -0.04em;
-  line-height: 1.1;
+  line-height: 1.2;
+}
+
+.road-version a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.road-version a:hover {
+  text-decoration: underline 2px var(--dashi);
+  text-underline-offset: 4px;
 }
 
 .road-summary {
-  margin: 0.3rem 0 0;
+  margin: 0.2rem 0 0;
   color: var(--text-dim);
   font-size: 0.95rem;
-  line-height: 1.35;
+  line-height: 1.4;
 }
 
-.road-items {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 0.3rem;
-}
-
-.road-item {
-  padding: 0.3rem 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  overflow-wrap: anywhere;
-}
-
-.road-item summary {
-  font-size: 0.85rem;
-  font-weight: 650;
-  line-height: 1.3;
-}
-
-/* Plans still on paper have dashed edges. */
-.road-stop-designing .road-item {
-  border-style: dashed;
-  border-color: var(--line-strong);
-  background: transparent;
-}
-
-/* Plain lines, not cards: what 1.0 promises, not work to be done. */
-.road-stop-goal .road-item {
-  padding: 0.4rem 0;
-  border: 0;
-  border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-}
-
-.road-item p {
-  margin: 0.35rem 0 0.15rem;
-  color: var(--text-dim);
-  font-size: 0.85rem;
-  line-height: 1.5;
-}
-
-.road-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-}
-
-.principle .road-links,
-.road-item .road-links {
-  margin: 0.35rem 0 0.15rem;
-}
-
-/* The latest releases, newest first, under the mark for the one out now. */
-.road-releases {
-  margin: 0.4rem 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.85rem;
-  line-height: 1.8;
-  white-space: nowrap;
-}
-
-/* Versions as wide as each other, so the dates line up. */
-.road-releases a {
-  display: inline-block;
-  min-width: 2.6em;
-  color: var(--text);
+/* Its line is kept while GitHub has not answered, so nothing moves when it
+   does. */
+.road-progress {
+  display: block;
+  min-height: 1lh;
+  font-size: 0.8rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  text-decoration: underline 2px var(--dashi);
+}
+
+/* Items as a plain list; one done has a check where the others have a dot. */
+.road-items {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.road-items li {
+  position: relative;
+  padding: 0.2rem 0 0.2rem 1.1rem;
+}
+
+.road-items li::before {
+  content: "";
+  position: absolute;
+  top: 0.75em;
+  left: 0.2rem;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.road-items .road-item-done::before {
+  top: 0.5em;
+  left: 0.15rem;
+  width: 0.3rem;
+  height: 0.6rem;
+  border: solid var(--text);
+  border-width: 0 2px 2px 0;
+  border-radius: 0;
+  background: none;
+  transform: rotate(45deg);
+}
+
+.road-items a {
+  color: var(--text);
+  text-decoration: underline 1px var(--line-strong);
   text-underline-offset: 3px;
 }
 
-.road-releases time {
-  margin-left: 0.4rem;
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The release's milestone on GitHub, under its goal. */
-.road-all {
-  margin: 0.2rem 0 0.6rem;
-}
-
-/* At the foot of the goal: a way onto the road for anyone. */
-.road-idea {
-  display: inline-block;
-  margin-top: 0.6rem;
-  padding: 0.2rem 0.75rem;
-  border: 1px dashed var(--line-strong);
-  border-radius: 999px;
-  color: var(--text-dim);
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.road-idea:hover {
-  border-color: var(--text);
-  color: var(--text);
-  text-decoration: none;
-}
-
-/* The invitation to shape the road, right after it. */
-.invite {
-  margin-top: 2.5rem;
-  padding: 2rem 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background:
-    radial-gradient(30rem 12rem at 0% 0%, color-mix(in srgb, var(--dashi) 30%, transparent), transparent 70%),
-    var(--bg-raised);
-  scroll-margin-top: 6rem;
-}
-
-.invite .kicker {
-  margin-bottom: 0.5rem;
-}
-
-.invite-title {
-  margin: 0;
-  font-size: clamp(1.5rem, 3vw, 2rem);
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-}
-
-.invite-lead {
-  max-width: 40rem;
-  margin: 0.6rem 0 1.5rem;
-  color: var(--text-dim);
+.road-items a:hover {
+  text-decoration: underline 2px var(--dashi);
 }
 
 .road-more {
-  margin: 1.5rem 0 6rem;
+  margin: 0.5rem 0 0;
   color: var(--text-dim);
 }
 
-.road-more a {
-  color: var(--text);
-  text-decoration: underline 2px var(--dashi);
-  text-underline-offset: 4px;
-}
-
-.road-link {
-  display: inline-block;
-  color: var(--text);
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-decoration: underline 2px var(--dashi);
-  text-underline-offset: 4px;
-}
-
-.road-link::after {
-  content: " \2192";
-}
-
-@media (min-width: 40rem) {
-  .principles {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
 @media (min-width: 64rem) {
-  /* The title and its lead side by side. */
-  .ms-intro {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 3rem;
-    align-items: end;
-  }
-
-  .ms-intro .section-title {
-    font-size: 2.75rem;
-  }
-
-  .principles {
-    grid-template-columns: repeat(5, 1fr);
-  }
-
+  /* Stops side by side, sharing rows through a subgrid: stage, version,
+     summary and items line up whatever each holds. */
   .road {
     display: grid;
-    grid-template-columns: max-content repeat(4, minmax(0, 1fr)) minmax(9rem, 0.75fr);
-    column-gap: 1rem;
-    align-items: start;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(4, auto);
+    column-gap: 1.5rem;
   }
 
-  .road-stop,
-  .road-stop:last-child {
-    padding: 2.25rem 0 0;
+  .road-stop {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    align-content: start;
+    padding: 2rem 0 0;
   }
 
   .road-stop::before {
-    top: calc(0.95rem - 1px);
+    top: calc(0.75rem - 1px);
     bottom: auto;
-    left: 2.25rem;
-    right: -0.5rem;
-    width: auto;
-    height: 2px;
-    background: repeating-linear-gradient(to right, var(--line-strong) 0 6px, transparent 6px 12px);
+    left: 1.8rem;
+    right: -1.2rem;
+    border-left: 0;
+    border-top: 2px dashed var(--line-strong);
   }
 
   .road-stop-now::before {
-    background: linear-gradient(to right, var(--text), var(--line-strong));
+    border-top-style: solid;
+    border-top-color: var(--text);
   }
 
-  .invite {
-    padding: 2rem 2.5rem;
-  }
-
-  /* Two lines for every summary, so the first items of each stop line up. */
-  .road-summary {
-    min-height: 2lh;
+  .road-more {
+    margin-top: 2rem;
   }
 }
 
