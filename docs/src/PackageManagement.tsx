@@ -252,10 +252,9 @@ export default function PackageManagement() {
             range; a pinned prerelease tag, as <code>git:v1.2.0-rc.1</code>, is allowed.
           </li>
           <li>
-            A pinned tag is written with its leading <code>v</code>, as <code>git:v1.2.0</code>;
-            <code>1.2.0</code> is a range that selects a matching tag. <code>tidy</code> keeps the
-            locked commit; <code>tidy -u</code> resolves the range again and moves to the newest
-            tag.
+            A tag is pinned by its exact name, as <code>git:v1.2.0</code>; <code>1.2.0</code> is a
+            range that selects a matching tag. <code>tidy</code> keeps the locked commit;{" "}
+            <code>tidy -u</code> resolves the range again and moves to the newest tag.
           </li>
           <li>
             A tag made less than <code>-min-age</code> ago (24 hours by default) is passed over for

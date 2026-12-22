@@ -33,66 +33,68 @@ export default function Deploying() {
         so it works under a subdirectory as well as at a domain's root.
       </p>
 
-      <h2 id="what-build-writes">What build writes</h2>
-      <p>
-        <code>dist/</code> holds four kinds of file:
-      </p>
-      <ul>
-        <li>
-          <strong>Pages</strong>: <code>index.html</code>.
-        </li>
-        <li>
-          <strong>Your app</strong>: the modules and style sheets, minified and named by content,
-          and the assets they refer to by import,{" "}
-          <code>new URL("./logo.svg", import.meta.url)</code>, <code>url()</code>,{" "}
-          <code>@import</code>, <code>src</code> or <code>href</code>.
-        </li>
-        <li>
-          <strong>Packages</strong>: minified into files of their own.
-        </li>
-        <li>
-          <strong>Fixed-URL files</strong> beside <code>index.html</code>:
-          <ul>
-            <li>
-              <code>favicon.ico</code>, <code>apple-touch-icon.png</code>, <code>robots.txt</code>,{" "}
-              <code>ads.txt</code>, <code>app-ads.txt</code> and <code>404.html</code> (and what it
-              links)
-            </li>
-            <li>
-              <code>_headers</code>, <code>_redirects</code>, <code>_routes.json</code>,{" "}
-              <code>_worker.js</code>, <code>CNAME</code> and <code>.well-known/</code>
-            </li>
-          </ul>
-        </li>
-      </ul>
+      <section data-since="0.5.0">
+        <h2 id="what-build-writes">What build writes</h2>
+        <p>
+          <code>dist/</code> holds four kinds of file:
+        </p>
+        <ul>
+          <li>
+            <strong>Pages</strong>: <code>index.html</code>.
+          </li>
+          <li>
+            <strong>Your app</strong>: the modules and style sheets, minified and named by content,
+            and the assets they refer to by import,{" "}
+            <code>new URL("./logo.svg", import.meta.url)</code>, <code>url()</code>,{" "}
+            <code>@import</code>, <code>src</code> or <code>href</code>.
+          </li>
+          <li>
+            <strong>Packages</strong>: minified into files of their own.
+          </li>
+          <li>
+            <strong>Fixed-URL files</strong> beside <code>index.html</code>:
+            <ul>
+              <li>
+                <code>favicon.ico</code>, <code>apple-touch-icon.png</code>, <code>robots.txt</code>,{" "}
+                <code>ads.txt</code>, <code>app-ads.txt</code> and <code>404.html</code> (and what it
+                links)
+              </li>
+              <li>
+                <code>_headers</code>, <code>_redirects</code>, <code>_routes.json</code>,{" "}
+                <code>_worker.js</code>, <code>CNAME</code> and <code>.well-known/</code>
+              </li>
+            </ul>
+          </li>
+        </ul>
 
-      <h3>What else to know about the output</h3>
-      <ul>
-        <li>
-          Nothing else goes in: no <code>README.md</code>, tests, other tools' config or{" "}
-          <code>public</code> directory. Put an image beside the module that uses it.
-        </li>
-        <li>
-          A URL in a string is not followed, so register a service worker as{" "}
-          <code>{'register(new URL("../sw.js", import.meta.url))'}</code>.
-        </li>
-        <li>
-          <code>dev</code> serves the same files and answers the rest with a 404 that says why.
-        </li>
-        <li>
-          <code>build</code> stops when <code>index.html</code> links a file the page will not
-          find, as one under Vite's <code>public/</code>, and says where it goes.
-        </li>
-        <li>
-          The packages' license comments are gathered in <code>udone/licenses.txt</code>, which the
-          page does not load.
-          <span data-since="0.7.0">
-            {" "}
-            It lists those of the package files whose code is in the output: a file that tree
-            shaking leaves out lists none.
-          </span>
-        </li>
-      </ul>
+        <h3>What else to know about the output</h3>
+        <ul>
+          <li>
+            Nothing else goes in: no <code>README.md</code>, tests, other tools' config or{" "}
+            <code>public</code> directory. Put an image beside the module that uses it.
+          </li>
+          <li>
+            A URL in a string is not followed, so register a service worker as{" "}
+            <code>{'register(new URL("../sw.js", import.meta.url))'}</code>.
+          </li>
+          <li>
+            <code>dev</code> serves the same files and answers the rest with a 404 that says why.
+          </li>
+          <li>
+            <code>build</code> stops when <code>index.html</code> links a file the page will not
+            find, as one under Vite's <code>public/</code>, and says where it goes.
+          </li>
+          <li>
+            The packages' license comments are gathered in <code>udone/licenses.txt</code>, which the
+            page does not load.
+            <span data-since="0.7.0">
+              {" "}
+              It lists those of the package files whose code is in the output: a file that tree
+              shaking leaves out lists none.
+            </span>
+          </li>
+        </ul>
+      </section>
 
       <h2 id="caching">Caching</h2>
       <p>

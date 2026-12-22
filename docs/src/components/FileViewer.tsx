@@ -30,7 +30,7 @@ function FileIcon() {
 export default function FileViewer(props: {
   root: string;
   files: readonly ViewerFile[];
-  label?: string;
+  label: string;
 }) {
   const [selected, setSelected] = createSignal(0);
   const current = createMemo(() => props.files[selected()]);
@@ -42,7 +42,7 @@ export default function FileViewer(props: {
           <FolderIcon />
           <span>{props.root}</span>
         </p>
-        <ul class="file-viewer-files" aria-label={props.label ?? "Files"}>
+        <ul class="file-viewer-files" aria-label={props.label}>
           <For each={props.files}>
             {(file, index) => (
               <li>

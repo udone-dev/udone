@@ -171,7 +171,7 @@ export default function Plugins() {
         </li>
       </ul>
 
-      <h2 data-since="0.6.1">Built-in Vite features</h2>
+      <h2>Vite features</h2>
       <p data-since="0.6.1">
         Every app has these; the old <code>vite-env</code> and <code>vite-glob</code> names in{" "}
         <code>udone.plugins</code> only warn, to be taken out.
