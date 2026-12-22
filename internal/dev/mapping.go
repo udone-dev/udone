@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -65,7 +66,23 @@ type mapping struct {
 type walked struct {
 	entries   []string
 	files     map[string]bool     // the files of the app it read, relative to it
-	importers map[string][]string // by file, the files that import it
+	importers map[string][]string // by file, the files that import it, kept up by edits
+}
+
+// imports records that the file named name now imports files, so that an
+// edit of one of them checks name too. It leaves the slices it had as they
+// are, which the walk kept for the next start may share.
+func (w *walked) imports(name string, files []string) {
+	for to, from := range w.importers {
+		if slices.Contains(from, name) && !slices.Contains(files, to) {
+			w.importers[to] = slices.DeleteFunc(slices.Clone(from), func(f string) bool { return f == name })
+		}
+	}
+	for _, to := range files {
+		if from := w.importers[to]; to != name && !slices.Contains(from, name) {
+			w.importers[to] = append(slices.Clip(from), name)
+		}
+	}
 }
 
 func (m *mapping) path() string { return filepath.Join(m.appDir, "js.importmap.json") }
@@ -285,37 +302,42 @@ func (m *mapping) edited(ctx context.Context, name, code string) (updated bool, 
 	m.mu.Lock()
 	made, w := m.made, m.walked
 	m.mu.Unlock()
-	if covers(m.appDir, &made, w, name, code) {
-		return false, importmap.CheckEdit(ctx, m.c, compat.NewResolver(m.appDir), name, code, w.importers[name])
+	module := covers(m.appDir, &made, w, name, code)
+	if module == nil {
+		return m.walk(ctx)
 	}
-	return m.walk(ctx)
+	w.imports(name, module.Files) // only edited and walk, under refreshMu, use importers
+	return false, importmap.CheckEdit(ctx, m.c, compat.NewResolver(m.appDir), name, code, w.importers[name])
 }
 
-// covers reports whether the record still covers the app after an edit of
-// the file named name, without a walk: the last walk read the file and
+// covers gives the module of the file named name, read, if the record still
+// covers the app after an edit of it, without a walk: the last walk read the file and
 // succeeded, and the module imports no package, name of a barrel or file of
 // the app that the record and that walk do not have. What the edit removed
 // changes nothing then, unless it ends the use of a slow barrel as a whole
 // (Mended), which only a walk can tell.
-func covers(appDir string, made *importmap.Record, w *walked, name, code string) bool {
+func covers(appDir string, made *importmap.Record, w *walked, name, code string) *importmap.Module {
 	if w == nil || !w.files[name] || slices.ContainsFunc(made.Slow, func(s importmap.Slow) bool { return s.App != "" }) {
-		return false
+		return nil
 	}
 	entries, err := importmap.Entries(appDir)
 	if err != nil || !slices.Equal(entries, w.entries) {
-		return false
+		return nil
 	}
 	module, err := importmap.ReadModule(compat.NewResolver(appDir), name, code)
 	if err != nil || !made.Covers(module) {
-		return false
+		return nil
 	}
 	for _, file := range module.Files {
 		if !w.files[file] {
-			return false
+			return nil
 		}
 	}
 	locals, err := localpkg.Read(appDir)
-	return err == nil && present(appDir, locals, w.files)
+	if err != nil || !present(appDir, locals, w.files) {
+		return nil
+	}
+	return module
 }
 
 // present reports whether the files, named as compat.Name names them, are
@@ -367,7 +389,7 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 	defer func() {
 		if err == nil {
 			m.mu.Lock()
-			m.walked = &walked{entries: entries, files: app.Files, importers: app.Importers}
+			m.walked = &walked{entries: entries, files: app.Files, importers: maps.Clone(app.Importers)}
 			m.mu.Unlock()
 			// Whether or not the record was made again: the next start checks
 			// the walk against the record it finds.

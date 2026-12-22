@@ -860,6 +860,47 @@ createRoot(document.body).render(<><App />{n}{all.x}</>);`,
 	}
 }
 
+func TestCheckEdit(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"index.html":   mainPage,
+		"src/main.tsx": `import App, { title } from "./App.tsx"; import { u } from "./util.ts"; console.log(<App />, title, u);`,
+		"src/util.ts":  `export const u = 1; export * from "./more.ts";`,
+		"src/more.ts":  `export const more = 1;`,
+	})
+	compilers := map[string]interface {
+		Compile(ctx context.Context, name string, source []byte) (string, error)
+	}{
+		"compiled": compileOnly{jsx.Compiler{ImportSource: "react"}},
+		"native":   jsx.Compiler{ImportSource: "react"},
+	}
+	tests := map[string]struct {
+		source string // of src/App.tsx
+		err    string
+	}{
+		"the names main.tsx imports stay": {source: `export default function App() { return <p />; } export const title = "t";`},
+		"one is gone":                     {source: `export default function App() { return <p />; }`, err: `No matching export in "src/App.tsx" for import "title"`},
+		"it imports a missing name":       {source: `import { nope } from "./more.ts"; export default function App() { return <p>{nope}</p>; } export const title = "t";`, err: `No matching export in "src/more.ts" for import "nope"`},
+		"it imports a name re-exported":   {source: `import { more } from "./util.ts"; export default function App() { return <p>{more}</p>; } export const title = "t";`},
+	}
+	for cname, c := range compilers {
+		for name, tt := range tests {
+			t.Run(cname+"/"+name, func(t *testing.T) {
+				apptest.Write(t, filepath.Join(app, "src", "App.tsx"), tt.source)
+				code, err := c.Compile(t.Context(), "App.tsx", []byte(tt.source))
+				require.NoError(t, err)
+
+				err = importmap.CheckEdit(t.Context(), c, compat.NewResolver(app), "src/App.tsx", code, []string{"src/main.tsx"})
+
+				if tt.err != "" {
+					assert.ErrorContains(t, err, tt.err)
+				} else {
+					assert.NoError(t, err)
+				}
+			})
+		}
+	}
+}
+
 func TestReadModule(t *testing.T) {
 	app := apptest.App(t, map[string]string{
 		"src/main.tsx":    ``,

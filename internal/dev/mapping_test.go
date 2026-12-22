@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -213,6 +214,33 @@ func TestMapping_Edited_ExportRemoved(t *testing.T) {
 			assert.Same(t, before, m.walked, "the app is not walked")
 		})
 	}
+}
+
+// A module that an edit makes import another, after the walk, is checked
+// when the other loses an export it imports.
+func TestMapping_Edited_NewImporter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	m, _ := testMapping(t, importsGreet+`import { a } from "./a.tsx"; import { b } from "./b.tsx"; console.log(a, b);`)
+	apptest.Write(t, filepath.Join(m.appDir, "src", "a.tsx"), `export const a = 1; export const x = 1;`)
+	apptest.Write(t, filepath.Join(m.appDir, "src", "b.tsx"), `export const b = 1;`)
+	_, err := m.refresh(ctx)
+	require.NoError(t, err)
+	edit := func(name, source string) error {
+		t.Helper()
+		apptest.Write(t, filepath.Join(m.appDir, filepath.FromSlash(name)), source)
+		code, err := m.c.Compile(ctx, path.Base(name), []byte(source))
+		require.NoError(t, err)
+		_, err = m.edited(ctx, name, code)
+		return err
+	}
+	before := m.walked
+	require.NoError(t, edit("src/b.tsx", `import { x } from "./a.tsx"; export const b = x;`))
+
+	err = edit("src/a.tsx", `export const a = 1;`)
+
+	assert.ErrorContains(t, err, `No matching export in "src/a.tsx" for import "x"`)
+	assert.Same(t, before, m.walked, "the app is not walked")
 }
 
 func TestMapping_Edited_AfterAFailedWalk(t *testing.T) {
