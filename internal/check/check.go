@@ -79,8 +79,30 @@ const configName = ".udone-check.tsconfig.json"
 const envTypesName = ".udone-env.d.ts"
 
 // Check type-checks the app and finds the features of the web platform it
-// uses.
+// uses. It returns when ctx ends, with ctx's error.
 func Check(ctx context.Context, c Config) (Result, error) {
+	type outcome struct {
+		result Result
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		// It runs to its end on its own: a checker whose context ends panics
+		// at the next question it is asked, as the compiler's own
+		// GetDiagnosticsOfAnyProgram asks one after each phase.
+		result, err := checkApp(context.WithoutCancel(ctx), c)
+		done <- outcome{result, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	case o := <-done:
+		return o.result, o.err
+	}
+}
+
+// checkApp is Check, with a ctx that never ends.
+func checkApp(ctx context.Context, c Config) (Result, error) {
 	program, errs, err := newProgram(c)
 	if err != nil {
 		return Result{}, err

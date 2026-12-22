@@ -1,9 +1,11 @@
 package check_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
 	"github.com/foalk-inc/udone/internal/check"
@@ -381,6 +383,29 @@ export const out: string = greet(123);
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Errors)
+		})
+	}
+}
+
+// A checker that is cancelled panics when it is next used.
+func TestCheck_Cancelled(t *testing.T) {
+	tests := map[string]time.Duration{
+		"before it starts": 0,
+		"as it checks":     20 * time.Millisecond, // it takes longer to read TypeScript's own types
+	}
+	for name, after := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"src/main.ts": `export const n: number = "";`})
+			ctx, cancel := context.WithTimeout(t.Context(), after)
+			defer cancel()
+
+			_, err := check.Check(ctx, check.Config{AppDir: app, PkgDir: t.TempDir()})
+
+			assert.ErrorIs(t, err, context.DeadlineExceeded)
+			// The check that was left runs on meanwhile: it would panic here.
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir()})
+			require.NoError(t, err)
+			assert.Len(t, got.Errors, 1)
 		})
 	}
 }

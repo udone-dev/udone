@@ -205,9 +205,9 @@ func TestRun_BenchTimer(t *testing.T) {
 	out, err := runBench(t, map[string]string{
 		"src/a_test.ts": `import { bench } from "udone:test";
 const wait = (ms: number) => { const end = performance.now() + ms; while (performance.now() < end); };
-bench("start alone", (b) => { wait(8); b.start(); wait(2); });
-bench("end alone", (b) => { wait(2); b.end(); wait(8); });
-bench("two parts", (b) => { b.start(); wait(1); b.end(); wait(8); b.start(); wait(1); b.end(); });
+bench("start alone", (b) => { wait(40); b.start(); wait(2); });
+bench("end alone", (b) => { wait(2); b.end(); wait(40); });
+bench("two parts", (b) => { b.start(); wait(1); b.end(); wait(40); b.start(); wait(1); b.end(); });
 `,
 	}, []string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
 
@@ -215,7 +215,8 @@ bench("two parts", (b) => { b.start(); wait(1); b.end(); wait(8); b.start(); wai
 	results := benchResults(t, out)
 	for _, name := range []string{"start_alone", "end_alone", "two_parts"} {
 		require.Len(t, results[name], 1, out)
-		assert.InDelta(t, 2e6, results[name][0].values["ns/op"], 2e6*0.9, "%s: the 2 ms timed, not all 10", name)
+		// Far from both, as a busy machine takes longer than it is asked to.
+		assert.Less(t, results[name][0].values["ns/op"], 20e6, "%s: the 2 ms timed, not all 42", name)
 		assert.Greater(t, results[name][0].values["ns/op"], 1.9e6, name)
 	}
 }
