@@ -112,6 +112,19 @@ func (m *mapping) head(prefix, udone string) (string, error) {
 	return head, nil
 }
 
+// forWorkers is what a worker's modules need of the import map, which a
+// worker does not get: the map's imports, with the URLs head gives them, and
+// the process shim, if the packages need it.
+func (m *mapping) forWorkers(prefix, udone string) (imports map[string]string, process string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	imports = m.made.URLs(func(file string) string { return prefix + file }, func(path string) string { return udone + path })
+	if m.made.Process {
+		process = importmap.ProcessJS("development")
+	}
+	return imports, process
+}
+
 func (m *mapping) loader(prefix string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

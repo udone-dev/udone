@@ -318,6 +318,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		}}
 		defer s.sheets.wait()
 	}
+	workers := s.workers(mux)
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			o.Log.Debug("request", "method", r.Method, "path", r.URL.Path)
@@ -339,7 +340,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 				defer f.abandoned(ctx, r, time.Now())
 				w = f
 			}
-			mux.ServeHTTP(w, r)
+			workers.ServeHTTP(w, r)
 		}),
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends HMR connections too
 		ReadHeaderTimeout: 10 * time.Second,

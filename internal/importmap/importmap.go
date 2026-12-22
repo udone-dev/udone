@@ -180,7 +180,13 @@ func Write(name string, r *Record) (bool, error) {
 // rest belong to Node itself. A classic script runs before any module, so it
 // is in place before the packages load.
 func processShim(nodeEnv string) string {
-	return `<script>globalThis.process = { env: { NODE_ENV: "` + nodeEnv + `" } };</script>`
+	return `<script>` + ProcessJS(nodeEnv) + `</script>`
+}
+
+// ProcessJS is what processShim runs, for a worker, which has no page's
+// scripts: it gives the worker the same process.env.NODE_ENV.
+func ProcessJS(nodeEnv string) string {
+	return `globalThis.process = { env: { NODE_ENV: "` + nodeEnv + `" } };`
 }
 
 // Head is what index.html gets in place of <!-- importmap -->: the import map,
@@ -189,7 +195,36 @@ func processShim(nodeEnv string) string {
 // their Wrapper, and the barrels at theirs: udone gives the URL of each of
 // udone's own files from its path below them, such as WrapperPath.
 func (r *Map) Head(url func(file string) string, udone func(path string) string, nodeEnv string) (string, error) {
-	imports, integrity := map[string]string{}, map[string]string{}
+	imports, integrity := r.URLs(url, udone), map[string]string{}
+	for file, hash := range r.Integrity {
+		// The browser checks an import map's integrity only when it fetches
+		// a module. An asset, such as a font a package's style sheet names,
+		// loads as no module: a package's import of one as a module is an
+		// error of Make. Its hash is for build, which checks the file
+		// against it before it writes it.
+		if !compat.IsAsset(file) {
+			integrity[url(file)] = hash
+		}
+	}
+	page := map[string]any{"imports": imports}
+	if len(integrity) > 0 {
+		page["integrity"] = integrity
+	}
+	mapJSON, err := json.Marshal(page)
+	if err != nil {
+		return "", err
+	}
+	head := `<script type="importmap">` + string(mapJSON) + `</script>`
+	if r.Process {
+		head += processShim(nodeEnv)
+	}
+	return head, nil
+}
+
+// URLs are the import map's imports, which Head writes: each specifier, and
+// each URL a package's import is redirected from, with the URL it maps to.
+func (r *Map) URLs(url func(file string) string, udone func(path string) string) map[string]string {
+	imports := map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = url(file)
 	}
@@ -218,29 +253,7 @@ func (r *Map) Head(url func(file string) string, udone func(path string) string,
 		}
 		imports[url(file)] = udone(WrapperPath(file))
 	}
-	for file, hash := range r.Integrity {
-		// The browser checks an import map's integrity only when it fetches
-		// a module. An asset, such as a font a package's style sheet names,
-		// loads as no module: a package's import of one as a module is an
-		// error of Make. Its hash is for build, which checks the file
-		// against it before it writes it.
-		if !compat.IsAsset(file) {
-			integrity[url(file)] = hash
-		}
-	}
-	page := map[string]any{"imports": imports}
-	if len(integrity) > 0 {
-		page["integrity"] = integrity
-	}
-	mapJSON, err := json.Marshal(page)
-	if err != nil {
-		return "", err
-	}
-	head := `<script type="importmap">` + string(mapJSON) + `</script>`
-	if r.Process {
-		head += processShim(nodeEnv)
-	}
-	return head, nil
+	return imports
 }
 
 // StylePath is where the module of the style sheet specifier is, below udone's
