@@ -365,13 +365,13 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	return r
 }
 
-// open opens url, the page of the test file named file, in b. With
+// open opens page, the URL of the test file named file, in b. With
 // o.Inspect, the page waits in the debugger before the file's first
 // statement, once the modules it imports have run, and so before its tests:
 // a breakpoint udone sets, which DevTools shows as any pause.
-func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, url string, listen func(string, json.RawMessage)) (*browser.Page, error) {
+func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, page string, listen func(string, json.RawMessage)) (*browser.Page, error) {
 	if !o.Inspect {
-		return b.Open(ctx, url, "", listen)
+		return b.Open(ctx, page, "", listen)
 	}
 	pg, err := b.Open(ctx, "about:blank", "", listen)
 	if err != nil {
@@ -379,11 +379,11 @@ func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, url
 	}
 	err = pg.Call(ctx, "Debugger.enable", nil, nil)
 	if err == nil {
-		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + "/" + file, "lineNumber": 0}, nil)
+		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + (&url.URL{Path: "/" + file}).EscapedPath(), "lineNumber": 0}, nil)
 	}
 	if err == nil {
 		o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
-		err = pg.Navigate(ctx, url)
+		err = pg.Navigate(ctx, page)
 	}
 	if err != nil {
 		return nil, errors.Join(err, pg.Close())
