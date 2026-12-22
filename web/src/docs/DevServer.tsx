@@ -15,23 +15,24 @@ const worker = `new Worker(new URL("./mix.ts", import.meta.url), { type: "module
 await context.audioWorklet.addModule(new URL("./meter.ts", import.meta.url));`;
 
 const calls = `// package.json
-"github.com/udone-dev/worker": "git:^0.1.0"
+"github.com/udone-dev/worker": "git:^0.2.0"
+
+// src/mixer.ts
+export function mix(a: Float32Array, b: Float32Array): Float32Array {
+  return a.map((x, i) => x + b[i]);
+}
 
 // src/mixer.worker.ts
-import { expose } from "github.com/udone-dev/worker";
+import { exposeWorker } from "github.com/udone-dev/worker";
+import * as mixer from "./mixer.ts";
 
-const mixer = expose({
-  mix(a: Float32Array, b: Float32Array): Float32Array {
-    return a.map((x, i) => x + b[i]);
-  },
-});
-export type Mixer = typeof mixer;
+exposeWorker(mixer);
 
 // src/main.ts
-import { wrap } from "github.com/udone-dev/worker";
-import type { Mixer } from "./mixer.worker.ts";
+import { importWorker } from "github.com/udone-dev/worker";
+import type * as Mixer from "./mixer.ts";
 
-const mixer = wrap<Mixer>(
+const mixer = importWorker<typeof Mixer>(
   new Worker(new URL("./mixer.worker.ts", import.meta.url), { type: "module" }),
 );
 await mixer.mix(new Float32Array([1, 2]), new Float32Array([3, 4]));`;
