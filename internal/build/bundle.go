@@ -21,7 +21,6 @@ import (
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/localpkg"
-	"github.com/foalk-inc/udone/internal/reach"
 )
 
 // appEntry is the output, relative to the output directory and without .js,
@@ -395,7 +394,7 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 				code, err = env.Module(rel, code)
 			}
 			if err == nil {
-				files, patterns := reach.Module(builtName(rel), code)
+				files, patterns := compat.ModuleFiles(builtName(rel), code)
 				if _, local := localpkg.File(locals, rel); local && (len(files) > 0 || len(patterns) > 0) {
 					return api.OnLoadResult{}, fmt.Errorf("%s names a file by its URL: %w", rel, compat.ErrLocalAsset)
 				}

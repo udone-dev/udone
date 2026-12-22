@@ -696,7 +696,7 @@ type named struct {
 // note notes what the module at name, served as code, names relative to
 // itself, which referred then finds.
 func (s *server) note(name, code string) {
-	files, patterns := reach.Module(name, code)
+	files, patterns := compat.ModuleFiles(name, code)
 	s.named.Store(name, named{files: files, patterns: patterns})
 }
 
