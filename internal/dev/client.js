@@ -88,3 +88,40 @@ socket.onclose = async () => {
   }
   location.reload();
 };
+
+// After a reload, the browser puts the page back where it was only if the
+// page is that long once it has loaded. An app that renders in the browser
+// is not yet: its content, a route loaded later included, comes after, and
+// the page shows its top, as at the top of a #fragment's heading it was at.
+// So the client saves where the page was as it goes, and after a reload puts
+// it back once the content is long enough. It gives up after a while, or once
+// the reader scrolls or types.
+const scrollKey = "udone:scroll";
+addEventListener("pagehide", () => {
+  sessionStorage.setItem(scrollKey, JSON.stringify({ url: location.href, x: scrollX, y: scrollY }));
+});
+{
+  const saved = JSON.parse(sessionStorage.getItem(scrollKey) ?? "null");
+  sessionStorage.removeItem(scrollKey);
+  const [navigation] = performance.getEntriesByType("navigation");
+  if (navigation?.type === "reload" && saved?.url === location.href && (saved.x > 0 || saved.y > 0)) {
+    history.scrollRestoration = "manual";
+    const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
+    const watcher = new MutationObserver(() => place());
+    const stop = () => {
+      watcher.disconnect();
+      clearTimeout(timer);
+      for (const type of inputs) removeEventListener(type, stop, true);
+    };
+    const place = () => {
+      const root = document.documentElement;
+      if (root.scrollHeight - innerHeight < saved.y || root.scrollWidth - innerWidth < saved.x) return;
+      scrollTo(saved.x, saved.y);
+      stop();
+    };
+    const timer = setTimeout(stop, 5000);
+    for (const type of inputs) addEventListener(type, stop, { capture: true, passive: true });
+    watcher.observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+    place();
+  }
+}
