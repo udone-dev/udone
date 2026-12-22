@@ -73,6 +73,23 @@ const commands: readonly Command[] = [
     since: "0.6.0",
   },
   {
+    name: "run FILE",
+    body: (
+      <>
+        Runs a module below src, such as src/gen.ts, in the browser udone test uses, not in Node:
+        with the app's packages and import map, and the browser's sandbox, so it reads only the
+        app's files, as dev serves them, and reaches no other host unless -allow-net lets it.
+        console.log prints to stdout and console.error to stderr as the module runs; then the
+        default export, awaited, prints to stdout, a string as it is and anything else as JSON.
+        The module writes files only by exporting them, as{" "}
+        <code>export const files = {"{"} "src/tokens.css": css {"}"}</code>: udone lists them,
+        then writes them, inside the app. A module that throws writes nothing and exits with 1.
+        udone has no scripts: <code>udone run build</code> is an error that names udone build.
+      </>
+    ),
+    since: "0.7.0",
+  },
+  {
     name: "env",
     body:
       "Prints the app as JSON for udonels and other tools: where its packages are in the cache, its JSX types and its plugins.",
@@ -181,6 +198,13 @@ const flags = [
     value: "",
     body: "shot only: shoot DIR/dist as a static host serves it. Run udone build first.",
     since: "0.6.0",
+  },
+  {
+    name: "-allow-net",
+    value: "[=host,…]",
+    body:
+      "run only: let the module reach the network, as Deno's flag does: alone, every host; with hosts, as api.example.com or localhost:8080, only those. Without it, a request to another host fails, and udone names the host and the flag.",
+    since: "0.7.0",
   },
   {
     name: "-u",

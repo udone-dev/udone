@@ -9,6 +9,7 @@
 //	udone check [flags] [DIR]  check types and web features with udonels
 //	udone test [flags] [DIR]   run the app's tests in a headless browser
 //	udone shot [flags] [DIR] [ROUTE...]  write a PNG of each route, as a headless browser shows it
+//	udone run [flags] FILE     run a module of the app in a headless browser
 //	udone env [flags] [DIR]    print the app as appenv JSON for udonels and tools
 //	udone upgrade              replace udone with the latest release
 //	udone version              print the version
@@ -127,6 +128,9 @@ Look and run:
   shot [flags] [DIR] [ROUTE...]
                        write a PNG of each route, such as / or /milestones,
                        as a headless browser shows it (-build: of dist)
+  run [flags] FILE     run a module below src, such as src/gen.ts, in a
+                       headless browser: print its default export and write
+                       the files it exports (-allow-net: let it reach the network)
 
 Packages:
   tidy [flags] [DIR]   match package.json and js.lock to the imports
@@ -162,7 +166,7 @@ func commonFlags(set *flag.FlagSet, cfg *config, cacheDefault string) {
 	set.BoolVar(&cfg.verbose, "v", false, "also log every request and fetched package")
 }
 
-var commands = []string{"new", "dev", "build", "check", "test", "shot", "env", "tidy"}
+var commands = []string{"new", "dev", "build", "check", "test", "shot", "run", "env", "tidy"}
 
 type config struct {
 	command, app, cache, cdn, addr, out, template          string
@@ -171,6 +175,8 @@ type config struct {
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
 	shot                                                   shotConfig
+	module                                                 string   // run's FILE, relative to the app, slash-separated
+	allowNet                                               allowNet // run's -allow-net
 }
 
 // shotConfig is what udone shot takes.
@@ -223,8 +229,8 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
-	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) || errors.Is(err, testrun.ErrFailed) {
-		return 1 // check, udonels or test has printed what it found or why it failed
+	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) || errors.Is(err, testrun.ErrFailed) || errors.Is(err, testrun.ErrThrew) {
+		return 1 // check, udonels, test or run has printed what it found or why it failed
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
@@ -361,6 +367,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.Float64Var(&cfg.shot.scale, "scale", 2, "the device's pixel ratio: a shot is this many times the CSS pixels across")
 		own.BoolVar(&cfg.shot.dark, "dark", false, "prefer the dark color scheme (prefers-color-scheme: dark)")
 		own.BoolVar(&cfg.shot.build, "build", false, "serve the built output in DIR/dist, as a static host does, not the app as dev serves it")
+	case "run":
+		own.Var(&cfg.allowNet, "allow-net", "let the module reach the network: every host, or with =host,… only those hosts")
 	case "env":
 		own.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
@@ -390,6 +398,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	}
 	if cfg.command == "shot" {
 		return parseShot(cfg, set.Args())
+	}
+	if cfg.command == "run" {
+		return parseRun(cfg, set.Args())
 	}
 	if set.NArg() > 1 {
 		return config{}, fmt.Errorf("udone %s: one directory at most, and flags before it", cfg.command)
@@ -472,6 +483,80 @@ func parseShot(cfg config, args []string) (config, error) {
 	return cfg, nil
 }
 
+// moduleExtensions are those of the modules udone run runs.
+var moduleExtensions = []string{".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"}
+
+// parseRun takes run's argument, FILE, a module below src of the app in the
+// current directory.
+func parseRun(cfg config, args []string) (config, error) {
+	if len(args) != 1 {
+		return config{}, errors.New("usage: udone run [flags] FILE, a module below src such as src/gen.ts, flags before it")
+	}
+	file := args[0]
+	if !slices.Contains(moduleExtensions, strings.ToLower(filepath.Ext(file))) {
+		return config{}, notAModule(file)
+	}
+	cfg.app = "."
+	rel := file
+	if filepath.IsAbs(file) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return config{}, err
+		}
+		if rel, err = filepath.Rel(wd, file); err != nil {
+			return config{}, err
+		}
+	}
+	cfg.module = filepath.ToSlash(filepath.Clean(rel))
+	if !strings.HasPrefix(cfg.module, "src/") {
+		return config{}, fmt.Errorf("udone run: %s is not below src: run the module from the app's directory, as udone run src/gen.ts", file)
+	}
+	if cfg.cache == "" {
+		return config{}, errors.New("no cache directory: set -cache or UDONE_CACHE")
+	}
+	return cfg, nil
+}
+
+// notAModule is the error of udone run with what is not a module file, as
+// the name of a script of package.json: udone has none.
+func notAModule(arg string) error {
+	if slices.Contains(commands, arg) {
+		return fmt.Errorf("udone run: %q is not a module file: udone has no scripts, as npm run has; run udone %s", arg, arg)
+	}
+	return fmt.Errorf("udone run: %q is not a module file, such as src/gen.ts: udone has no scripts, as npm run has; udone dev serves the app, udone build builds it and udone test runs its tests", arg)
+}
+
+// allowNet is run's -allow-net: alone, every host, as Deno's; with
+// =host,…, only those.
+type allowNet testrun.Net
+
+func (a *allowNet) String() string {
+	if a == nil || a.All {
+		return ""
+	}
+	return strings.Join(a.Hosts, ",")
+}
+
+func (a *allowNet) Set(value string) error {
+	switch value {
+	case "true":
+		*a = allowNet{All: true}
+	case "false":
+		*a = allowNet{}
+	default:
+		for host := range strings.SplitSeq(value, ",") {
+			if host = strings.TrimSpace(host); host == "" || strings.Contains(host, "/") {
+				return fmt.Errorf("%q is not a host, as api.example.com or localhost:8080", host)
+			}
+			a.Hosts = append(a.Hosts, host)
+		}
+	}
+	return nil
+}
+
+// IsBoolFlag lets -allow-net stand alone.
+func (a *allowNet) IsBoolFlag() bool { return true }
+
 // dirArg is how the usage of command names the app's directory.
 func dirArg(command string) string {
 	switch command {
@@ -479,6 +564,8 @@ func dirArg(command string) string {
 		return "DIR"
 	case "shot":
 		return "[DIR] [ROUTE...]"
+	case "run":
+		return "FILE"
 	}
 	return "[DIR]"
 }
@@ -788,8 +875,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			fmt.Println(leftOutNote(leftOut))
 		}
 		return nil
-	case "test", "shot":
+	case "test", "shot", "run":
 		var files []string
+		if cfg.command == "run" {
+			if _, err := os.Stat(filepath.Join(appDir, filepath.FromSlash(cfg.module))); errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s: no such file in %s", cfg.module, appDir)
+			} else if err != nil {
+				return err
+			}
+		}
 		if cfg.command == "test" {
 			if files, err = testrun.Find(appDir); err != nil {
 				return err
@@ -828,9 +922,14 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if cfg.command == "shot" {
 			return shoot(ctx, cfg, appDir, cacheDir, &served)
 		}
-		b, err := browserOptions("test", cacheDir)
+		b, err := browserOptions(cfg.command, cacheDir)
 		if err != nil {
 			return err
+		}
+		if cfg.command == "run" {
+			return testrun.Module(ctx, testrun.ModuleOptions{
+				Dev: served, File: cfg.module, Browser: b, Net: testrun.Net(cfg.allowNet), Out: os.Stdout, Log: os.Stderr,
+			})
 		}
 		return testrun.Run(ctx, testrun.Options{
 			Dev: served, Files: files, Run: cfg.run, Browser: b, Timeout: cfg.timeout, Parallel: cfg.parallel, Verbose: cfg.verbose,

@@ -1,5 +1,6 @@
 // Package testapi is the module tests import to be run by udone test, with
 // its types, and the messages its harness sends udone test about a test file.
+// The harness of udone run, which runs one module, sends the same messages.
 package testapi
 
 import _ "embed"
@@ -23,6 +24,14 @@ var JS []byte
 //go:embed test.d.ts
 var Types string
 
+// RunPath is where the harness of udone run is below udone's own files.
+const RunPath = "run.js"
+
+// RunJS is the harness of udone run: runModule.
+//
+//go:embed run.js
+var RunJS []byte
+
 // Event is what the harness says of a test file as its tests run.
 type Event struct {
 	// Type is start, pass, fail or ignore for a test or a step; console for
@@ -31,6 +40,9 @@ type Event struct {
 	// when a test has only; timers when the tests have ended but timers they
 	// started have not; done when every test has ended. udone test adds open
 	// when the page connects, and closed when it goes, before done or after.
+	// Of udone run's module: fail when it throws, file for each file it
+	// exports, with Name and Text, and result for its default export, with
+	// Text; console, uncaught and done as for a test file.
 	Type string `json:"type"`
 	// Name is the test's, and a step's below it after a slash, as Go names
 	// subtests.

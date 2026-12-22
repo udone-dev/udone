@@ -32,6 +32,11 @@ type Tests struct {
 	Report func(file string, e testapi.Event)
 	// Ready is called once the server answers.
 	Ready func()
+	// Run makes it the server of udone run: Files are modules the page
+	// runs, not tests.
+	Run bool
+	// Policy, unless empty, is the Content-Security-Policy of every answer.
+	Policy string
 }
 
 // PagePath is the page that runs the test file named by its query's file,
@@ -67,6 +72,9 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 	mux.HandleFunc("GET /@udone/"+testapi.Path, func(w http.ResponseWriter, _ *http.Request) {
 		module(w, string(testapi.JS))
 	})
+	mux.HandleFunc("GET /@udone/"+testapi.RunPath, func(w http.ResponseWriter, _ *http.Request) {
+		module(w, string(testapi.RunJS))
+	})
 	mux.HandleFunc("GET "+PagePath, func(w http.ResponseWriter, r *http.Request) {
 		file := r.URL.Query().Get("file")
 		if !slices.Contains(t.Files, file) {
@@ -80,7 +88,7 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"))) // not actionable: the page has gone
+		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"), t.Run)) // not actionable: the page has gone
 	})
 	mux.HandleFunc("GET /@udone/test/ws", func(w http.ResponseWriter, r *http.Request) {
 		file := r.URL.Query().Get("file")
@@ -108,11 +116,15 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 	})
 }
 
-// testPage is the page that runs the test file named file, with head, the
-// import map, in its head.
-func testPage(head, file, run string) string {
+// testPage is the page that runs the test file named file, or with
+// module, udone run's module, with head, the import map, in its head.
+func testPage(head, file, run string, module bool) string {
+	harness := `import { runFile } from "/@udone/` + testapi.Path + `"; runFile(` + quote(file) + `, ` + quote(run) + `);`
+	if module {
+		harness = `import { runModule } from "/@udone/` + testapi.RunPath + `"; runModule(` + quote(file) + `);`
+	}
 	return "<!doctype html>\n<html><head><meta charset=\"utf-8\"><link rel=\"icon\" href=\"data:,\"><title>" + html.EscapeString(file) + "</title>" + head +
-		`<script type="module">import { runFile } from "/@udone/` + testapi.Path + `"; runFile(` + quote(file) + `, ` + quote(run) + `);</script>` +
+		`<script type="module">` + harness + `</script>` +
 		"</head><body></body></html>\n"
 }
 
