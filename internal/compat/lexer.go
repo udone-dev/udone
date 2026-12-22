@@ -13,22 +13,22 @@ const (
 	dynamicImport                   // import("x")
 )
 
-// specifierRef is a specifier a module imports, where it is written.
-type specifierRef struct {
-	start, end int    // of the string literal, quotes included
-	path       string // its value
+// Specifier is a specifier a module imports, where it is written.
+type Specifier struct {
+	Start, End int    // of the string literal, quotes included
+	Path       string // its value
 	kind       importKind
 	attributes bool // with { … } or assert { … } follows it
 }
 
-// scanImports finds the specifiers that code, a module a compiler wrote,
+// Specifiers finds the specifiers that code, a module a compiler wrote,
 // imports and exports from, and import() with a string, as esbuild finds
 // them, without parsing the module: it reads its tokens far enough to tell
 // strings, template literals, comments and regular expressions apart. It
 // reports false where it cannot be sure, or where esbuild would make more
 // of the module than its imports, as of require() or module.exports, and
 // the module is then left to esbuild.
-func scanImports(code string) ([]specifierRef, bool) {
+func Specifiers(code string) ([]Specifier, bool) {
 	l := lexer{code: code}
 	if strings.HasPrefix(code, "#!") {
 		l.skipLine()
@@ -39,35 +39,11 @@ func scanImports(code string) ([]specifierRef, bool) {
 	return l.refs, true
 }
 
-// Specifier is a specifier a module imports: Path, written in
-// code[Start:End], quotes included.
-type Specifier struct {
-	Start, End int
-	Path       string
-}
-
-// Specifiers is scanImports for other packages: the specifiers that code,
-// a module esbuild wrote, imports, exports from and import()s with a
-// string, read by its tokens, so text in a string is none. It reports
-// false where it cannot be sure, as of a module that names require or
-// module.
-func Specifiers(code string) ([]Specifier, bool) {
-	refs, ok := scanImports(code)
-	if !ok {
-		return nil, false
-	}
-	specs := make([]Specifier, len(refs))
-	for i, ref := range refs {
-		specs[i] = Specifier{Start: ref.start, End: ref.end, Path: ref.path}
-	}
-	return specs, true
-}
-
-// lexer reads a module's tokens for scanImports.
+// lexer reads a module's tokens for Specifiers.
 type lexer struct {
 	code string
 	i    int
-	refs []specifierRef
+	refs []Specifier
 	// regexOK says whether a / here starts a regular expression, by the
 	// token before it.
 	regexOK bool
@@ -294,7 +270,7 @@ func (l *lexer) dynamicImport(j int) bool {
 		if after >= len(l.code) || l.code[after] != ')' {
 			return false // attributes, or more than a string
 		}
-		l.refs = append(l.refs, specifierRef{start: k, end: end, path: path, kind: dynamicImport})
+		l.refs = append(l.refs, Specifier{Start: k, End: end, Path: path, kind: dynamicImport})
 		l.i = after + 1
 		l.value()
 		return true
@@ -312,7 +288,7 @@ func (l *lexer) dynamicImport(j int) bool {
 		if after >= len(l.code) || l.code[after] != ')' {
 			return false
 		}
-		l.refs = append(l.refs, specifierRef{start: k, end: l.i, path: literal, kind: dynamicImport})
+		l.refs = append(l.refs, Specifier{Start: k, End: l.i, Path: literal, kind: dynamicImport})
 		l.i = after + 1
 		l.value()
 		return true
@@ -330,7 +306,7 @@ func (l *lexer) specifier(kind importKind) bool {
 	if !ok {
 		return false
 	}
-	ref := specifierRef{start: start, end: l.i, path: path, kind: kind}
+	ref := Specifier{Start: start, End: l.i, Path: path, kind: kind}
 	j := l.skipSpace(l.i)
 	if l.wordAt(j, "with") || l.wordAt(j, "assert") {
 		if k := l.skipSpace(j + 4 + 2*boolInt(l.wordAt(j, "assert"))); k < len(l.code) && l.code[k] == '{' {
