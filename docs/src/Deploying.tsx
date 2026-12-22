@@ -89,8 +89,8 @@ export default function Deploying() {
             page does not load.
             <span data-since="0.7.0">
               {" "}
-              It lists those of the package files whose code is in the output: a file that tree
-              shaking leaves out lists none.
+              It lists every comment of each package the output holds code of, as a package's
+              license covers all of it, and none of a package that tree shaking leaves out.
             </span>
           </li>
         </ul>
