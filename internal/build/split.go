@@ -415,11 +415,10 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		codes[file] = string(result.OutputFiles[0].Contents)
 	}
 	finish := func(code, out string) (string, error) {
-		code, err := shareImports(code, options)
+		code, err := made.finish(ctx, code, out, options, workers)
 		if err != nil {
 			return "", err
 		}
-		code = dynamicStyleImport.ReplaceAllString(code, "Promise.resolve({})")
 		code = loadCall.ReplaceAllStringFunc(code, func(found string) string {
 			key := loadCall.FindStringSubmatch(found)[1]
 			from := relativeURL(path.Dir(out), made.script)
@@ -428,9 +427,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 			}
 			return "import(" + jsString(from) + ").then(m=>m." + plan.loaders[key] + "())"
 		})
-		code = mainImport.ReplaceAllLiteralString(code, jsString(relativeURL(path.Dir(out), made.script)))
-		code, made.refs = relativePaths(code, path.Dir(out), made.refs)
-		return workers.finish(ctx, code)
+		return mainImport.ReplaceAllLiteralString(code, jsString(relativeURL(path.Dir(out), made.script))), nil
 	}
 	// The page's file first: the chunks name it by its hash.
 	code, err := finish(codes[0], script)
@@ -449,9 +446,6 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		made.files[file] = code
 		made.chunks[chunkSpecifier+name] = file
 	}
-	maps.Copy(made.files, workers.out)
-	made.refs = append(made.refs, workers.refs...)
-	slices.Sort(made.refs)
-	made.refs = slices.Compact(made.refs)
+	made.addWorkers(workers)
 	return nil
 }
