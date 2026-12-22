@@ -340,7 +340,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 				route.proxy.ServeHTTP(w, r)
 				return
 			}
-			if o.Tests != nil {
+			if o.Tests != nil && r.URL.Path != devToolsProbe {
 				// A module that fails fails its test file with no more said
 				// in the page than that it did not load.
 				f := &failures{ResponseWriter: w, log: o.Log, path: r.URL.Path}

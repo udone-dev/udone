@@ -107,6 +107,10 @@ func TestParse(t *testing.T) {
 			args: []string{"test", "-run", "^adds$", "-timeout", "5s", "-parallel", "2", "-v", "my-app"},
 			want: config{command: "test", app: "my-app", cache: "/cache", minAge: 24 * time.Hour, run: "^adds$", timeout: 5 * time.Second, parallel: 2, verbose: true},
 		},
+		"test in DevTools": {
+			args: []string{"test", "-inspect"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, inspect: true},
+		},
 		"shot of the app here": {
 			args: []string{"shot"},
 			want: config{command: "shot", app: ".", cache: "/cache", minAge: 24 * time.Hour, shot: shotConfig{routes: []string{"/"}, width: 1280, height: 800, scale: 2}},

@@ -106,6 +106,22 @@ export default function Testing() {
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
 
+      <h2 data-since="0.7.0">Debugging in DevTools</h2>
+      <p data-since="0.7.0">
+        <code>udone test -inspect</code> runs the tests in a window of the Chrome, Chromium or Edge
+        installed on the machine, with DevTools open on each file's page, as{" "}
+        <code>node --inspect-brk</code> does: each page waits before its tests, once the modules it
+        imports have loaded, so you can set breakpoints in the app's TypeScript, which DevTools
+        shows through the source maps udone serves, and resume. The files run one at a time, with
+        no timeout. chrome-headless-shell has no window, so it is not used.
+      </p>
+      <p data-since="0.7.0">
+        udone also prints each page's DevTools URL; paste it into Chrome's address bar to debug the
+        page from there. With <code>UDONE_BROWSER</code>, udone opens no window and that URL is the
+        way in. On a machine with no display, as in CI, <code>-inspect</code> fails unless{" "}
+        <code>UDONE_BROWSER</code> is set.
+      </p>
+
       <h2>In CI</h2>
       <p>
         Install udone and run <code>udone test</code>; it downloads the browser itself. Caching

@@ -38,9 +38,13 @@ type Options struct {
 	// Timeout ends a test file's page that has not finished by then; 0, never.
 	Timeout  time.Duration
 	Parallel int // pages at once; 0: up to 4, fewer on fewer CPUs
-	Verbose  bool
-	Out      io.Writer // for the results
-	Log      io.Writer // for the timings, with Verbose
+	// Inspect runs one file at a time with no timeout, each page waiting in
+	// the debugger before its tests until DevTools resumes it, and tells Log
+	// where DevTools opens it. Browser.DevTools opens DevTools by itself.
+	Inspect bool
+	Verbose bool
+	Out     io.Writer // for the results
+	Log     io.Writer // for the timings, with Verbose, and the DevTools URLs
 }
 
 // ErrFailed is what Run returns when a test failed, once it has said so.
@@ -185,6 +189,10 @@ func Run(ctx context.Context, o Options) (err error) {
 	if parallel <= 0 {
 		parallel = min(4, runtime.NumCPU())
 	}
+	if o.Inspect {
+		// One page waits in the debugger at a time, for as long as it takes.
+		parallel, o.Timeout = 1, 0
+	}
 	pages := make(map[string]*page, len(o.Files))
 	for _, file := range o.Files {
 		pages[file] = &page{ended: make(chan struct{})}
@@ -320,7 +328,7 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 		return r
 	default:
 	}
-	pg, err := b.Open(ctx, origin+dev.PagePath+"?"+q.Encode(), "", requestFailures(p.failed))
+	pg, err := o.open(ctx, b, origin, file, origin+dev.PagePath+"?"+q.Encode(), requestFailures(p.failed))
 	switch {
 	case errors.Is(err, browser.ErrNotLoaded):
 		reach.opened.happen()
@@ -357,9 +365,43 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	return r
 }
 
+// open opens page, the URL of the test file named file, in b. With
+// o.Inspect, the page waits in the debugger before the file's first
+// statement, once the modules it imports have run, and so before its tests:
+// a breakpoint udone sets, which DevTools shows as any pause.
+func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, page string, listen func(string, json.RawMessage)) (*browser.Page, error) {
+	if !o.Inspect {
+		return b.Open(ctx, page, "", listen)
+	}
+	pg, err := b.Open(ctx, "about:blank", "", listen)
+	if err != nil {
+		return nil, err
+	}
+	err = pg.Call(ctx, "Debugger.enable", nil, nil)
+	if err == nil {
+		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + (&url.URL{Path: "/" + file}).EscapedPath(), "lineNumber": 0}, nil)
+	}
+	if err == nil {
+		o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
+		err = pg.Navigate(ctx, page)
+	}
+	if err != nil {
+		return nil, errors.Join(err, pg.Close())
+	}
+	return pg, nil
+}
+
+// notef tells Log what the user should know, verbose or not.
+func (o Options) notef(format string, args ...any) {
+	if o.Log != nil {
+		_, _ = fmt.Fprintf(o.Log, "udone test: "+format+"\n", args...) // not actionable: the run goes on
+	}
+}
+
+// logf tells Log the timings, with Verbose.
 func (o Options) logf(format string, args ...any) {
-	if o.Verbose && o.Log != nil {
-		_, _ = fmt.Fprintf(o.Log, "udone test: "+format+"\n", args...) // not actionable: only timings
+	if o.Verbose {
+		o.notef(format, args...)
 	}
 }
 

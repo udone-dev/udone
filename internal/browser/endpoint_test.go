@@ -131,3 +131,21 @@ func TestConnectBrowser_NotListening(t *testing.T) {
 
 	assert.ErrorContains(t, err, "UDONE_BROWSER: "+server.URL+"/json/version: ")
 }
+
+// TestPage_DevToolsURL names the page at the host udone reached the browser
+// at, as UDONE_BROWSER names it, not the one the browser says it listens at.
+func TestPage_DevToolsURL(t *testing.T) {
+	f := newFakeBrowser(t)
+	u, err := browser.ParseEndpoint(f.server.URL)
+	require.NoError(t, err)
+	b, err := browser.Launch(t.Context(), browser.Options{Endpoint: u, DevTools: true})
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	page, err := b.Open(t.Context(), "about:blank", "", nil)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, page.Close()) }()
+
+	got := page.DevToolsURL()
+
+	assert.Equal(t, "devtools://devtools/bundled/inspector.html?ws="+u.Host+"/devtools/page/T1", got)
+}
