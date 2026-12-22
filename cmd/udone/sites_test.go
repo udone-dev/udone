@@ -14,7 +14,9 @@ import (
 // udone build writes the site of each page of an app, or of the one it is
 // given, and says what no site refers to.
 func TestBuild_Sites(t *testing.T) {
-	wasmtest.Helper(t) // the WASM the command takes from UDONE_WASM
+	wasm, _ := wasmtest.Paths(t)
+	t.Setenv("UDONE_WASM", wasm)
+	cache := t.TempDir() // for all, as the WASM is compiled into it
 	tests := map[string]struct {
 		args     func(app string) []string
 		want     map[string]string // each output, and the title of its page
@@ -57,7 +59,6 @@ func TestBuild_Sites(t *testing.T) {
 				"src/www.ts":      `console.log("www");`,
 				"src/docs.ts":     `console.log("docs");`,
 			})
-			cache := t.TempDir()
 			require.Equal(t, 0, cli([]string{"tidy", "-cache", cache, app}), "tidy")
 			var code int
 			var stdout string
