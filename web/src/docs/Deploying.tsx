@@ -197,6 +197,11 @@ export default function Deploying() {
         <code>index.html</code>; a returning visitor then fetches <code>index.html</code> alone.
       </p>
       <CodeBlock code={cache} label="Header for hashed files" />
+      <p data-since="0.7.0">
+        When <code>build</code> has split an app with much lazy code, a tab that was open before a
+        deploy still asks for the last one's files when an <code>import()</code> runs. Keep those
+        on the host for a while, or reload the page when an <code>import()</code> fails.
+      </p>
       <p data-since="0.6.0">
         A style sheet is written with the sheets it <code>@import</code>s joined into it, so the
         page loads its style in one request. On a page that shows something before its scripts

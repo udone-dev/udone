@@ -254,19 +254,11 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 			}
 		}
 	}
-	code, err := shareImports(string(result.OutputFiles[0].Contents), options)
+	code, err := made.finish(ctx, string(result.OutputFiles[0].Contents), script, options, workers)
 	if err != nil {
 		return nil, err
 	}
-	code = dynamicStyleImport.ReplaceAllString(code, "Promise.resolve({})")
-	code, made.refs = relativePaths(code, path.Dir(script), made.refs)
-	if code, err = workers.finish(ctx, code); err != nil {
-		return nil, err
-	}
-	maps.Copy(made.files, workers.out)
-	made.refs = append(made.refs, workers.refs...)
-	slices.Sort(made.refs)
-	made.refs = slices.Compact(made.refs)
+	made.addWorkers(workers)
 	made.script = contentName(script, code)
 	made.files[made.script] = code
 	if len(entries) == 1 {
@@ -281,6 +273,29 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 		made.files[made.entries[entry]] = code
 	}
 	return made, nil
+}
+
+// finish gives code, as esbuild bundled it with options, what the app's
+// file at out needs before it is named by its content: its package imports
+// shared, and the URLs of the files and the workers it names. It adds those
+// files to made.refs.
+func (made *bundled) finish(ctx context.Context, code, out string, options api.BuildOptions, workers *workerBuilds) (string, error) {
+	code, err := shareImports(code, options)
+	if err != nil {
+		return "", err
+	}
+	code = dynamicStyleImport.ReplaceAllString(code, "Promise.resolve({})")
+	code, made.refs = relativePaths(code, path.Dir(out), made.refs)
+	return workers.finish(ctx, code)
+}
+
+// addWorkers adds the workers that finish bundled, once every file of the
+// app is finished.
+func (made *bundled) addWorkers(workers *workerBuilds) {
+	maps.Copy(made.files, workers.out)
+	made.refs = append(made.refs, workers.refs...)
+	slices.Sort(made.refs)
+	made.refs = slices.Compact(made.refs)
 }
 
 // appModules resolves and loads the app's modules, and those of its local
