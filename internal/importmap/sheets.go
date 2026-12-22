@@ -75,24 +75,42 @@ func LocalImport(app fs.FS, url string) bool {
 	return localpkg.Local(m.Dependencies[name]) || localpkg.Local(m.DevDependencies[name])
 }
 
-// sheetEntries are the style sheets under src that PointedSheet takes, as
-// entries of esbuild,
-// so that a walk sees the packages' sheets they @import also when the page
-// links them and no module imports them. Each has an output path of its own,
-// as a sheet and a module may share a name.
-func sheetEntries(appDir string) ([]api.EntryPoint, error) {
+// wholeApp is what makeMap walks for the record: the modules the page of
+// every site loads, and every style sheet of the app.
+func wholeApp(appDir string) (starts, sheets []string, err error) {
+	if starts, err = Entries(appDir); err != nil {
+		return nil, nil, err
+	}
+	sheets, err = appSheets(appDir)
+	return starts, sheets, err
+}
+
+// appSheets are the style sheets under src.
+func appSheets(appDir string) ([]string, error) {
+	var sheets []string
+	err := tailwind.WalkSheets(os.DirFS(appDir), func(name string) error {
+		sheets = append(sheets, name)
+		return nil
+	})
+	return sheets, err
+}
+
+// sheetEntries are those of sheets that PointedSheet takes, as entries of
+// esbuild, so that a walk sees the packages' sheets they @import also when
+// the page links them and no module imports them. Each has an output path of
+// its own, as a sheet and a module may share a name.
+func sheetEntries(appDir string, sheets []string) []api.EntryPoint {
 	app := os.DirFS(appDir)
 	var entries []api.EntryPoint
-	err := tailwind.WalkSheets(app, func(name string) error {
+	for _, name := range sheets {
 		if PointedSheet(app, name) {
 			entries = append(entries, api.EntryPoint{
 				InputPath:  filepath.Join(appDir, filepath.FromSlash(name)),
 				OutputPath: fmt.Sprintf("udone-sheet-%d", len(entries)),
 			})
 		}
-		return nil
-	})
-	return entries, err
+	}
+	return entries
 }
 
 // sheetImport resolves an @import in a style sheet of the app, the importer,
@@ -156,22 +174,23 @@ func (r *Map) Sheet(app fs.FS, name string, css []byte, url func(file string) st
 }
 
 // inlinedSheets gives the packages' sheets that Tailwind inlines into the
-// sheets it compiles, with the URL of each url() in them, by the sheet's file
+// sheets it compiles, of the app's sheets loaded, with the URL of each url() in them, by the sheet's file
 // below pkgDir: those that a sheet Tailwind compiles, or a partial of one,
 // @imports by a bare specifier, and the sheets they @import in turn, as
 // Tailwind follows them. tailwindcss's own are left out, as they refer to no
 // file. A specifier that resolves to no sheet is left to Tailwind to report.
-func inlinedSheets(appDir, pkgDir string) (map[string][]string, error) {
+func inlinedSheets(appDir, pkgDir string, loaded []string) (map[string][]string, error) {
 	if pkgDir == "" {
 		return nil, nil
 	}
 	app := os.DirFS(appDir)
-	tracked, err := tailwind.TrackedSheets(app)
+	compiled, err := tailwind.Sheets(app)
 	if err != nil {
 		return nil, err
 	}
+	compiled = slices.DeleteFunc(compiled, func(name string) bool { return !slices.Contains(loaded, name) })
 	var specifiers []string
-	for name := range tracked {
+	for name := range tailwind.Partials(app, compiled) {
 		css, err := fs.ReadFile(app, name)
 		if err != nil {
 			continue // a partial that a sheet @imports and that is not there, which Tailwind reports

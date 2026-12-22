@@ -300,22 +300,19 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 			return nil, unknownPlugin(plugin)
 		}
 	}
-	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, jsr, plugins, nil, false, nil, nil)
+	starts, sheets, err := wholeApp(appDir)
 	if err != nil {
 		return nil, err
 	}
-	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, jsr, plugins, nil, true, nil, nil)
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, jsr, plugins, nil, false, starts, sheets)
+	if err != nil {
+		return nil, err
+	}
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, jsr, plugins, nil, true, starts, sheets)
 	if err != nil {
 		return nil, err
 	}
 	return &Record{Plugins: plugins, Map: *developed, Production: *produced}, nil
-}
-
-// onlySite is one site of an app that has several, and the style sheets its
-// page links, relative to the app.
-type onlySite struct {
-	name   string
-	sheets []string
 }
 
 // MakeSite is r's production map for the site named name alone, whose page
@@ -324,7 +321,12 @@ type onlySite struct {
 // for Make. What the site needs and r does not have, or has with another
 // hash, is an error that says to run tidy.
 func (r *Record) MakeSite(ctx context.Context, production compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, name string, sheets []string) (*Map, error) {
-	made, err := makeMap(ctx, production, compat.Real(appDir), compat.Real(pkgDir), packages, jsr, r.Plugins, nil, true, nil, &onlySite{name, sheets})
+	appDir, pkgDir = compat.Real(appDir), compat.Real(pkgDir)
+	starts, err := SiteEntries(appDir, name)
+	if err != nil {
+		return nil, err
+	}
+	made, err := makeMap(ctx, production, appDir, pkgDir, packages, jsr, r.Plugins, nil, true, starts, sheets)
 	if err != nil {
 		return nil, err
 	}
@@ -351,8 +353,16 @@ func (r *Record) MakeSite(ctx context.Context, production compiler, appDir, pkgD
 // walk, as a helper the tests import, fails it all.
 func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, plugins, tests []string) (made *Map, skipped map[string]error, err error) {
 	tests = slices.Clone(tests)
+	entries, sheets, err := wholeApp(appDir)
+	if err != nil {
+		return nil, nil, err
+	}
 	for {
-		made, err = makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, nil, false, tests, nil)
+		starts := slices.Clone(entries)
+		for _, test := range tests {
+			starts = append(starts, filepath.Join(appDir, filepath.FromSlash(test)))
+		}
+		made, err = makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, nil, false, starts, sheets)
 		var at *FileError
 		if errors.As(err, &at) && slices.Contains(tests, at.File) {
 			if skipped == nil {
@@ -403,8 +413,9 @@ func buildError(appDir, dir string, msg api.Message) error {
 // "production" or not. Only the production map lists what to preload, since
 // only build declares it. An app import of a barrel walks through its
 // wrapper, unless published names the specifier: those load as published.
-// of, if not nil, is the site to walk alone.
-func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, plugins, published []string, production bool, tests []string, of *onlySite) (*Map, error) {
+// starts are the modules it walks from, and sheets the style sheets a page
+// links, relative to the app.
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, plugins, published []string, production bool, starts, sheets []string) (*Map, error) {
 	// The alias applies to every importer, packages too.
 	if err := npm.CheckJSRNames(jsr, packages); err != nil {
 		return nil, err
@@ -412,16 +423,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	conditions, define := []string{"development"}, map[string]string(nil)
 	if production {
 		conditions, define = nil, map[string]string{"process.env.NODE_ENV": `"production"`}
-	}
-	starts, err := Entries(appDir)
-	if of != nil {
-		starts, err = SiteEntries(appDir, of.name)
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, test := range tests {
-		starts = append(starts, filepath.Join(appDir, filepath.FromSlash(test)))
 	}
 	locals, err := localpkg.Read(appDir)
 	if err != nil {
@@ -431,16 +432,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	app, err := WalkApp(ctx, c, files, starts)
 	if err != nil {
 		return nil, err
-	}
-	sheets, err := sheetEntries(appDir)
-	if err != nil {
-		return nil, err
-	}
-	if of != nil {
-		sheets = slices.DeleteFunc(sheets, func(e api.EntryPoint) bool {
-			rel, err := filepath.Rel(appDir, e.InputPath)
-			return err != nil || !slices.Contains(of.sheets, filepath.ToSlash(rel))
-		})
 	}
 	type found struct {
 		barrel *Barrel
@@ -452,7 +443,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	fromPackages := map[string]string{} // by specifier, a package that imports it
 	result := api.Build(api.BuildOptions{
 		EntryPoints:         starts,
-		EntryPointsAdvanced: sheets,
+		EntryPointsAdvanced: sheetEntries(appDir, sheets),
 		AbsWorkingDir:       pkgDir,
 		NodePaths:           []string{pkgDir},
 		Bundle:              true, Write: false, Metafile: true, Outdir: "unused",
@@ -553,7 +544,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	if len(shared) > 0 {
-		return makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, append(shared, published...), production, tests, of)
+		return makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, append(shared, published...), production, starts, sheets)
 	}
 	var meta metafile
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
@@ -637,7 +628,13 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if slices.Contains(plugins, tailwind.Plugin) {
 		// The sheets Tailwind inlines are not served, but what they refer
 		// to is: see tailwind.PackageURLs.
-		inlined, err := inlinedSheets(appDir, pkgDir)
+		loaded := slices.Clone(sheets)
+		for file := range meta.Inputs {
+			if name, ok := compat.Name(appDir, locals, inputPath(pkgDir, file)); ok && path.Ext(name) == ".css" {
+				loaded = append(loaded, name) // a module imports it
+			}
+		}
+		inlined, err := inlinedSheets(appDir, pkgDir, loaded)
 		if err != nil {
 			return nil, err
 		}
@@ -1045,7 +1042,7 @@ type App struct {
 // package files.
 func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries []string) (*App, error) {
 	appDir := resolver.AppDir()
-	sheets, err := sheetEntries(appDir)
+	sheets, err := appSheets(appDir)
 	if err != nil {
 		return nil, err
 	}
@@ -1058,7 +1055,7 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 	native, isNative := c.(esbuildCompiler)
 	options := api.BuildOptions{
 		EntryPoints:         entries,
-		EntryPointsAdvanced: sheets,
+		EntryPointsAdvanced: sheetEntries(appDir, sheets),
 		AbsWorkingDir:       appDir,
 		Bundle:              true, Write: false, Metafile: true, Outdir: "unused",
 		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide

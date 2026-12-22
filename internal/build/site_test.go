@@ -1,6 +1,7 @@
 package build_test
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -109,6 +110,61 @@ func TestBuild_Sites(t *testing.T) {
 	}
 	assert.Equal(t, []string{"docs._headers", "notes.txt"}, left[""])
 	assert.Equal(t, []string{"notes.txt"}, left["docs"])
+}
+
+// tailwindStyles stands for Tailwind: it inlines the editor's sheet, whose
+// font tailwind.Open names so.
+type tailwindStyles struct{}
+
+func (tailwindStyles) Compile(context.Context, string, bool) ([]byte, error) {
+	return []byte(`@font-face{font-family:e;src:url("udone-package:editor@1.0.0/font.woff2")}`), nil
+}
+
+// What a sheet that Tailwind compiles for one site inlines is not in the
+// output of another, whether the page links the sheet or a module imports it.
+func TestBuild_SitesTailwind(t *testing.T) {
+	tests := map[string]struct{ link, module string }{
+		"linked":   {link: `<link rel="stylesheet" href="/src/docs/style.css">`},
+		"imported": {module: `import "./style.css";`},
+	}
+	editor, _ := npmtest.Package(t, "editor", "1.0.0", map[string]string{
+		"package.json": `{"name":"editor","version":"1.0.0","exports":{"./style.css":"./style.css"}}`,
+		"style.css":    `@font-face { font-family: e; src: url(./font.woff2) }`, "font.woff2": "font",
+	})
+	packages := []npm.Package{editor}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(t.Context(), cache, tree, packages))
+	plugins := []string{"tailwind"}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{
+				"index.html":         `<html><head><!-- importmap --></head><script type="module" src="/src/www/main.ts"></script></html>`,
+				"docs.index.html":    `<html><head>` + tt.link + `<!-- importmap --></head><script type="module" src="/src/docs/main.ts"></script></html>`,
+				"src/www/main.ts":    `console.log("www");`,
+				"src/docs/main.ts":   tt.module + `console.log("docs");`,
+				"src/docs/style.css": `@import "tailwindcss"; @import "./part.css";`,
+				"src/docs/part.css":  `@import "editor/style.css";`,
+			})
+			made, err := importmap.Make(t.Context(), jsx.Compiler{}, jsx.Compiler{Production: true}, app, tree, packages, nil, plugins)
+			require.NoError(t, err)
+			made.Lock = "lock-1"
+			_, err = importmap.Write(filepath.Join(app, "js.importmap.json"), made)
+			require.NoError(t, err)
+			outs := map[string]map[string]string{}
+			for _, site := range []string{"", "docs"} {
+				out := filepath.Join(t.TempDir(), "out")
+				_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, tailwindStyles{}, app, site, out, tree, "", "lock-1", plugins, "/", false, packages, nil)
+				require.NoError(t, err)
+				outs[site] = built(t, out)
+			}
+
+			assert.Contains(t, outs["docs"], "udone/npm/#/editor/1.0.0/font.woff2")
+			for file := range outs[""] {
+				assert.NotContains(t, file, "editor", "a font only docs shows")
+			}
+		})
+	}
 }
 
 // A record made before a site needed a package does not cover the site.

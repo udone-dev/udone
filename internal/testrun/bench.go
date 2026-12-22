@@ -290,9 +290,6 @@ func (s *benchSession) measure(ctx context.Context, i int) (benchResult, error) 
 			took, err = s.runN(ctx, i, n)
 		}
 	default:
-		if goal == 0 {
-			goal = float64(time.Second)
-		}
 		for err == nil && took.wall < goal && n < maxN {
 			n = predictN(goal, n, took.wall)
 			took, err = s.runN(ctx, i, n)
