@@ -109,7 +109,7 @@ func (s *server) workers(next http.Handler) http.Handler {
 // in a worker: resolved as the page's import map would resolve it, then
 // marked if it is udone's to serve.
 func workerURL(imports map[string]string, referrer, specifier string) string {
-	resolved := specifier
+	var resolved string
 	if strings.HasPrefix(specifier, "/") || strings.HasPrefix(specifier, "./") || strings.HasPrefix(specifier, "../") {
 		ref, err := url.Parse(specifier)
 		if err != nil {
