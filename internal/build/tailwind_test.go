@@ -95,7 +95,7 @@ func TestBuild_TailwindInlinesPackageSheet(t *testing.T) {
 	tree := packageTree(t, app, map[string]string{"greet@1.0.0/files/font.woff2": "font"})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), inliningStyles{}, app, out, tree, "", made.Lock, made.Plugins, false)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), inliningStyles{}, app, out, tree, "", made.Lock, made.Plugins, false, nil, nil)
 
 	require.NoError(t, err)
 	name, css := readHashed(t, out, "src/index.css")
