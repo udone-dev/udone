@@ -1,8 +1,6 @@
 package build
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -11,8 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/tdewolff/parse/v2"
-	htmllex "github.com/tdewolff/parse/v2/html"
+	"github.com/foalk-inc/udone/internal/importmap"
 )
 
 // cspFile is where the output holds the Content Security Policy sources its
@@ -41,8 +38,8 @@ func WriteCSP(outDir string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		for _, script := range inlineScripts(page) {
-			if source := scriptHash(script); !slices.Contains(sources, source) {
+		for _, script := range importmap.InlineScripts(page) {
+			if source := scriptHash(script.Code); !slices.Contains(sources, source) {
 				sources = append(sources, source)
 			}
 		}
@@ -62,43 +59,7 @@ func WriteCSP(outDir string) ([]string, error) {
 // scriptHash is the CSP source that allows the inline script whose text is
 // script: the hash of its text as the browser reads it, once the HTML
 // parser has made each line end a line feed.
-func scriptHash(script []byte) string {
-	text := strings.ReplaceAll(strings.ReplaceAll(string(script), "\r\n", "\n"), "\r", "\n")
-	sum := sha256.Sum256([]byte(text))
-	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-}
-
-// inlineScripts gives the text of each script element of page with no src,
-// as it is between its tags.
-func inlineScripts(page []byte) [][]byte {
-	var scripts [][]byte
-	// A copy: the lexer writes into what it reads.
-	l := htmllex.NewLexer(parse.NewInputString(string(page)))
-	inScript, hasSrc, open := false, false, false
-	for {
-		tt, data := l.Next()
-		switch tt {
-		case htmllex.ErrorToken:
-			return scripts
-		case htmllex.StartTagToken:
-			inScript, hasSrc, open = strings.EqualFold(string(l.Text()), "script"), false, false
-		case htmllex.AttributeToken:
-			if inScript && strings.EqualFold(string(l.AttrKey()), "src") {
-				hasSrc = true
-			}
-		case htmllex.StartTagCloseToken:
-			open = inScript && !hasSrc
-			if open {
-				scripts = append(scripts, nil) // empty unless text follows
-			}
-		case htmllex.TextToken:
-			if open {
-				scripts[len(scripts)-1] = append(scripts[len(scripts)-1], data...)
-			}
-		case htmllex.EndTagToken:
-			inScript, open = false, false
-		default:
-			open = false
-		}
-	}
+func scriptHash(script string) string {
+	text := strings.ReplaceAll(strings.ReplaceAll(script, "\r\n", "\n"), "\r", "\n")
+	return "'" + integrity([]byte(text)) + "'"
 }

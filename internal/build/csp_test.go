@@ -62,11 +62,11 @@ func TestBuild_ContentSecurityPolicy(t *testing.T) {
 	require.NoError(t, err)
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	scripts := inlineScripts(page)
+	scripts := importmap.InlineScripts(page)
 	require.Len(t, scripts, 1, "the import map is the page's only inline script: %s", page)
 	importMap := regexp.MustCompile(`<script type="importmap">(.*?)</script>`).FindSubmatch(page)
 	require.NotNil(t, importMap, string(page))
-	assert.Equal(t, string(importMap[1]), string(scripts[0]))
+	assert.Equal(t, string(importMap[1]), scripts[0].Code)
 	assert.Equal(t, []string{"'self'", cspHash(string(importMap[1]))}, sources, "the hash of the import map's text")
 	assert.Equal(t, sources, readCSP(t, out))
 
