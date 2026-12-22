@@ -39,6 +39,30 @@ func scanImports(code string) ([]specifierRef, bool) {
 	return l.refs, true
 }
 
+// Specifier is a specifier a module imports: Path, written in
+// code[Start:End], quotes included.
+type Specifier struct {
+	Start, End int
+	Path       string
+}
+
+// Specifiers is scanImports for other packages: the specifiers that code,
+// a module esbuild wrote, imports, exports from and import()s with a
+// string, read by its tokens, so text in a string is none. It reports
+// false where it cannot be sure, as of a module that names require or
+// module.
+func Specifiers(code string) ([]Specifier, bool) {
+	refs, ok := scanImports(code)
+	if !ok {
+		return nil, false
+	}
+	specs := make([]Specifier, len(refs))
+	for i, ref := range refs {
+		specs[i] = Specifier{Start: ref.start, End: ref.end, Path: ref.path}
+	}
+	return specs, true
+}
+
 // lexer reads a module's tokens for scanImports.
 type lexer struct {
 	code string

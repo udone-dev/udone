@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 )
 
 // Check reports what in the package in dir keeps it from being one udone
@@ -150,8 +151,26 @@ func isTest(base string) bool {
 	return strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, "_test") || strings.HasSuffix(stem, ".spec")
 }
 
-// anyImport finds what esbuild's output imports, in double quotes.
+// anyImport finds what esbuild's output imports, in double quotes, where
+// compat.Specifiers cannot: it takes text in a string that ends with from
+// or import for an import too.
 var anyImport = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)"([^"]*)"`)
+
+// imports is what code, esbuild's output, imports.
+func imports(code string) []string {
+	if specs, ok := compat.Specifiers(code); ok {
+		paths := make([]string, len(specs))
+		for i, s := range specs {
+			paths[i] = s.Path
+		}
+		return paths
+	}
+	var paths []string
+	for _, m := range anyImport.FindAllStringSubmatch(code, -1) {
+		paths = append(paths, m[2])
+	}
+	return paths
+}
 
 var requireCall = regexp.MustCompile(`\brequire\s*\(|\bmodule\.exports\b|\bexports\.[A-Za-z_$]`)
 
@@ -176,8 +195,7 @@ func checkModule(dir, rel string, source []byte, declared func(spec string) bool
 	if requireCall.MatchString(code) {
 		report("%s: uses require or module.exports; a package is ES modules only", rel)
 	}
-	for _, m := range anyImport.FindAllStringSubmatch(code, -1) {
-		spec := m[2]
+	for _, spec := range imports(code) {
 		switch {
 		case strings.HasSuffix(spec, ".css"):
 			report("%s: imports %s; a module imports no style sheet: name it in \"exports\" and let the app load it", rel, spec)
