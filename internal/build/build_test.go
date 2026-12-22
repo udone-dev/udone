@@ -2219,6 +2219,50 @@ func TestBuild_LocalPackage(t *testing.T) {
 	}
 }
 
+// A local package's assets are written below udone's prefix, as dev serves
+// them, whether the app imports one by the package's name, the package's
+// module imports one, or names one by its URL.
+func TestBuild_LocalPackageAssets(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":   `<!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
+		"package.json": `{"dependencies": {"@acme/brand": "file:../brand"}}`,
+		"js.lock":      testLock,
+		"src/main.tsx": `import logo from "@acme/brand/logo.svg"; import { icon, data, words } from "@acme/brand"; console.log(logo, icon, data, words);`,
+	})
+	for name, content := range map[string]string{
+		"brand/package.json": `{"exports": {".": "./mod.ts", "./logo.svg": "./logo.svg"}}`,
+		"brand/mod.ts": `import icon from "./icon.png"; import words from "./words.json" with { type: "json" };
+export const data = new URL("./data.txt", import.meta.url).href;
+export { icon, words };`,
+		"brand/logo.svg":   "<svg>logo</svg>",
+		"brand/icon.png":   "png",
+		"brand/data.txt":   "data",
+		"brand/words.json": `{"hi": "there"}`,
+		"brand/unused.svg": "<svg/>",
+	} {
+		apptest.Write(t, filepath.Join(filepath.Dir(app), filepath.FromSlash(name)), content)
+	}
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
+
+	_, main := readHashed(t, out, "src/main.js")
+	local := "@udone/local/@acme/brand/"
+	for file, content := range map[string]string{"logo.svg": "<svg>logo</svg>", "icon.png": "png", "data.txt": "data", "words.json": `{"hi": "there"}`} {
+		got, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(local+file)))
+		require.NoError(t, err, file)
+		assert.Equal(t, content, string(got), file)
+	}
+	for _, file := range []string{"logo.svg", "icon.png", "words.json"} {
+		assert.Contains(t, main, local+file, "the app's module names it where it is written")
+	}
+	assert.Contains(t, main, local+"mod.ts", "the package's module asks for a file relative to where it would be")
+	assert.NoFileExists(t, filepath.Join(out, filepath.FromSlash(local+"unused.svg")), "only what the app refers to")
+	assert.NoFileExists(t, filepath.Join(out, filepath.FromSlash(local+"mod.ts")), "its modules are bundled")
+}
+
 // A local package's module that imports a file outside the package fails the
 // build, as it would fail in dev.
 func TestBuild_LocalPackageOutside(t *testing.T) {
@@ -2253,9 +2297,6 @@ func TestBuild_LocalPackage_Refused(t *testing.T) {
 	}{
 		"a module's import of its sheet":     {mod: `import "./ui.css";`, want: `@import it there by the package's name`},
 		"a module's import of a CSS module":  {mod: `import c from "./card.module.css"; console.log(c);`, want: "a CSS module inside a local package"},
-		"a module's import of an asset":      {mod: `import logo from "./logo.svg"; console.log(logo);`, want: "an asset inside a local package"},
-		"a module's import of JSON by type":  {mod: `import d from "./d.json" with { type: "json" }; console.log(d);`, want: "an asset inside a local package"},
-		"a file named by URL":                {mod: `console.log(new URL("./logo.svg", import.meta.url));`, want: "an asset inside a local package"},
 		"a path out of the package":          {mod: `import "../other/x.ts";`, want: "outside its package"},
 		"the app's path into the package":    {main: `import "../../ui/mod.ts";`, want: `import the local package @acme/ui by its name, as "@acme/ui"`},
 		"the app's path out of it elsewhere": {main: `import "../../other/x.ts";`, want: `import a local package by its name, declared in package.json as "file:", and a file of the app below src as "@/..."`},
@@ -2339,7 +2380,7 @@ func TestBuild_LocalPackageSheet_Refused(t *testing.T) {
 	}{
 		"a url() in its sheet": {
 			files: map[string]string{"design/web.css": `p { background: url(./dot.png) }`, "design/dot.png": "png"},
-			want:  "an asset inside a local package",
+			want:  "a file a local package's style sheet refers to",
 		},
 		"an @import out of its package": {
 			files: map[string]string{"design/web.css": `@import "../other/x.css";`, "other/x.css": `p { margin: 0 }`},

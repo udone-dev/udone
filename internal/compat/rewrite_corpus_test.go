@@ -113,8 +113,8 @@ func TestRewrite_InPlaceAsEsbuild_Corpus(t *testing.T) {
 					got, ok, err := rewriteInPlace(files, name, code, false)
 
 					if !ok {
-						refs, _ := scanImports(code)
-						assert.True(t, slices.ContainsFunc(refs, func(ref specifierRef) bool { return IsAsset(ref.path) }), "left to esbuild, but imports no asset")
+						refs, _ := Specifiers(code)
+						assert.True(t, slices.ContainsFunc(refs, func(ref Specifier) bool { return IsAsset(ref.Path) }), "left to esbuild, but imports no asset")
 						return
 					}
 					inPlace++

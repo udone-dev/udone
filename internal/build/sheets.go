@@ -354,7 +354,7 @@ func (j sheetJoiner) localImport(importer, specifier string) (api.OnResolveResul
 		err = errors.New("no local package has that name")
 	}
 	if err == nil && compat.IsCSSModule(file) {
-		err = compat.LocalImport(file, false)
+		err = compat.LocalImport(file)
 	}
 	if err != nil {
 		return api.OnResolveResult{}, fmt.Errorf("%s imports %q: %w", importer, specifier, err)
@@ -375,14 +375,14 @@ func (j sheetJoiner) localSheet(p localpkg.Package, args api.OnResolveArgs) (api
 			if q, _, ok := localpkg.Holding(j.locals, file); !ok || q.Name != p.Name {
 				return api.OnResolveResult{}, fmt.Errorf("%s @imports %q, which is outside its package: import another package's sheet by its name", name, args.Path)
 			}
-			if err := compat.LocalImport(file, false); err != nil && compat.IsCSSModule(file) {
+			if err := compat.LocalImport(file); err != nil && compat.IsCSSModule(file) {
 				return api.OnResolveResult{}, fmt.Errorf("%s @imports %q: %w", name, args.Path, err)
 			}
 			return api.OnResolveResult{Path: file}, nil
 		}
 		if file, ok, err := localpkg.Resolve(j.locals, args.Path); ok {
 			if err == nil && compat.IsCSSModule(file) {
-				err = compat.LocalImport(file, false)
+				err = compat.LocalImport(file)
 			}
 			if err != nil {
 				return api.OnResolveResult{}, fmt.Errorf("%s @imports %q: %w", name, args.Path, err)

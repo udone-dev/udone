@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestScanImports(t *testing.T) {
+func TestSpecifiers(t *testing.T) {
 	tests := map[string]struct {
 		code string
 		want []string // the specifiers, as written, quotes included
@@ -44,20 +44,20 @@ func TestScanImports(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			refs, ok := scanImports(tt.code)
+			refs, ok := Specifiers(tt.code)
 
 			assert.True(t, ok)
 			var got []string
 			for _, ref := range refs {
-				got = append(got, tt.code[ref.start:ref.end])
+				got = append(got, tt.code[ref.Start:ref.End])
 			}
 			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
-func TestScanImports_Attributes(t *testing.T) {
-	refs, ok := scanImports(`import a from "./a.json" with { type: "json" }; export * from "./b" assert {type: "json"}; import "./c";`)
+func TestSpecifiers_Attributes(t *testing.T) {
+	refs, ok := Specifiers(`import a from "./a.json" with { type: "json" }; export * from "./b" assert {type: "json"}; import "./c";`)
 
 	assert.True(t, ok)
 	assert.Equal(t, []bool{true, true, false}, []bool{refs[0].attributes, refs[1].attributes, refs[2].attributes})
@@ -65,7 +65,7 @@ func TestScanImports_Attributes(t *testing.T) {
 
 // What the lexer cannot be sure of, or esbuild makes more of than imports,
 // is left to esbuild.
-func TestScanImports_NotSure(t *testing.T) {
+func TestSpecifiers_NotSure(t *testing.T) {
 	tests := map[string]string{
 		"require()":                     `const a = require("./a");`,
 		"module.exports":                `module.exports = 1;`,
@@ -83,7 +83,7 @@ func TestScanImports_NotSure(t *testing.T) {
 	}
 	for name, code := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, ok := scanImports(code)
+			_, ok := Specifiers(code)
 
 			assert.False(t, ok)
 		})
