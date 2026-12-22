@@ -698,8 +698,11 @@ code {
   line-height: 1.4;
 }
 
+/* Its line is kept while GitHub has not answered, so nothing moves when it
+   does. */
 .road-progress {
   display: block;
+  min-height: 1lh;
   font-size: 0.8rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
