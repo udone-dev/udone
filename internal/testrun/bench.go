@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -62,25 +61,6 @@ func (t *Benchtime) Set(s string) error {
 	}
 	*t = Benchtime{D: d}
 	return nil
-}
-
-// mentionsBench matches a module that may register benchmarks.
-var mentionsBench = regexp.MustCompile(`\bbench\b`)
-
-// WithBenches lists those of the test files, of the app at appDir, that name
-// bench, and so may have benchmarks: -bench opens a page for these alone.
-func WithBenches(appDir string, files []string) ([]string, error) {
-	var with []string
-	for _, file := range files {
-		content, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(file)))
-		if err != nil {
-			return nil, err
-		}
-		if mentionsBench.Match(content) {
-			with = append(with, file)
-		}
-	}
-	return with, nil
 }
 
 // benchModule is where the page has bench.js.

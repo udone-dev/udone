@@ -120,7 +120,8 @@ export default function Testing() {
           <code>parse_bench_test.ts</code>. <code>udone test</code> runs the tests and not the
           benchmarks; <code>udone test -bench</code> runs the benchmarks and not the tests, one file
           at a time, in pages that are cross-origin isolated, where <code>performance.now</code> is
-          precise to 5 µs. <code>-run</code> narrows either by name.
+          precise to 5 µs. A test file that, with all it imports, never imports{" "}
+          <code>bench</code> gets no page. <code>-run</code> narrows either by name.
         </p>
         <CodeBlock code={benchmark} label="src/chat/parse_bench_test.ts" />
         <p>

@@ -147,19 +147,6 @@ func TestOutputName(t *testing.T) {
 	assert.Equal(t, "trace.a_test", outputName("trace", "src/a_test.tsx", true))
 }
 
-func TestWithBenches(t *testing.T) {
-	app := apptest.App(t, map[string]string{
-		"src/a_test.ts": `import { bench } from "udone:test"; bench("a", () => {});`,
-		"src/b_test.ts": `import { test } from "udone:test"; test("benchmark", () => {});`,
-		"src/c_test.ts": `import { bench as b, test } from "udone:test"; b("c", () => {});`,
-	})
-
-	got, err := WithBenches(app, []string{"src/a_test.ts", "src/b_test.ts", "src/c_test.ts"})
-
-	require.NoError(t, err)
-	assert.Equal(t, []string{"src/a_test.ts", "src/c_test.ts"}, got)
-}
-
 // runBench runs the test files of app with bench, and returns what it
 // printed.
 func runBench(t *testing.T, app map[string]string, files []string, run string, bench *Bench) (string, error) {
@@ -216,6 +203,22 @@ bench("setup not timed", (b) => { const a = Array.from({ length: 1000 }, (_, i) 
 	}
 	assert.Regexp(t, `summary of group strings\n  concat\n     \d+\.\d\dx (faster|slower) than join\n`, out)
 	assert.Contains(t, out, "ok  \tsrc/a_test.ts\t")
+}
+
+// TestRun_BenchHelper runs the benchmarks a helper module registers for the
+// test file that imports it, whose own code never names bench, and opens no
+// page for a file that cannot have benchmarks.
+func TestRun_BenchHelper(t *testing.T) {
+	out, err := runBench(t, map[string]string{
+		"src/suite.ts":      `import { bench } from "udone:test"; export function suite(name: string) { bench(name, () => {}); }`,
+		"src/parse_test.ts": `import { suite } from "./suite.ts"; suite("from a helper");`,
+		"src/plain_test.ts": `import { test } from "udone:test"; test("t", () => {}); throw new Error("a page loaded it");`,
+	}, []string{"src/parse_test.ts", "src/plain_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
+
+	require.NoError(t, err, out)
+	assert.Contains(t, benchResults(t, out), "from_a_helper", out)
+	assert.Contains(t, out, "ok  \tsrc/parse_test.ts\t")
+	assert.NotContains(t, out, "plain_test.ts", "no page loaded it")
 }
 
 // TestRun_BenchMem estimates the bytes a call allocates on the JavaScript

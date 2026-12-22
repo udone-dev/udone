@@ -849,15 +849,6 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				fmt.Println("no test files: tests are the files below src named as a_test.ts, a.test.tsx or a.spec.ts")
 				return nil
 			}
-			if cfg.bench.on {
-				if files, err = testrun.WithBenches(appDir, files); err != nil {
-					return err
-				}
-				if len(files) == 0 {
-					fmt.Println("no benchmarks: no test file calls bench")
-					return nil
-				}
-			}
 		}
 		// Every package from the cache, so that the page loads nothing from
 		// the CDN, and Tailwind reads the packages' style sheets.

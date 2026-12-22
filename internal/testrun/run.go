@@ -322,8 +322,9 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	}
 	r := fileResult{file: file}
 	select {
-	case <-p.ended: // the server could not serve it
+	case <-p.ended: // the server could not serve it, or, with Bench, it has no benchmarks
 		r.events, r.requests = p.said()
+		r.quiet = o.Bench != nil
 		return r
 	default:
 	}

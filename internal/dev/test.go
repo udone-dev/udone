@@ -33,7 +33,8 @@ type Tests struct {
 	// Ready is called once the server answers.
 	Ready func()
 	// Bench makes the pages load the files to run their benchmarks, not
-	// their tests, cross-origin isolated (COOP and COEP).
+	// their tests, cross-origin isolated (COOP and COEP). A file that cannot
+	// have benchmarks is reported done at once.
 	Bench bool
 }
 
@@ -58,6 +59,15 @@ func (m *mapping) forTests(ctx context.Context, t *Tests) error {
 	for file, err := range skipped {
 		t.Report(file, testapi.Event{Type: "load", Error: &testapi.Error{Message: err.Error()}})
 		t.Report(file, testapi.Event{Type: "done"})
+	}
+	if t.Bench {
+		// A file that, with all it imports, takes no bench from udone:test
+		// registers no benchmark: it gets no page.
+		for file, names := range made.TestNames {
+			if !slices.Contains(names, "bench") && !slices.Contains(names, importmap.WholeModule) {
+				t.Report(file, testapi.Event{Type: "done"})
+			}
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
