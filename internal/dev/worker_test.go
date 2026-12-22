@@ -19,15 +19,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A worker gets no import map, so dev serves the modules a worker loads with
-// what the map would resolve their specifiers to, and the page's as they are.
+// A worker gets no import map, so dev marks the modules code names as a
+// worker's, and serves those with what the map would resolve their
+// specifiers to, and the page's as they are.
 func TestServe_Worker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
 		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
-		"index.js":     `export { hello } from "./hello.js"; export { word } from "word";`,
-		"hello.js":     `export const hello = () => "hi";`,
+		"index.js": `export { hello } from "./hello.js"; export { word } from "word";
+export const work = new URL("./work.js", import.meta.url);
+export const logo = new URL("./logo.svg", import.meta.url);`,
+		"hello.js": `export const hello = () => "hi";`,
 	})
 	word, _ := npmtest.Package(t, "word", "1.0.0", map[string]string{
 		"package.json": `{"name":"word","version":"1.0.0","type":"module","main":"index.js"}`,
@@ -37,10 +40,11 @@ func TestServe_Worker(t *testing.T) {
 		"index.html": `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
 		"src/main.ts": `import { hello } from "greet";
 new Worker(new URL("./w.ts", import.meta.url), { type: "module" });
-console.log(hello());`,
-		"src/w.ts":    `import { hello } from "greet"; import { n } from "./util.ts"; import("./lazy.ts"); self.postMessage(hello() + n);`,
-		"src/util.ts": `export const n = 1;`,
-		"src/lazy.ts": `import { word } from "greet"; console.log(word);`,
+console.log(hello(), new URL("./logo.svg", import.meta.url));`,
+		"src/logo.svg": `<svg/>`,
+		"src/w.ts":     `import { hello } from "greet"; import { n } from "./util.ts"; import("./lazy.ts"); self.postMessage(hello() + n);`,
+		"src/util.ts":  `export const n = 1;`,
+		"src/lazy.ts":  `import { word } from "greet"; console.log(word);`,
 	})
 	cacheDir := t.TempDir()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -60,65 +64,66 @@ console.log(hello());`,
 		assert.NoError(t, <-served)
 	}()
 	base := "http://" + ln.Addr().String()
-	get := func(path, dest string) (int, string, http.Header) {
+	get := func(path string) (int, string) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 		require.NoError(t, err)
-		if dest != "" {
-			req.Header.Set("Sec-Fetch-Dest", dest)
-		}
 		res, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer func() { assert.NoError(t, res.Body.Close()) }()
 		body, err := io.ReadAll(res.Body)
 		require.NoError(t, err)
-		return res.StatusCode, string(body), res.Header
+		return res.StatusCode, string(body)
 	}
 	require.Eventually(t, func() bool {
-		status, _, _ := get("/", "")
+		status, _ := get("/")
 		return status == http.StatusOK
 	}, time.Minute, 50*time.Millisecond)
 
+	shim := `globalThis.process = { env: { NODE_ENV: "development" } };` // word reads process.env
 	tests := map[string]struct {
-		path, dest string
-		want       []string
-		wantNot    []string
+		path    string
+		want    []string
+		wantNot []string
 	}{
+		"the page's module marks the worker it starts, not an image": {
+			path:    "/src/main.ts",
+			want:    []string{`new URL("./w.ts?__udone_worker", import.meta.url)`, `new URL("./logo.svg", import.meta.url)`, `from "greet"`},
+			wantNot: []string{shim},
+		},
 		"a worker's script": {
-			path: "/src/w.ts", dest: "worker",
+			path: "/src/w.ts?__udone_worker",
 			want: []string{
+				shim,
 				`"/@udone/npm/greet@1.0.0/index.js?__udone_worker"`,
 				`"/src/util.ts?__udone_worker"`,
 				`import("/src/lazy.ts?__udone_worker")`,
-				`globalThis.process = { env: { NODE_ENV: "development" } };`, // a package reads process.env
 			},
 			wantNot: []string{`"greet"`},
 		},
-		"what a worker import()s, asked for as a script": {
-			path: "/src/lazy.ts?__udone_worker", dest: "script",
-			want:    []string{`"/@udone/npm/greet@1.0.0/index.js?__udone_worker"`},
-			wantNot: []string{"globalThis.process"}, // only the worker's script sets it
+		"what a worker import()s": {
+			path: "/src/lazy.ts?__udone_worker",
+			want: []string{shim, `"/@udone/npm/greet@1.0.0/index.js?__udone_worker"`},
 		},
 		"a package's module in a worker": {
-			path: "/@udone/npm/greet@1.0.0/index.js?__udone_worker", dest: "worker",
-			want: []string{`"/@udone/npm/greet@1.0.0/hello.js?__udone_worker"`, `"/@udone/npm/word@1.0.0/index.js?__udone_worker"`},
+			path: "/@udone/npm/greet@1.0.0/index.js?__udone_worker",
+			want: []string{shim, `"/@udone/npm/greet@1.0.0/hello.js?__udone_worker"`, `"/@udone/npm/word@1.0.0/index.js?__udone_worker"`},
 		},
-		"the same script for the page": {
-			path: "/src/w.ts", dest: "script",
+		"the worker's script for the page": {
+			path:    "/src/w.ts",
 			want:    []string{`from "greet"`, `"./util.ts"`},
-			wantNot: []string{"__udone_worker"},
+			wantNot: []string{"__udone_worker", shim},
 		},
-		"a package's module for the page": {
-			path: "/@udone/npm/greet@1.0.0/index.js", dest: "script",
-			want:    []string{`from "word"`},
-			wantNot: []string{"__udone_worker"},
+		"a package's module for the page, as published, which the map has the hash of": {
+			path:    "/@udone/npm/greet@1.0.0/index.js",
+			want:    []string{`from "word"`, `new URL("./work.js", import.meta.url)`},
+			wantNot: []string{shim, "__udone_worker"},
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			status, body, header := get(tt.path, tt.dest)
+			status, body := get(tt.path)
 
 			require.Equal(t, http.StatusOK, status, body)
-			assert.Contains(t, header.Values("Vary"), "Sec-Fetch-Dest", "the page's and the worker's differ")
 			for _, w := range tt.want {
 				assert.Contains(t, body, w)
 			}
