@@ -103,7 +103,7 @@ socket.onclose = async () => {
 const scrollKey = "udone:scroll";
 const fragment = () => {
   try {
-    return location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    return document.getElementById(decodeURIComponent(location.hash.slice(1)));
   } catch {
     return null; // not a fragment decodeURIComponent reads
   }
