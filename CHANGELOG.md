@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With the `prerender` experiment, `build` links the `@font-face` rules of a page's style sheets apart, as for a page that shows content before its scripts run, though the page's source shows none, as `<div id="root"></div>`: prerender writes its first render into it.
+
 ## [v0.6.1] - 2026-12-19
 
 ### Changed

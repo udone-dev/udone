@@ -58,9 +58,13 @@ type styleCompiler interface {
 // The output holds index.html and what the page refers to, but for the
 // packages and udone's own files: see copyApp.
 //
+// prerendered says that the prerender experiment will write each page's
+// first render into it, so that it shows content before its scripts run
+// though its source shows none.
+//
 // It returns what the user should know of the build that did not stop it,
 // and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string) (warnings, leftOut []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string, prerendered bool) (warnings, leftOut []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -193,7 +197,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		}
 		return minifiedSheet(name, css)
 	}
-	leftOut, err = copyApp(ctx, styles, env, files, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets)
+	leftOut, err = copyApp(ctx, styles, env, files, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, prerendered)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -362,9 +366,9 @@ func ownPath(path string) string {
 // It returns what it left out at the top of the app, a directory with a
 // trailing /, but for what udone and the tools before it read
 // (compat.HiddenAppPath): the user may have meant the page to have it.
-func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner) ([]string, error) {
+func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, prerendered bool) ([]string, error) {
 	c := &copier{
-		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: os.DirFS(appDir),
+		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: os.DirFS(appDir), prerendered: prerendered,
 		written: map[string]string{}, reserved: map[string]string{}, done: map[string]copied{},
 	}
 	for name := range scripts.files {
@@ -405,6 +409,9 @@ type copier struct {
 	ctx    context.Context
 	styles styleCompiler
 	env    rewriter
+	// prerendered pages show content before their scripts run, as
+	// prerender writes them, though their source shows none.
+	prerendered bool
 	// files resolves the imports of the plain modules it copies.
 	files *compat.Resolver
 	// sheetImports points a sheet's @imports of packages' sheets at their files.
@@ -446,7 +453,9 @@ func (made copied) file() reach.File {
 func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool)) ([]string, error) {
 	hashed := maps.Clone(scripts.entries) // app file -> the file index.html links to
 	linked, conditioned := linkedSheets(page)
-	splits := staticContent(page)
+	// A prerendered page shows its first render as written, though its
+	// source shows nothing.
+	splits := c.prerendered || staticContent(page)
 	var sheets []string                // under src, linked or imported, in the order they apply
 	faces := map[string]writtenSheet{} // sheet, as in scripts.styles -> the @font-face rules taken out of it
 	wrote := []string{"index.html"}
