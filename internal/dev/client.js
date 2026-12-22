@@ -94,33 +94,48 @@ socket.onclose = async () => {
 // is not: its content, a route loaded later included, comes after, and the
 // page shows its top, even when the reader was at a #heading. So the client
 // saves where the page was as it goes, and after a reload puts it back once
-// the page is long enough. It gives up after a while, or once the reader
-// scrolls or types.
+// the page can scroll that far, checking each frame: content that renders,
+// and a sheet, a font or an image that loads, all change that. After a while
+// it scrolls as far as the page now goes, as when the edit made it shorter.
+// Once the reader scrolls or types, it stops.
 const scrollKey = "udone:scroll";
 addEventListener("pagehide", () => {
-  sessionStorage.setItem(scrollKey, JSON.stringify({ url: location.href, x: scrollX, y: scrollY }));
+  try {
+    sessionStorage.setItem(scrollKey, JSON.stringify({ url: location.href, x: scrollX, y: scrollY }));
+  } catch {
+    // no storage here, as in a sandboxed frame: nothing is put back
+  }
 });
 {
-  const saved = JSON.parse(sessionStorage.getItem(scrollKey) ?? "null");
-  sessionStorage.removeItem(scrollKey);
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(scrollKey) ?? "null");
+    sessionStorage.removeItem(scrollKey);
+  } catch {
+    // no storage here, or what it holds is not the client's
+  }
   const [navigation] = performance.getEntriesByType("navigation");
   if (navigation?.type === "reload" && saved?.url === location.href && (saved.x > 0 || saved.y > 0)) {
     const root = document.documentElement;
     const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
-    // It fires once at the start, and then each time the page's size changes,
-    // as when content renders or a sheet, a font or an image loads.
-    const sized = new ResizeObserver(() => {
-      if (root.scrollHeight - innerHeight < saved.y || root.scrollWidth - innerWidth < saved.x) return;
-      scrollTo(saved.x, saved.y);
-      stop();
-    });
+    const until = performance.now() + 5000;
+    let frame;
     const stop = () => {
-      sized.disconnect();
-      clearTimeout(timer);
+      cancelAnimationFrame(frame);
       for (const type of inputs) removeEventListener(type, stop, true);
     };
-    const timer = setTimeout(stop, 5000);
+    // A pixel short counts as far enough: a position may be fractional when
+    // zoomed, while the page's size is in whole pixels.
+    const check = () => {
+      const far = root.scrollHeight - root.clientHeight >= saved.y - 1 && root.scrollWidth - root.clientWidth >= saved.x - 1;
+      if (!far && performance.now() < until) {
+        frame = requestAnimationFrame(check);
+        return;
+      }
+      scrollTo(saved.x, saved.y);
+      stop();
+    };
     for (const type of inputs) addEventListener(type, stop, { capture: true, passive: true });
-    sized.observe(root);
+    check();
   }
 }
