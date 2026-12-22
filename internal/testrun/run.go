@@ -37,7 +37,7 @@ type Options struct {
 	Browser browser.Options
 	// Timeout ends a test file's page that has not finished by then; 0, never.
 	Timeout  time.Duration
-	Parallel int // pages at once; 0: up to 4, fewer on fewer CPUs
+	Parallel int // pages at once; 0: up to 4, fewer on fewer CPUs; 1 with Bench
 	// Inspect runs one file at a time with no timeout, each page waiting in
 	// the debugger before its tests until DevTools resumes it, and tells Log
 	// where DevTools opens it. Browser.DevTools opens DevTools by itself.
@@ -45,6 +45,9 @@ type Options struct {
 	Verbose bool
 	Out     io.Writer // for the results
 	Log     io.Writer // for the timings, with Verbose, and the DevTools URLs
+	// Bench, unless nil, runs the files' benchmarks, one file at a time, in
+	// place of their tests.
+	Bench *Bench
 }
 
 // ErrFailed is what Run returns when a test failed, once it has said so.
@@ -217,6 +220,9 @@ func Run(ctx context.Context, o Options) (err error) {
 	if parallel <= 0 {
 		parallel = min(4, runtime.NumCPU())
 	}
+	if o.Bench != nil {
+		parallel = 1 // benchmarks do not share the CPU
+	}
 	if o.Inspect {
 		// One page waits in the debugger at a time, for as long as it takes.
 		parallel, o.Timeout = 1, 0
@@ -251,6 +257,7 @@ func Run(ctx context.Context, o Options) (err error) {
 			pages[file].add(e)
 		},
 		Ready: func() { close(ready) },
+		Bench: o.Bench != nil,
 	}
 	go func() { served <- dev.Serve(ctx, ln, serveOptions) }()
 	defer func() {
@@ -279,6 +286,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if o.Bench != nil {
+		if err := o.Bench.oneFile(o.Files, pages); err != nil {
+			return err
+		}
+	}
 
 	unreached := make(chan error, 1)
 	go func() {
@@ -305,7 +317,7 @@ func Run(ctx context.Context, o Options) (err error) {
 			}()
 		}
 	}()
-	failed := false
+	failed, printed := false, false
 	for i := range o.Files {
 		var r fileResult
 		select {
@@ -325,11 +337,20 @@ func Run(ctx context.Context, o Options) (err error) {
 		}
 		text, ok := report(r, origin, o.Verbose)
 		failed = failed || !ok
+		printed = printed || text != ""
 		if _, err := io.WriteString(o.Out, text); err != nil {
 			return err
 		}
 	}
 	o.logf("%d files in %s", len(o.Files), time.Since(start).Round(time.Millisecond))
+	if !printed {
+		what := "tests, only benchmarks, which -bench runs"
+		if o.Bench != nil {
+			what = "benchmarks to run"
+		}
+		_, err := fmt.Fprintln(o.Out, "no "+what)
+		return err
+	}
 	if failed {
 		_, err := fmt.Fprintln(o.Out, "FAIL")
 		return errors.Join(err, ErrFailed)
@@ -351,18 +372,29 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	}
 	r := fileResult{file: file}
 	select {
-	case <-p.ended: // the server could not serve it
+	case <-p.ended: // the server could not serve it, or, with Bench, it has no benchmarks
 		r.events, r.requests = p.said()
+		r.quiet = o.Bench != nil
 		return r
 	default:
 	}
-	pg, err := o.open(ctx, b, origin, file, origin+dev.PagePath+"?"+q.Encode(), requestFailures(p.failed))
+	listen := requestFailures(p.failed)
+	var trace *traceRecorder
+	if o.Bench != nil {
+		trace = newTraceRecorder()
+		listen = trace.listen(listen)
+	}
+	pg, err := o.open(ctx, b, origin, file, origin+dev.PagePath+"?"+q.Encode(), listen)
 	switch {
 	case errors.Is(err, browser.ErrNotLoaded):
 		reach.opened.happen()
 		r.ended, r.notLoaded = err.Error(), true
 	case err != nil:
 		r.ended = "the browser did not open the page: " + err.Error()
+	case o.Bench != nil:
+		reach.opened.happen()
+		r.ended, r.quiet = o.runBenches(ctx, b, pg, file, p, trace), true
+		_ = pg.Close() // not actionable, as below
 	default:
 		reach.opened.happen()
 		var timedOut <-chan time.Time // never, with no timeout
@@ -377,10 +409,13 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 			// the page tells udone's test server over a socket of its own, and
 			// the browser tells of the request over CDP. The page sends its
 			// events and replies in order, so once a reply comes, the events
-			// before it have been heard.
+			// before it have been heard. The reply says whether the file has
+			// benchmarks, as well.
 			settle, cancel := context.WithTimeout(ctx, settleTimeout)
-			_ = pg.Eval(settle, "0", nil) // not actionable: a request's failure goes unsaid
+			var benches int
+			_ = pg.Eval(settle, "import("+jsString(benchModule)+").then((m) => m.count())", &benches) // not actionable: a request's failure goes unsaid
 			cancel()
+			r.quiet = benches > 0
 		case <-timedOut:
 			r.ended = fmt.Sprintf("timed out after %s", o.Timeout)
 		case <-ctx.Done():

@@ -300,6 +300,39 @@ func TestWalkApp_Names_Unused(t *testing.T) {
 	assert.Equal(t, []string{"never"}, got.Names["two"])
 }
 
+// TestWalkApp_TestNames reads, for each test, what it and the modules it
+// imports take from udone:test.
+func TestWalkApp_TestNames(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	app := apptest.App(t, map[string]string{
+		"index.html":         mainPage,
+		"src/main.tsx":       ``,
+		"src/benches.ts":     `import { bench } from "udone:test"; export const register = () => bench("b", () => {});`,
+		"src/helper_test.ts": `import { test } from "udone:test"; import { register } from "./benches.ts"; register(); test("t", () => {});`,
+		"src/tests_test.ts":  `import { test } from "udone:test"; test("t", () => {});`,
+		"src/lazy_test.ts":   `const api = await import("udone:test"); api.test("t", () => {});`,
+		"src/later_test.ts":  `import { test } from "udone:test"; test("t", async () => { await import("./benches.ts"); });`,
+		"src/alias_test.ts":  `import { bench as b } from "udone:test"; b("b", () => {});`,
+	})
+	entries, err := importmap.Entries(app)
+	require.NoError(t, err)
+	for _, test := range []string{"src/helper_test.ts", "src/tests_test.ts", "src/lazy_test.ts", "src/later_test.ts", "src/alias_test.ts"} {
+		entries = append(entries, filepath.Join(app, filepath.FromSlash(test)))
+	}
+
+	got, err := importmap.WalkApp(ctx, wasmtest.Helper(t), compat.NewResolver(app), entries)
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]string{
+		"src/helper_test.ts": {"bench", "test"},
+		"src/tests_test.ts":  {"test"},
+		"src/lazy_test.ts":   {"*"},
+		"src/later_test.ts":  {"bench", "test"},
+		"src/alias_test.ts":  {"bench"},
+	}, got.TestNames)
+}
+
 // A package's name as a string, such as a class name, is not an import: only
 // the forms that load the module as a whole count as using it whole.
 func TestWalkApp_Names_String(t *testing.T) {

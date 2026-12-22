@@ -97,6 +97,10 @@ func TestServe_Tests(t *testing.T) {
 	assert.Equal(t, 200, status)
 	assert.Equal(t, "text/javascript; charset=utf-8", contentType)
 	assert.Contains(t, module, "export function test(")
+	assert.Contains(t, module, `export { bench } from "./bench.js";`)
+	status, _, module = testGet(t, ctx, base+"/@udone/bench.js")
+	assert.Equal(t, 200, status)
+	assert.Contains(t, module, "export function bench(")
 
 	status, _, code := testGet(t, ctx, base+"/src/a_test.ts")
 	assert.Equal(t, 200, status, code)

@@ -242,6 +242,43 @@ const flagGroups: readonly FlagGroup[] = [
           "Run in a Chrome or Edge window with DevTools open, one file at a time with no timeout, each waiting before its tests.",
         since: "0.7.0",
       },
+      {
+        name: "-bench",
+        value: "",
+        body: "Run the benchmarks, not the tests, one file at a time. -timeout is 10m with it.",
+        since: "0.7.0",
+      },
+      {
+        name: "-benchtime",
+        value: "duration",
+        body: "With -bench: how long each benchmark runs, or how many times, as 100x. Default: 1s.",
+        since: "0.7.0",
+      },
+      {
+        name: "-count",
+        value: "n",
+        body: "With -bench: run each benchmark n times, a line each, for benchstat. Default: 1.",
+        since: "0.7.0",
+      },
+      {
+        name: "-benchmem",
+        value: "",
+        body: "With -bench: also print the bytes each call allocates.",
+        since: "0.7.0",
+      },
+      {
+        name: "-cpu-throttle",
+        value: "n",
+        body: "With -bench: slow the CPU n times. Default: 1.",
+        since: "0.7.0",
+      },
+      {
+        name: "-cpuprofile, -trace",
+        value: "file",
+        body:
+          "With -bench: write a CPU profile, or a trace, of the benchmarks of one test file to file, for Chrome DevTools' Performance panel.",
+        since: "0.7.0",
+      },
     ],
   },
   {

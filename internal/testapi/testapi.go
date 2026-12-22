@@ -18,6 +18,15 @@ const Path = "test.js"
 //go:embed test.js
 var JS []byte
 
+// BenchPath is where bench.js is beside it, which test.js imports.
+const BenchPath = "bench.js"
+
+// BenchJS is the module of bench, as Deno.bench, which test.js exports, and
+// what udone test -bench calls in the page to list and run benchmarks.
+//
+//go:embed bench.js
+var BenchJS []byte
+
 // Types declares the module for the type checker.
 //
 //go:embed test.d.ts
@@ -30,7 +39,9 @@ type Event struct {
 	// file does not load; run when the page cannot read -run's pattern; only
 	// when a test has only; timers when the tests have ended but timers they
 	// started have not; done when every test has ended. udone test adds open
-	// when the page connects, and closed when it goes, before done or after.
+	// when the page connects, and closed when it goes, before done or after,
+	// and, with -bench, bench for a line of the benchmarks' results: Text,
+	// of the benchmark Name, or of none.
 	Type string `json:"type"`
 	// Name is the test's, and a step's below it after a slash, as Go names
 	// subtests.
@@ -38,7 +49,7 @@ type Event struct {
 	Ms    float64 `json:"ms,omitempty"`
 	Error *Error  `json:"error,omitempty"`
 	Level string  `json:"level,omitempty"` // of console: log, info, warn, error, debug
-	Text  string  `json:"text,omitempty"`  // of console
+	Text  string  `json:"text,omitempty"`  // of console and bench
 	Count int     `json:"count,omitempty"` // of timers: how many
 }
 

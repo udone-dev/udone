@@ -125,7 +125,8 @@ The app:
                        run the app's tests, or those of each FILE, in a
                        headless browser
                        (-run: only the tests whose names match;
-                       -inspect: in a window with DevTools, to debug them)
+                       -inspect: in a window with DevTools, to debug them;
+                       -bench: the benchmarks, in place of the tests)
 
 Look and run:
   shot [flags] [DIR] [ROUTE...]
@@ -177,6 +178,13 @@ type config struct {
 	inspect                                                bool
 	tests                                                  []string // the test files udone test names, if any
 	shot                                                   shotConfig
+	bench                                                  benchConfig
+}
+
+// benchConfig is what udone test -bench takes.
+type benchConfig struct {
+	on bool
+	testrun.Bench
 }
 
 // shotConfig is what udone shot takes.
@@ -361,6 +369,14 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.DurationVar(&cfg.timeout, "timeout", time.Minute, "fail a test file that has not finished in this time (0: no limit)")
 		own.IntVar(&cfg.parallel, "parallel", 0, "how many test files run at once, each in a page of its own (default: up to 4)")
 		own.BoolVar(&cfg.inspect, "inspect", false, "run in a Chrome or Edge window with DevTools open, one file at a time with no timeout, each waiting before its tests until resumed")
+		own.BoolVar(&cfg.bench.on, "bench", false, "run the benchmarks, one file at a time, and no tests")
+		cfg.bench.Time = testrun.Benchtime{D: time.Second}
+		own.Var(&cfg.bench.Time, "benchtime", "with -bench: run each benchmark for this long, or this many times, as 100x")
+		own.IntVar(&cfg.bench.Count, "count", 1, "with -bench: run each benchmark this many times, a line each, for benchstat")
+		own.BoolVar(&cfg.bench.Mem, "benchmem", false, "with -bench: also print the bytes each call allocates")
+		own.Float64Var(&cfg.bench.CPUThrottle, "cpu-throttle", 1, "with -bench: slow the CPU this many times, as for a slow phone")
+		own.StringVar(&cfg.bench.CPUProfile, "cpuprofile", "", "with -bench: write a CPU profile to this file, for Chrome DevTools")
+		own.StringVar(&cfg.bench.Trace, "trace", "", "with -bench: write a trace to this file, for Chrome DevTools or ui.perfetto.dev")
 	case "shot":
 		own.StringVar(&cfg.shot.out, "o", "", "where the shots go: a directory, or a file ending in .png for one route (default DIR)")
 		own.IntVar(&cfg.shot.width, "width", 1280, "the viewport's width, in CSS pixels")
@@ -399,6 +415,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		return parseShot(cfg, set.Args())
 	}
 	if cfg.command == "test" {
+		if err := parseBench(&cfg, set); err != nil {
+			return config{}, err
+		}
 		return parseTest(cfg, set.Args())
 	}
 	if set.NArg() > 1 {
@@ -416,6 +435,36 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	}
 	return cfg, nil
 }
+
+// benchFlags are those of udone test that only -bench uses.
+var benchFlags = []string{"benchtime", "count", "benchmem", "cpu-throttle", "cpuprofile", "trace"}
+
+// parseBench checks the flags of udone test about benchmarks, given in set.
+func parseBench(cfg *config, set *flag.FlagSet) error {
+	given := map[string]bool{}
+	set.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if !cfg.bench.on {
+		for _, name := range benchFlags {
+			if given[name] {
+				return fmt.Errorf("udone test: -%s needs -bench", name)
+			}
+		}
+		return nil
+	}
+	if cfg.bench.Count < 1 {
+		return errors.New("udone test: -count must be 1 or more")
+	}
+	if cfg.bench.CPUThrottle < 1 {
+		return errors.New("udone test: -cpu-throttle must be 1 or more")
+	}
+	if !given["timeout"] {
+		cfg.timeout = benchTimeout
+	}
+	return nil
+}
+
+// benchTimeout is -timeout's default with -bench, as go test's.
+const benchTimeout = 10 * time.Minute
 
 // shoot takes cfg's shots of the app at appDir, served as d says, or, if d
 // is nil, of its built output in dist.
@@ -874,10 +923,14 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
+		var bench *testrun.Bench
+		if cfg.bench.on {
+			bench = &cfg.bench.Bench
+		}
 		b.DevTools = cfg.inspect
 		return testrun.Run(ctx, testrun.Options{
 			Dev: served, Files: files, Run: cfg.run, Browser: b, Timeout: cfg.timeout, Parallel: cfg.parallel, Inspect: cfg.inspect, Verbose: cfg.verbose,
-			Out: os.Stdout, Log: os.Stderr,
+			Bench: bench, Out: os.Stdout, Log: os.Stderr,
 		})
 	case "dev":
 		pkgDir := treeDir(cacheDir, treeID)
