@@ -10,16 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `udone test [DIR] FILE...` runs only the named test files, given as a shell completes them, as `go test ./pkg` and `deno test file.ts` do; a glob covers a directory. udone reads and serves no other test file, so one that does not load fails nothing. `-run` still narrows by name within them, and `-inspect` pauses only on them. A name that is not one of the app's test files is an error that names it, before the browser starts.
+- Workers and worklets in TypeScript, and with packages: `dev`, `test` and `build` bundle the script named by `new Worker(new URL("./w.ts", import.meta.url), { type: "module" })`, or `addModule(new URL(…))`, with the packages it imports, since a browser gives a worker no import map. `build` writes it as `src/w.1a2b3c4d.js`; it wrote no TypeScript worker before, and a worker that imported a package did not start. A `.js` worker with `type: "module"` is bundled too, rather than copied. A worker that imports a style sheet is an error
 - `udone test -inspect` runs the tests in a window of the installed Chrome, Chromium or Edge with DevTools open, as `node --inspect-brk` does: each file's page waits before its tests, once its modules have loaded, so breakpoints set in the app's TypeScript hit through the source maps udone serves. Files run one at a time, with no timeout, and udone prints each page's DevTools URL, the way in with `UDONE_BROWSER`. On a machine with no display it fails, saying so.
 
 ### Fixed
 
 - With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.
+- `udone/licenses.txt`, which `build` writes, lists the license comments of the package files whose code is in the output, once packages are shaken: no longer those of a module that tree shaking drops, or of a file it leaves out of the module it was joined to. A file whose code the output holds still has its comments listed.
 - The import map covers the packages a worker imports: `tidy`, `dev` and `build` follow `new URL("./worker.ts", import.meta.url)` from the app's modules, so a package only a worker imports, as Comlink, is no longer missing from `js.importmap.json`
 - `udone/licenses.txt`, which `build` writes, lists the license comments of the packages the output holds code of, once packages are shaken: no longer those of a package that tree shaking leaves out. A package that ships in part keeps all its comments, as its license covers all of it.
 
 ### Changed
 
+- The logo and favicon of udone.dev, docs.udone.dev and play.udone.dev use the new noodle mascot, without the blush cheek; the favicon is redrawn with a larger face, thicker outline and three bigger noodle ends so it stays legible at 16px.
 - The docs are reorganized for learning: grouped navigation (Start here, Core workflow, Reference, Why udone), task-first guides with shorter steps, an "On this page" index on long pages, a dedicated Changelog page, a read-only file viewer for the package files, tables that wrap their cells, page titles that name the command they are about (as in Testing (udone test)), and fuller git package docs.
 
 ## [v0.6.1] - 2026-12-19

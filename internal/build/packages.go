@@ -171,7 +171,10 @@ type hostedPackages struct {
 	// legal holds the legal comments of each package, by packageDir. shake
 	// gathers from it licenses, what licensesFile holds, if anything: the
 	// comments of every package the output holds a file of.
-	legal    map[string][]string
+	legal map[string][]string
+	// workers holds the legal comments of the workers' bundles, by the file
+	// each is written as.
+	workers  map[string][]string
 	licenses []byte
 
 	removed []string // the files written into others' modules
@@ -214,7 +217,9 @@ func (h *hostedPackages) shake(app [][]byte) error {
 		whole.Write(codes[file])
 	}
 	h.dir = udone + "/npm/" + hex.EncodeToString(whole.Sum(nil)[:4]) + "/"
-	h.licenses = licenses(h.legalOfOutput())
+	legal := h.legalOfOutput()
+	maps.Copy(legal, h.workers)
+	h.licenses = licenses(legal)
 	for file, code := range codes {
 		hosted.Integrity[file] = integrity(code)
 	}
