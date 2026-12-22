@@ -28,10 +28,16 @@ var compiledFilter = `\.(` + strings.ReplaceAll(strings.Join(compiledExts, "|"),
 // built as a .js file.
 func Compiled(ext string) bool { return slices.Contains(compiledExts, ext) }
 
-// InlineModules are the code of the module scripts page, the app's
-// index.html, holds itself, with no src, read as PageEntries reads the page.
-func InlineModules(page []byte) []string {
-	var modules []string
+// InlineScript is a script element of a page with no src: its type, in
+// lower case, and its code, as it is between its tags.
+type InlineScript struct {
+	Type, Code string
+}
+
+// InlineScripts are the script elements page holds itself, with no src,
+// read as PageEntries reads the page.
+func InlineScripts(page []byte) []InlineScript {
+	var scripts []InlineScript
 	// A copy: the lexer writes into what it reads.
 	l := html.NewLexer(parse.NewInputBytes(bytes.Clone(page)))
 	var tag, kind string
@@ -40,7 +46,7 @@ func InlineModules(page []byte) []string {
 		tt, data := l.Next()
 		switch tt {
 		case html.ErrorToken:
-			return modules
+			return scripts
 		case html.StartTagToken:
 			tag, kind, src = strings.ToLower(string(l.Text())), "", false
 		case html.AttributeToken:
@@ -51,15 +57,30 @@ func InlineModules(page []byte) []string {
 				kind = strings.ToLower(strings.TrimSpace(compat.AttrValue(l.AttrVal())))
 			}
 		case html.StartTagCloseToken:
-			inline = tag == "script" && kind == "module" && !src
+			inline = tag == "script" && !src
+			if inline {
+				scripts = append(scripts, InlineScript{Type: kind}) // no code unless text follows
+			}
 			continue
 		case html.TextToken:
-			if inline {
-				modules = append(modules, string(data))
+			if inline { // a script's text is one token
+				scripts[len(scripts)-1].Code = string(data)
 			}
 		}
 		inline = false
 	}
+}
+
+// InlineModules are the code of the module scripts page, the app's
+// index.html, holds itself, with no src (see InlineScripts).
+func InlineModules(page []byte) []string {
+	var modules []string
+	for _, script := range InlineScripts(page) {
+		if script.Type == "module" && script.Code != "" {
+			modules = append(modules, script.Code)
+		}
+	}
+	return modules
 }
 
 // Entries lists the modules index.html loads itself: the src of its module
