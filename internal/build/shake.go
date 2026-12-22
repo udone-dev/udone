@@ -645,11 +645,9 @@ type shakeable struct {
 	// that joins no files is still as published, minified but for its
 	// whitespace, and one that does is not joined yet.
 	unwritten bool
-	// write writes the module's code, which holds the code of the files
-	// held, as join gives them.
-	write func(code []byte, held []string)
-	join  func(shape *shape) (code []byte, held []string, err error)
-	drop  func()
+	write     func(code []byte)
+	join      func(shape *shape) ([]byte, error)
+	drop      func()
 }
 
 // shape is the entry of a shaken module: it imports the module, for any side
@@ -691,7 +689,6 @@ func (s *shaker) prepare(modules map[string]*shakeable, pinned map[string]bool, 
 	type join struct {
 		module string
 		code   []byte
-		held   []string
 		err    error
 	}
 	var joins []*join
@@ -706,14 +703,14 @@ func (s *shaker) prepare(modules map[string]*shakeable, pinned map[string]bool, 
 	}
 	var wg sync.WaitGroup
 	for _, j := range joins {
-		wg.Go(func() { j.code, j.held, j.err = modules[j.module].join(nil) })
+		wg.Go(func() { j.code, j.err = modules[j.module].join(nil) })
 	}
 	wg.Wait()
 	for _, j := range joins {
 		if j.err != nil {
 			return j.err
 		}
-		modules[j.module].write(j.code, j.held)
+		modules[j.module].write(j.code)
 		modules[j.module].unwritten = false
 	}
 	codes := codeOf()
@@ -869,12 +866,12 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 			// A cycle: the first keeps what it has.
 			done[pending[0]] = true
 			s.decide(pending[0], shakeDecision{Everything: keptCycle})
-			code, held, err := s.keep(modules[pending[0]])
+			code, err := s.keep(modules[pending[0]])
 			if err != nil {
 				return nil, err
 			}
 			if code != nil {
-				modules[pending[0]].write(code, held)
+				modules[pending[0]].write(code)
 			}
 			pending = pending[1:]
 			continue
@@ -883,7 +880,6 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 		// writes them at once.
 		type written struct {
 			code    []byte
-			held    []string
 			shaken  bool
 			dropped bool
 			err     error
@@ -905,8 +901,8 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 			}
 			wg.Go(func() {
 				r := &results[i]
-				if r.code, r.held, r.err = s.shake(module, m, all); r.err == nil && r.code == nil {
-					r.code, r.held, r.err = s.keep(m)
+				if r.code, r.err = s.shake(module, m, all); r.err == nil && r.code == nil {
+					r.code, r.err = s.keep(m)
 				} else {
 					r.shaken = r.err == nil
 				}
@@ -926,7 +922,7 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 				continue
 			}
 			if r.code != nil {
-				modules[module].write(r.code, r.held)
+				modules[module].write(r.code)
 			}
 			if r.shaken {
 				shaken[module] = r.code
@@ -939,27 +935,26 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 	return dropped, nil
 }
 
-// keep is the module with all it has, minified, and the files it holds, or
-// nil if it is already.
-func (s *shaker) keep(m *shakeable) ([]byte, []string, error) {
+// keep is the module with all it has, minified, or nil if it is already.
+func (s *shaker) keep(m *shakeable) ([]byte, error) {
 	if !m.unwritten {
-		return nil, nil, nil
+		return nil, nil
 	}
 	return m.join(nil)
 }
 
-// shake writes the module with only what its importers take, with the
-// files whose code that holds, or returns nil if it must keep what it has:
-// when they take it whole, or esbuild cannot write what they take, as when
-// one reads a member the module does not export.
-func (s *shaker) shake(module string, m *shakeable, taken *uses) ([]byte, []string, error) {
+// shake writes the module with only what its importers take, or returns nil
+// if it must keep what it has: when they take it whole, or esbuild cannot
+// write what they take, as when one reads a member the module does not
+// export.
+func (s *shaker) shake(module string, m *shakeable, taken *uses) ([]byte, error) {
 	switch {
 	case !taken.imported:
 		s.decide(module, shakeDecision{Everything: keptUnimported})
-		return nil, nil, nil
+		return nil, nil
 	case taken.whole:
 		s.decide(module, shakeDecision{Everything: keptWhole})
-		return nil, nil, nil
+		return nil, nil
 	}
 	quotedModule := importmap.Quote(module)
 	var b strings.Builder
@@ -973,7 +968,7 @@ func (s *shaker) shake(module string, m *shakeable, taken *uses) ([]byte, []stri
 		if members := taken.names[name]; len(members) > 0 {
 			file, err := s.namespaceOf(module, m, name)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			if file != "" {
 				kept := slices.Sorted(maps.Keys(members))
@@ -986,16 +981,16 @@ func (s *shaker) shake(module string, m *shakeable, taken *uses) ([]byte, []stri
 		b.WriteString("export{" + exportName(name) + "}from" + quotedModule + ";\n")
 	}
 	sh.entry = b.String()
-	code, held, err := m.join(sh)
+	code, err := m.join(sh)
 	if err != nil {
 		s.decide(module, shakeDecision{Everything: keptUnwritten})
-		return nil, nil, nil //nolint:nilerr // esbuild could not write it shaken: it keeps what it has
+		return nil, nil //nolint:nilerr // esbuild could not write it shaken: it keeps what it has
 	}
 	if len(decided.Members) == 0 {
 		decided.Members = nil
 	}
 	s.decide(module, decided)
-	return code, held, nil
+	return code, nil
 }
 
 // namespaceOf is the file whose namespace the module exports as name, as
@@ -1086,9 +1081,8 @@ func (s *shaker) namespaceOf(module string, m *shakeable, name string) (string, 
 // shakeables are the modules of modules, as joinESModules groups them, that
 // a shaker may shake: the ES modules and wrappers of packages that declare
 // their side effects. Each is written into codes, or into its wrapper in
-// made, from the files' code as published, and the files it holds into
-// held.
-func shakeables(modules map[string][]string, wrappers map[string]string, isES map[string]bool, codes map[string][]byte, held map[string][]string, published map[string][]byte, recorded map[string]importmap.Barrel, made *importmap.Map, effects sideEffects) map[string]*shakeable {
+// made, from the files' code as published.
+func shakeables(modules map[string][]string, wrappers map[string]string, isES map[string]bool, codes, published map[string][]byte, recorded map[string]importmap.Barrel, made *importmap.Map, effects sideEffects) map[string]*shakeable {
 	found := map[string]*shakeable{}
 	var wrapping sync.Mutex // a wrapper's join adds to made.Imports
 	for module, joined := range modules {
@@ -1103,13 +1097,12 @@ func shakeables(modules map[string][]string, wrappers map[string]string, isES ma
 				files:     files,
 				joined:    joined,
 				unwritten: true,
-				write: func(code []byte, kept []string) {
+				write: func(code []byte) {
 					written := made.Barrels[specifier]
 					written.Module = string(code)
 					made.Barrels[specifier] = written
-					held[module] = kept
 				},
-				join: func(sh *shape) ([]byte, []string, error) {
+				join: func(sh *shape) ([]byte, error) {
 					wrapping.Lock()
 					defer wrapping.Unlock()
 					return wrapperModule(specifier, b, files, joined, published, made, sh)
@@ -1124,12 +1117,9 @@ func shakeables(modules map[string][]string, wrappers map[string]string, isES ma
 			code:      published[module],
 			joined:    joined,
 			unwritten: true,
-			write: func(code []byte, kept []string) {
-				codes[module] = code
-				held[module] = kept
-			},
-			drop: func() { delete(codes, module) },
-			join: func(sh *shape) ([]byte, []string, error) {
+			write:     func(code []byte) { codes[module] = code },
+			drop:      func() { delete(codes, module) },
+			join: func(sh *shape) ([]byte, error) {
 				return esModule(module, joined, published, made, sh)
 			},
 		}

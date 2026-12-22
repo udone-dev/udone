@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/importmap"
@@ -180,7 +181,7 @@ func TestJoinESModules(t *testing.T) {
 				made.Integrity[file] = ""
 			}
 
-			removed, err := joinESModules(t.Context(), codes, map[string][]string{}, made, nil)
+			removed, err := joinESModules(t.Context(), codes, made, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, removed)
@@ -241,7 +242,7 @@ func TestJoinESModules_Barrel(t *testing.T) {
 				made.Integrity[file] = ""
 			}
 
-			removed, err := joinESModules(t.Context(), files, map[string][]string{}, made, nil)
+			removed, err := joinESModules(t.Context(), files, made, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, removed)
@@ -273,16 +274,13 @@ func TestJoinESModules_ShakenBarrel(t *testing.T) {
 		made.Integrity[file] = ""
 	}
 	sh := &shaker{effects: sideEffects{"icons@1.0.0": {all: true}}}
-	held := map[string][]string{}
-	removed, err := joinESModules(t.Context(), files, held, made, sh)
+	removed, err := joinESModules(t.Context(), files, made, sh)
 	require.NoError(t, err)
 
 	_, err = sh.run([][]byte{[]byte(`import{A}from"icons";console.log(A);`)})
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"icons@1.0.0/a.js", "icons@1.0.0/make.js"}, removed)
-	assert.Equal(t, []string{importmap.BarrelPath("icons"), "icons@1.0.0/a.js", "icons@1.0.0/make.js"}, held[importmap.BarrelPath("icons")],
-		"the wrapper holds the code of the files joined to it")
 	assert.Contains(t, made.Barrels["icons"].Module, `"a"`)
 	assert.Contains(t, made.Barrels["icons"].Module, `-mark`)
 	assert.NotContains(t, made.Barrels["icons"].Module, "udone:", "it imports no file by a specifier")
@@ -342,16 +340,16 @@ func TestHostedPackages_Shake_Dropped(t *testing.T) {
 	assert.Equal(t, map[string]string{"p/a": "p/1.0.0/a.js", "p/b": "p/1.0.0/b.js"}, hosted.made.Imports)
 }
 
-// The file of licenses holds the legal comments of the package files whose
-// code the output holds once shaken: not those of a module dropped, nor of a
-// file joined to a module that shaking left out of it.
+// The file of licenses holds every legal comment of each package the output
+// holds a file of once shaken, a dropped file's and a shaken-out one's
+// among them, as a package's license covers all of it.
 func TestHostedPackages_Shake_Licenses(t *testing.T) {
 	codes := map[string]string{
-		"a.js":      `/*! a */ import{x}from"./shared.js";import{j}from"./joined.js";import{g}from"./gone.js";export const a="a-mark"+j;export const a2=()=>x;export const a3=()=>g;`,
-		"joined.js": `/*! joined */ export const j="j-mark";`,
-		"gone.js":   `/*! gone */ export const g="g-mark";`,
-		"b.js":      `/*! b */ import{x}from"./shared.js";export const b=()=>x,b2="b2-mark";`,
-		"shared.js": `/*! shared */ export const x="x-mark";`,
+		"p/a.js":      `/*! a */ import{x}from"./shared.js";import{j}from"./joined.js";import{g}from"./gone.js";export const a="a-mark"+j;export const a2=()=>x;export const a3=()=>g;`,
+		"p/joined.js": `/*! joined */ export const j="j-mark";`,
+		"p/gone.js":   `/*! gone */ export const g="g-mark";`,
+		"p/b.js":      `/*! b */ import{x}from"./shared.js";export const b=()=>x,b2="b2-mark";`,
+		"p/shared.js": `/*! shared */ export const x="x-mark";`,
 	}
 	tree := t.TempDir()
 	made := &importmap.Map{
@@ -361,8 +359,9 @@ func TestHostedPackages_Shake_Licenses(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(tree, "p"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tree, "p", "package.json"), []byte(`{"name":"p","sideEffects":false}`), 0o644))
 	for name, code := range codes {
-		require.NoError(t, os.WriteFile(filepath.Join(tree, "p", name), []byte(code), 0o644))
-		made.Integrity["p@1.0.0/"+name] = importmap.Integrity([]byte(code))
+		require.NoError(t, os.WriteFile(filepath.Join(tree, filepath.FromSlash(name)), []byte(code), 0o644))
+		dir, file, _ := strings.Cut(name, "/")
+		made.Integrity[dir+"@1.0.0/"+file] = importmap.Integrity([]byte(code))
 	}
 	hosted, err := hostPackages(t.Context(), tree, &minifier{}, made, nil)
 	require.NoError(t, err)
@@ -372,27 +371,23 @@ func TestHostedPackages_Shake_Licenses(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, hosted.codes, "p/1.0.0/shared.js", "shared.js is dropped")
 	require.NotContains(t, string(hosted.codes["p/1.0.0/a.js"]), "g-mark", "gone.js is shaken out of a.js")
-	require.Contains(t, string(hosted.codes["p/1.0.0/a.js"]), "j-mark", "joined.js stays in a.js")
-	assert.Equal(t, "p@1.0.0:\n\n/*! a */\n\n/*! b */\n\n/*! joined */\n", string(hosted.licenses))
+	assert.Equal(t, "p@1.0.0:\n\n/*! a */\n\n/*! b */\n\n/*! gone */\n\n/*! joined */\n\n/*! shared */\n", string(hosted.licenses))
 }
 
-// The files whose legal comments the output gathers are those of each
-// module written, as held says, or the module itself, and those of each
-// wrapper.
+// The packages whose legal comments the output gathers are those of the
+// files written and those of the specifier of each wrapper, whose files are
+// joined to it; a package the output holds no file of lists none.
 func TestHostedPackages_LegalOfOutput(t *testing.T) {
 	h := &hostedPackages{
-		codes: map[string][]byte{"p@1.0.0/a.js": nil, "p@1.0.0/own.js": nil},
-		made:  &importmap.Map{Barrels: map[string]importmap.Barrel{"icons": {}}},
-		held: map[string][]string{
-			"p@1.0.0/a.js":                {"p@1.0.0/a.js", "p@1.0.0/joined.js"},
-			importmap.BarrelPath("icons"): {"icons@1.0.0/a.js"},
+		codes: map[string][]byte{"p@1.0.0/a.js": nil},
+		made: &importmap.Map{
+			Imports: map[string]string{"icons": "icons@1.0.0/index.js"},
+			Barrels: map[string]importmap.Barrel{"icons": {}},
 		},
 		legal: map[string][]string{
-			"p@1.0.0/a.js":      {"/*! a */"},
-			"p@1.0.0/joined.js": {"/*! joined */"},
-			"p@1.0.0/own.js":    {"/*! own */"},
-			"p@1.0.0/gone.js":   {"/*! gone */"},
-			"icons@1.0.0/a.js":  {"/*! icons */"},
+			"p@1.0.0":     {"/*! a */", "/*! gone */"},
+			"icons@1.0.0": {"/*! icons */"},
+			"q@1.0.0":     {"/*! q */"},
 		},
 	}
 
@@ -400,7 +395,7 @@ func TestHostedPackages_LegalOfOutput(t *testing.T) {
 
 	assert.Equal(t, map[string][]string{
 		"icons@1.0.0": {"/*! icons */"},
-		"p@1.0.0":     {"/*! a */", "/*! joined */", "/*! own */"},
+		"p@1.0.0":     {"/*! a */", "/*! gone */"},
 	}, got)
 }
 
@@ -510,7 +505,7 @@ func TestJoinESModules_Canceled(t *testing.T) {
 		Integrity: map[string]string{"a@1.0.0/index.js": "", "a@1.0.0/x.js": ""},
 	}
 
-	_, err := joinESModules(ctx, codes, map[string][]string{}, made, nil)
+	_, err := joinESModules(ctx, codes, made, nil)
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
