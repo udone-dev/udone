@@ -5,6 +5,8 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +47,28 @@ func TestNamed(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"src/ui/b.test.tsx", "src/a_test.ts"}, got, "in the order named, each once")
+}
+
+// TestNamed_Forms takes the names a shell gives: with spaces and letters
+// beyond ASCII, either separator on Windows, absolute, and a drive letter
+// in another case.
+func TestNamed_Forms(t *testing.T) {
+	app := t.TempDir()
+	found := []string{"src/my feature/パース_test.ts"}
+	t.Chdir(app)
+	abs := filepath.Join(app, "src", "my feature", "パース_test.ts")
+	names := []string{"src/my feature/パース_test.ts", abs}
+	if runtime.GOOS == "windows" {
+		names = append(names, `src\my feature\パース_test.ts`, strings.ToLower(abs[:1])+abs[1:], strings.ToUpper(abs[:1])+abs[1:])
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			got, err := Named(app, found, []string{name})
+
+			require.NoError(t, err)
+			assert.Equal(t, found, got)
+		})
+	}
 }
 
 func TestNamed_NotATestOfTheApp(t *testing.T) {
@@ -139,10 +163,11 @@ func TestRun_Named(t *testing.T) {
 	defer cancel()
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{
-		"index.html":         `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
-		"src/main.ts":        ``,
-		"src/a_test.ts":      `import { test } from "udone:test"; test("a", () => {});`,
-		"src/broken_test.ts": `import "./missing.ts"; throw new Error("loaded");`,
+		"index.html":                 `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/main.ts":                ``,
+		"src/a_test.ts":              `import { test } from "udone:test"; test("a", () => {});`,
+		"src/broken_test.ts":         `import "./missing.ts"; throw new Error("loaded");`,
+		"src/my feature/パース_test.ts": `import { test } from "udone:test"; test("名前", () => {});`,
 	})
 	cache := t.TempDir()
 	var out bytes.Buffer
@@ -152,11 +177,13 @@ func TestRun_Named(t *testing.T) {
 			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
 			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
 		},
-		Files: []string{"src/a_test.ts"}, Browser: b, Timeout: time.Minute, Out: &out,
+		Files: []string{"src/a_test.ts", "src/my feature/パース_test.ts"}, Browser: b, Timeout: time.Minute, Verbose: true, Out: &out,
 	})
 
 	require.NoError(t, err, out.String())
 	assert.Contains(t, out.String(), "ok  \tsrc/a_test.ts\t")
+	assert.Contains(t, out.String(), "--- PASS: 名前 (")
+	assert.Contains(t, out.String(), "ok  \tsrc/my feature/パース_test.ts\t")
 	assert.NotContains(t, out.String(), "broken")
 }
 

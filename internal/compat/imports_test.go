@@ -384,6 +384,7 @@ func TestIsTestName(t *testing.T) {
 		"src/ui/a.test.tsx":           true,
 		`src\ui\a.spec.js`:            true, // as Windows writes it
 		"../app/src/a_test.mjs":       true,
+		"src/my feature/パース_test.ts":  true,
 		"a.ts":                        false,
 		"src":                         false,
 		"my-app":                      false,
