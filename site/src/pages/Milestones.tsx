@@ -122,9 +122,109 @@ const milestones: readonly Milestone[] = [
         links: [{ href: `${repo}/discussions/383`, label: "Discussion" }],
       },
       {
+        name: "Benchmarks in the browser your users have",
+        body:
+          "Measure your code where it runs, compare before and after with benchstat, and open the profile in Chrome DevTools.",
+        links: [{ href: `${repo}/pull/516`, label: "Pull request" }],
+      },
+      {
+        name: "Debug a test in DevTools",
+        body: "One flag opens the test in a browser window, stopped before it runs, with your TypeScript ready for breakpoints.",
+        links: [{ href: `${repo}/pull/515`, label: "Pull request" }],
+      },
+      {
         name: "Typed calls into workers",
         body: "Call a worker like a function, with types, and no hand-written postMessage.",
         links: [{ href: `${repo}/issues/385`, label: "Issue" }],
+      },
+      {
+        name: "Benchmarks in udone test",
+        body:
+          "Benchmarks beside your tests, in Go's format for benchstat, with profiles and traces to open in DevTools.",
+        links: [{ href: `${repo}/issues/510`, label: "Issue" }],
+      },
+      {
+        name: "Fixes from a production app",
+        body:
+          "What moving a live Solid app from Vite turned up: deep routes behind an SPA fallback, a strict Content Security Policy, a package's fonts through Tailwind.",
+        links: [
+          { href: `${repo}/issues/498`, label: "Routes" },
+          { href: `${repo}/issues/528`, label: "CSP" },
+          { href: `${repo}/issues/499`, label: "Fonts" },
+        ],
+      },
+      {
+        name: "Fast as an app grows",
+        body:
+          "A build of a large app that loads like a bundle, and a dev server that stops walking the whole app on every edit.",
+        links: [
+          { href: `${repo}/issues/83`, label: "Build" },
+          { href: `${repo}/issues/335`, label: "Dev" },
+        ],
+      },
+    ],
+  },
+  {
+    title: "0.8.0",
+    stage: "planned",
+    link: issues(4),
+    summary: "The freeze: what 1.0 keeps is decided.",
+    items: [
+      {
+        name: "Experiments graduate or go",
+        body:
+          "Git dependencies with udone release, and prerendering: each becomes part of udone, or leaves before 1.0.",
+        links: [{ href: `${repo}/issues/536`, label: "Issue" }],
+      },
+      {
+        name: "Commands and flags settled",
+        body:
+          "The command set decided in the open, with the last renames done: old spellings warn until 1.0.",
+        links: [
+          { href: `${repo}/discussions/396`, label: "Discussion" },
+          { href: `${repo}/issues/538`, label: "Issue" },
+        ],
+      },
+      {
+        name: "One spelling for each import",
+        body: "Decide whether a file of the app is always @/…, before 1.0 makes it a promise.",
+        links: [{ href: `${repo}/issues/537`, label: "Issue" }],
+      },
+      {
+        name: "Publish to npm and JSR",
+        body:
+          "udone release sends your package to npm and JSR too, with provenance, and runs no third-party code to do it.",
+        links: [{ href: `${repo}/issues/380`, label: "Issue" }],
+      },
+    ],
+  },
+  {
+    title: "0.9.0",
+    stage: "designing",
+    link: issues(7),
+    summary: "A promise udone can keep. Nothing breaks.",
+    items: [
+      {
+        name: "Your app names its udone",
+        body:
+          "As go.mod's go line: an app states the udone it was written for, so a newer one keeps its behaviour.",
+        links: [{ href: `${repo}/issues/539`, label: "Issue" }],
+      },
+      {
+        name: "Every 0.x app still builds",
+        body:
+          "Apps as each release wrote them are kept in CI: udone reads them, or tidy moves them forward.",
+        links: [{ href: `${repo}/issues/540`, label: "Issue" }],
+      },
+      {
+        name: "A second app from Vite",
+        body: "Another app moves from Vite with the docs alone; every snag becomes a fix in udone.",
+        links: [{ href: `${repo}/issues/542`, label: "Issue" }],
+      },
+      {
+        name: "Errors that say what to do",
+        body: "Each error names the file or import at fault and the next step, not only what failed.",
+        links: [{ href: `${repo}/issues/543`, label: "Issue" }],
       },
     ],
   },
@@ -132,12 +232,16 @@ const milestones: readonly Milestone[] = [
     title: "1.0",
     stage: "goal",
     summary: "Stable enough to build a product on.",
-    link: { href: `${repo}/discussions/388`, label: "What 1.0 means" },
+    link: issues(6),
     items: [
       {
         name: "A promise on formats and commands",
         body:
           "Your settings, lock files and documented commands keep working through 1.x; any change comes with a migration udone tidy does for you.",
+        links: [
+          { href: `${repo}/discussions/388`, label: "What 1.0 means" },
+          { href: `${repo}/issues/541`, label: "In the docs" },
+        ],
       },
       {
         name: "The whole loop without Node.js",
@@ -146,6 +250,10 @@ const milestones: readonly Milestone[] = [
       {
         name: "Proven in production",
         body: "Real apps run on udone, the live product it is grown on among them.",
+      },
+      {
+        name: "Release candidates first",
+        body: "After 0.9.0, release candidates with nothing breaking between them and 1.0.",
       },
     ],
   },
@@ -208,8 +316,8 @@ export default function Milestones() {
       <section class="section ms-road" aria-labelledby="road-title">
         <h2 id="road-title" class="road-heading">The road ahead</h2>
         <p class="road-lead">
-          Each stop is a release, on the way to 1.0. Open an item to read more; items move along
-          the road as the plan does.
+          Each stop is a release, on the way to 1.0. A release ships when its work is done, not on a
+          date. Open an item to read more; items move along the road as the plan does.
         </p>
         <ol class="road">
           <li class="road-stop road-stop-now" aria-current="step">

@@ -54,7 +54,7 @@ func TestBuild_ContentSecurityPolicy(t *testing.T) {
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
 	out := filepath.Join(app, "dist")
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, packageTree(t, app, nil), "", made.Lock, made.Plugins, false)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, packageTree(t, app, nil), "", made.Lock, made.Plugins, false, nil, nil)
 	require.NoError(t, err)
 
 	sources, err := WriteCSP(out)

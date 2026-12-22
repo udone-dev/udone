@@ -72,14 +72,18 @@ var testSuffixes = []string{"_test", ".test", ".spec"}
 // is a test module below src. Another tool runs it; it is not the app, so it
 // is neither built nor served, and the app may not import it.
 func IsTest(slashRel string) bool {
-	if !strings.HasPrefix(slashRel, "src/") {
-		return false
-	}
-	ext := path.Ext(slashRel)
+	return strings.HasPrefix(slashRel, "src/") && IsTestName(slashRel)
+}
+
+// IsTestName reports whether the last element of name, a path with either
+// separator, is named as a test module is, wherever it is.
+func IsTestName(name string) bool {
+	base := path.Base(strings.ReplaceAll(name, `\`, "/"))
+	ext := path.Ext(base)
 	if !slices.Contains(moduleExts, ext) {
 		return false
 	}
-	stem := strings.TrimSuffix(path.Base(slashRel), ext)
+	stem := strings.TrimSuffix(base, ext)
 	return slices.ContainsFunc(testSuffixes, func(suffix string) bool { return strings.HasSuffix(stem, suffix) })
 }
 

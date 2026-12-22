@@ -32,11 +32,20 @@ type Tests struct {
 	Report func(file string, e testapi.Event)
 	// Ready is called once the server answers.
 	Ready func()
+	// Bench makes the pages load the files to run their benchmarks, not
+	// their tests, cross-origin isolated (COOP and COEP). A file that cannot
+	// have benchmarks is reported done at once.
+	Bench bool
 }
 
 // PagePath is the page that runs the test file named by its query's file,
 // and only its tests whose names match the regular expression run, if any.
 const PagePath = "/@udone/test/page"
+
+// devToolsProbe is where DevTools, open on a page as udone test -inspect
+// opens it, asks whether the server maps the page to files on disk. The
+// test server does not, which is not a failure to log.
+const devToolsProbe = "/.well-known/appspecific/com.chrome.devtools.json"
 
 // forTests makes the import map the tests need, from the packages of the
 // lock unpacked in pkgDir, which it fetches first. A test it cannot cover
@@ -56,6 +65,15 @@ func (m *mapping) forTests(ctx context.Context, t *Tests) error {
 		t.Report(file, testapi.Event{Type: "load", Error: &testapi.Error{Message: err.Error()}})
 		t.Report(file, testapi.Event{Type: "done"})
 	}
+	if t.Bench {
+		// A file that, with all it imports, takes no bench from udone:test
+		// registers no benchmark: it gets no page.
+		for file, names := range made.TestNames {
+			if !slices.Contains(names, "bench") && !slices.Contains(names, importmap.WholeModule) {
+				t.Report(file, testapi.Event{Type: "done"})
+			}
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.made.Map = *made
@@ -66,6 +84,9 @@ func (m *mapping) forTests(ctx context.Context, t *Tests) error {
 func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 	mux.HandleFunc("GET /@udone/"+testapi.Path, func(w http.ResponseWriter, _ *http.Request) {
 		module(w, string(testapi.JS))
+	})
+	mux.HandleFunc("GET /@udone/"+testapi.BenchPath, func(w http.ResponseWriter, _ *http.Request) {
+		module(w, string(testapi.BenchJS))
 	})
 	mux.HandleFunc("GET "+PagePath, func(w http.ResponseWriter, r *http.Request) {
 		file := r.URL.Query().Get("file")
@@ -80,7 +101,7 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"))) // not actionable: the page has gone
+		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"), t.Bench)) // not actionable: the page has gone
 	})
 	mux.HandleFunc("GET /@udone/test/ws", func(w http.ResponseWriter, r *http.Request) {
 		file := r.URL.Query().Get("file")
@@ -108,11 +129,25 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 	})
 }
 
+// isolate makes a page that w answers with cross-origin isolated, where
+// performance.now is precise to 5 µs, not 100. Every answer needs it, not the
+// page's alone: an isolated page takes no worker whose script lacks it.
+// credentialless, not require-corp, lets the page load from other origins
+// what needs no credentials.
+func isolate(w http.ResponseWriter) {
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	w.Header().Set("Cross-Origin-Embedder-Policy", "credentialless")
+}
+
 // testPage is the page that runs the test file named file, with head, the
-// import map, in its head.
-func testPage(head, file, run string) string {
+// import map, in its head: its tests, or, for bench, none, only loading it.
+func testPage(head, file, run string, bench bool) string {
+	args := quote(file) + `, ` + quote(run)
+	if bench {
+		args += ", false"
+	}
 	return "<!doctype html>\n<html><head><meta charset=\"utf-8\"><link rel=\"icon\" href=\"data:,\"><title>" + html.EscapeString(file) + "</title>" + head +
-		`<script type="module">import { runFile } from "/@udone/` + testapi.Path + `"; runFile(` + quote(file) + `, ` + quote(run) + `);</script>` +
+		`<script type="module">import { runFile } from "/@udone/` + testapi.Path + `"; runFile(` + args + `);</script>` +
 		"</head><body></body></html>\n"
 }
 

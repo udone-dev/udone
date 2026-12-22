@@ -37,14 +37,49 @@ type Options struct {
 	Browser browser.Options
 	// Timeout ends a test file's page that has not finished by then; 0, never.
 	Timeout  time.Duration
-	Parallel int // pages at once; 0: up to 4, fewer on fewer CPUs
-	Verbose  bool
-	Out      io.Writer // for the results
-	Log      io.Writer // for the timings, with Verbose
+	Parallel int // pages at once; 0: up to 4, fewer on fewer CPUs; 1 with Bench
+	// Inspect runs one file at a time with no timeout, each page waiting in
+	// the debugger before its tests until DevTools resumes it, and tells Log
+	// where DevTools opens it. Browser.DevTools opens DevTools by itself.
+	Inspect bool
+	Verbose bool
+	Out     io.Writer // for the results
+	Log     io.Writer // for the timings, with Verbose, and the DevTools URLs
+	// Bench, unless nil, runs the files' benchmarks, one file at a time, in
+	// place of their tests.
+	Bench *Bench
 }
 
 // ErrFailed is what Run returns when a test failed, once it has said so.
 var ErrFailed = errors.New("tests failed")
+
+// Named are the test files names name, of those found of the app at
+// appDir: each path relative to the current directory, or absolute, as a
+// shell completes it. They come relative to appDir and slash-separated, as
+// Find gives them, in the order named, each once. A name that is not one of
+// them is an error that says so.
+func Named(appDir string, found, names []string) ([]string, error) {
+	app, err := filepath.Abs(appDir)
+	if err != nil {
+		return nil, err
+	}
+	var named []string
+	for _, name := range names {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(app, abs)
+		file := filepath.ToSlash(rel)
+		if err != nil || !slices.Contains(found, file) {
+			return nil, fmt.Errorf("%s is not a test file of the app at %s: tests are the files below its src named as a_test.ts, a.test.tsx or a.spec.ts", name, appDir)
+		}
+		if !slices.Contains(named, file) {
+			named = append(named, file)
+		}
+	}
+	return named, nil
+}
 
 // Find lists the test files of the app at appDir, relative to it and
 // slash-separated, in order.
@@ -185,6 +220,13 @@ func Run(ctx context.Context, o Options) (err error) {
 	if parallel <= 0 {
 		parallel = min(4, runtime.NumCPU())
 	}
+	if o.Bench != nil {
+		parallel = 1 // benchmarks do not share the CPU
+	}
+	if o.Inspect {
+		// One page waits in the debugger at a time, for as long as it takes.
+		parallel, o.Timeout = 1, 0
+	}
 	pages := make(map[string]*page, len(o.Files))
 	for _, file := range o.Files {
 		pages[file] = &page{ended: make(chan struct{})}
@@ -215,6 +257,7 @@ func Run(ctx context.Context, o Options) (err error) {
 			pages[file].add(e)
 		},
 		Ready: func() { close(ready) },
+		Bench: o.Bench != nil,
 	}
 	go func() { served <- dev.Serve(ctx, ln, serveOptions) }()
 	defer func() {
@@ -243,6 +286,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if o.Bench != nil {
+		if err := o.Bench.oneFile(o.Files, pages); err != nil {
+			return err
+		}
+	}
 
 	unreached := make(chan error, 1)
 	go func() {
@@ -269,7 +317,7 @@ func Run(ctx context.Context, o Options) (err error) {
 			}()
 		}
 	}()
-	failed := false
+	failed, printed := false, false
 	for i := range o.Files {
 		var r fileResult
 		select {
@@ -289,11 +337,20 @@ func Run(ctx context.Context, o Options) (err error) {
 		}
 		text, ok := report(r, origin, o.Verbose)
 		failed = failed || !ok
+		printed = printed || text != ""
 		if _, err := io.WriteString(o.Out, text); err != nil {
 			return err
 		}
 	}
 	o.logf("%d files in %s", len(o.Files), time.Since(start).Round(time.Millisecond))
+	if !printed {
+		what := "tests, only benchmarks, which -bench runs"
+		if o.Bench != nil {
+			what = "benchmarks to run"
+		}
+		_, err := fmt.Fprintln(o.Out, "no "+what)
+		return err
+	}
 	if failed {
 		_, err := fmt.Fprintln(o.Out, "FAIL")
 		return errors.Join(err, ErrFailed)
@@ -315,18 +372,29 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	}
 	r := fileResult{file: file}
 	select {
-	case <-p.ended: // the server could not serve it
+	case <-p.ended: // the server could not serve it, or, with Bench, it has no benchmarks
 		r.events, r.requests = p.said()
+		r.quiet = o.Bench != nil
 		return r
 	default:
 	}
-	pg, err := b.Open(ctx, origin+dev.PagePath+"?"+q.Encode(), "", requestFailures(p.failed))
+	listen := requestFailures(p.failed)
+	var trace *traceRecorder
+	if o.Bench != nil {
+		trace = newTraceRecorder()
+		listen = trace.listen(listen)
+	}
+	pg, err := o.open(ctx, b, origin, file, origin+dev.PagePath+"?"+q.Encode(), listen)
 	switch {
 	case errors.Is(err, browser.ErrNotLoaded):
 		reach.opened.happen()
 		r.ended, r.notLoaded = err.Error(), true
 	case err != nil:
 		r.ended = "the browser did not open the page: " + err.Error()
+	case o.Bench != nil:
+		reach.opened.happen()
+		r.ended, r.quiet = o.runBenches(ctx, b, pg, file, p, trace), true
+		_ = pg.Close() // not actionable, as below
 	default:
 		reach.opened.happen()
 		var timedOut <-chan time.Time // never, with no timeout
@@ -341,10 +409,13 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 			// the page tells udone's test server over a socket of its own, and
 			// the browser tells of the request over CDP. The page sends its
 			// events and replies in order, so once a reply comes, the events
-			// before it have been heard.
+			// before it have been heard. The reply says whether the file has
+			// benchmarks, as well.
 			settle, cancel := context.WithTimeout(ctx, settleTimeout)
-			_ = pg.Eval(settle, "0", nil) // not actionable: a request's failure goes unsaid
+			var benches int
+			_ = pg.Eval(settle, "import("+jsString(benchModule)+").then((m) => m.count())", &benches) // not actionable: a request's failure goes unsaid
 			cancel()
+			r.quiet = benches > 0
 		case <-timedOut:
 			r.ended = fmt.Sprintf("timed out after %s", o.Timeout)
 		case <-ctx.Done():
@@ -357,9 +428,43 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	return r
 }
 
+// open opens page, the URL of the test file named file, in b. With
+// o.Inspect, the page waits in the debugger before the file's first
+// statement, once the modules it imports have run, and so before its tests:
+// a breakpoint udone sets, which DevTools shows as any pause.
+func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, page string, listen func(string, json.RawMessage)) (*browser.Page, error) {
+	if !o.Inspect {
+		return b.Open(ctx, page, "", listen)
+	}
+	pg, err := b.Open(ctx, "about:blank", "", listen)
+	if err != nil {
+		return nil, err
+	}
+	err = pg.Call(ctx, "Debugger.enable", nil, nil)
+	if err == nil {
+		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + (&url.URL{Path: "/" + file}).EscapedPath(), "lineNumber": 0}, nil)
+	}
+	if err == nil {
+		o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
+		err = pg.Navigate(ctx, page)
+	}
+	if err != nil {
+		return nil, errors.Join(err, pg.Close())
+	}
+	return pg, nil
+}
+
+// notef tells Log what the user should know, verbose or not.
+func (o Options) notef(format string, args ...any) {
+	if o.Log != nil {
+		_, _ = fmt.Fprintf(o.Log, "udone test: "+format+"\n", args...) // not actionable: the run goes on
+	}
+}
+
+// logf tells Log the timings, with Verbose.
 func (o Options) logf(format string, args ...any) {
-	if o.Verbose && o.Log != nil {
-		_, _ = fmt.Fprintf(o.Log, "udone test: "+format+"\n", args...) // not actionable: only timings
+	if o.Verbose {
+		o.notef(format, args...)
 	}
 }
 
