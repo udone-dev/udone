@@ -174,7 +174,7 @@ func inlinedSheets(appDir, pkgDir string) (map[string][]string, error) {
 	for name := range tracked {
 		css, err := fs.ReadFile(app, name)
 		if err != nil {
-			continue // gone, as an editor's file is while saving
+			continue // a partial that a sheet @imports and that is not there, which Tailwind reports
 		}
 		for _, at := range tailwind.ImportURLs(css) {
 			specifier := string(css[at[0]:at[1]])

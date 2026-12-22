@@ -67,24 +67,45 @@ func uses(css []byte) bool {
 	return reference.Match(comments.ReplaceAll(css, nil))
 }
 
+// urlToken finds each url() in a style sheet, its URL in one of the groups:
+// url("a"), url('a') or url(a).
+var urlToken = regexp.MustCompile(`url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'\s)]+))\s*\)`)
+
 // importRule finds the URL of each @import in a style sheet, in one of the
-// groups: url("a"), url('a'), url(a), "a" or 'a'.
-var importRule = regexp.MustCompile(`@import\s*(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'\s)]+))\s*\)|"([^"]*)"|'([^']*)')`)
+// groups: urlToken's, "a" or 'a'.
+var importRule = regexp.MustCompile(`@import\s*(?:` + urlToken.String() + `|"([^"]*)"|'([^']*)')`)
+
+// blankComments is css with its comments blanked out, so that an offset in
+// it is the same in css.
+func blankComments(css []byte) []byte {
+	return comments.ReplaceAllFunc(css, func(c []byte) []byte {
+		return bytes.Repeat([]byte(" "), len(c))
+	})
+}
+
+// matchedGroup gives the offsets of the URL in m, a match of urlToken or
+// importRule: its first group that matched.
+func matchedGroup(m []int) (start, end int) {
+	for g := 2; g < len(m); g += 2 {
+		if m[g] >= 0 {
+			return m[g], m[g+1]
+		}
+	}
+	return -1, -1
+}
 
 // ImportURLs finds the URL of each @import in css, but in a comment, as the
 // offsets of each in css: every reader of @import in udone reads it so.
 func ImportURLs(css []byte) [][2]int {
-	// Comments blanked out, so that the offsets stay those of css.
-	blank := comments.ReplaceAllFunc(css, func(c []byte) []byte {
-		return bytes.Repeat([]byte(" "), len(c))
-	})
+	return importURLs(blankComments(css))
+}
+
+// importURLs is ImportURLs of a sheet with its comments blanked out.
+func importURLs(blank []byte) [][2]int {
 	var urls [][2]int
 	for _, m := range importRule.FindAllSubmatchIndex(blank, -1) {
-		for g := 2; g < len(m); g += 2 {
-			if m[g] >= 0 {
-				urls = append(urls, [2]int{m[g], m[g+1]})
-				break
-			}
+		if start, end := matchedGroup(m); start >= 0 {
+			urls = append(urls, [2]int{start, end})
 		}
 	}
 	return urls
@@ -494,33 +515,21 @@ func styles(pkgDir string, packages []npm.Package, dir string) (err error) {
 // name@version/path.
 const packageScheme = "udone-package:"
 
-// urlToken finds each url() in a style sheet, its URL in one of the groups:
-// url("a"), url('a') or url(a).
-var urlToken = regexp.MustCompile(`url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'\s)]+))\s*\)`)
-
 // schemeURLs is css, the sheet name of the package tree, with each url()
 // that names a file of a package in tree by a relative URL, but in an
 // @import, naming it by packageScheme. A URL whose file is not there stays as
 // it is, for the browser not to find either, and so does one that schemeURL
 // would not find whole.
 func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []byte {
-	blank := comments.ReplaceAllFunc(css, func(c []byte) []byte {
-		return bytes.Repeat([]byte(" "), len(c))
-	})
+	blank := blankComments(css)
 	imports := map[int]bool{} // where the URL of each @import starts
-	for _, at := range ImportURLs(css) {
+	for _, at := range importURLs(blank) {
 		imports[at[0]] = true
 	}
 	var out []byte
 	last := 0
 	for _, m := range urlToken.FindAllSubmatchIndex(blank, -1) {
-		var start, end int
-		for g := 2; g < len(m); g += 2 {
-			if m[g] >= 0 {
-				start, end = m[g], m[g+1]
-				break
-			}
-		}
+		start, end := matchedGroup(m)
 		if imports[start] {
 			continue
 		}
@@ -540,10 +549,11 @@ func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []b
 			continue
 		}
 		versioned, ok := npm.VersionedFile(packages, target)
-		if scheme := packageScheme + versioned; !ok || schemeURL.FindString(scheme) != scheme {
+		scheme := packageScheme + versioned
+		if !ok || schemeURL.FindString(scheme) != scheme {
 			continue // as a space or a parenthesis in a file's name, which PackageURLs would not read back
 		}
-		out = append(append(out, css[last:m[0]]...), `url("`+packageScheme+versioned+suffix+`")`...)
+		out = append(append(out, css[last:m[0]]...), `url("`+scheme+suffix+`")`...)
 		last = m[1]
 	}
 	if out == nil {
