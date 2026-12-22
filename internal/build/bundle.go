@@ -241,13 +241,16 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 			return nil, err
 		}
 		if plan != nil && !awaitsAtTop(string(result.OutputFiles[0].Contents)) {
-			err := made.split(ctx, plan, options, plugin, workers, appDir, script)
-			if err == nil {
+			awaits, err := startsAwait(appDir, plan.started)
+			if err != nil {
+				return nil, err
+			}
+			if !awaits {
+				if err := made.split(ctx, plan, options, plugin, workers, appDir, script); err != nil {
+					return nil, err
+				}
 				made.entries[relEntries[0]] = made.script
 				return made, nil
-			}
-			if !errors.Is(err, errSplitAwait) {
-				return nil, err
 			}
 		}
 	}

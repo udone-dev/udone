@@ -3,9 +3,9 @@ package build
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/jsx"
 )
 
 // splitAt is how much of the app's own code, minified but not compressed,
@@ -72,10 +74,6 @@ var (
 	mainImport = regexp.MustCompile(`"` + regexp.QuoteMeta(mainMark) + `"`)
 )
 
-// errSplitAwait is the error of a split bundle whose page's file would take
-// a module that awaits at its top as a stub: a chunk cannot wait for it.
-var errSplitAwait = errors.New("a lazy module the chunks share awaits at its top")
-
 // splitPlan is which file of a split bundle holds each of the app's modules.
 type splitPlan struct {
 	entry string // the app's entry, by its name in the metafile
@@ -91,6 +89,11 @@ type splitPlan struct {
 	// stubs are the modules of the page's file that chunks import, sorted:
 	// the k-th, the page's file starts with Sk.
 	stubs []string
+	// started are, sorted, the lazy modules of the page's file that a stub
+	// may run: the stubs and what they reach, but for what the page runs
+	// itself. A stub runs them at once, so none may await at its top (see
+	// startsAwait).
+	started []string
 }
 
 // splitMeta is what planSplit reads of esbuild's metafile.
@@ -198,9 +201,10 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 	for _, target := range targets {
 		if by := reachers[target]; len(by) == 1 && alone[target] >= chunkAt {
 			// Only it reaches itself: it has a chunk, beside it, or below
-			// udone's files for a module of a local package.
+			// udone's files for a module of a local package or one whose
+			// built name another chunk has, as src/A.tsx's src/A.ts's.
 			name := builtName(target)
-			if !strings.HasPrefix(target, "src/") {
+			if !strings.HasPrefix(target, "src/") || slices.Contains(plan.chunks, name) {
 				name = udone + "/chunk/" + strconv.Itoa(len(plan.chunks)+1) + ".js"
 			}
 			plan.chunks = append(plan.chunks, name)
@@ -227,21 +231,23 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			if imp.External || !own(imp.Path) || plan.home[imp.Path] == plan.home[key] {
 				continue
 			}
-			switch {
-			case imp.Kind == "dynamic-import":
-				if _, ok := plan.loaders[imp.Path]; !ok {
-					plan.loaders[imp.Path] = "L" + strconv.Itoa(len(plan.loaders))
-				}
-			case plan.home[imp.Path] == 0:
-				stubs[imp.Path] = true
-			default:
+			if imp.Kind != "dynamic-import" {
 				// What a chunk's module imports, its target alone reaches,
 				// or others do too, and the page's file holds it.
-				return nil, fmt.Errorf("splitting the bundle: %s imports %s, which is in another chunk", key, imp.Path)
+				stubs[imp.Path] = true
+			} else if _, ok := plan.loaders[imp.Path]; !ok {
+				plan.loaders[imp.Path] = "L" + strconv.Itoa(len(plan.loaders))
 			}
 		}
 	}
 	plan.stubs = slices.Sorted(maps.Keys(stubs))
+	started := map[string]bool{}
+	for _, stub := range plan.stubs {
+		for _, key := range reach(stub, page) {
+			started[key] = true
+		}
+	}
+	plan.started = slices.Sorted(maps.Keys(started))
 	return plan, nil
 }
 
@@ -265,6 +271,35 @@ func awaitsAtTop(code string) bool {
 		Supported: map[string]bool{"top-level-await": false},
 	})
 	return len(result.Errors) > 0
+}
+
+// startsAwait reports whether one of the modules of the app at keys, by
+// their names in the metafile, awaits at its top. A stub runs a module as
+// require() does, at once, so a chunk's module would take what it exports
+// before the await is done; esbuild lets the require() be.
+func startsAwait(appDir string, keys []string) (bool, error) {
+	for _, key := range keys {
+		source, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(key)))
+		if err != nil {
+			return false, err
+		}
+		if !strings.Contains(string(source), "await") {
+			continue
+		}
+		loader := api.LoaderJS
+		if importmap.Compiled(path.Ext(key)) {
+			loader = jsx.Loader(key)
+		}
+		// A module that does not parse either keeps the page one file.
+		result := api.Transform(string(source), api.TransformOptions{
+			Loader: loader, Format: api.FormatESModule, LogLevel: api.LogLevelSilent,
+			Supported: map[string]bool{"top-level-await": false},
+		})
+		if len(result.Errors) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // placer gives, for a module of the app by its name in the metafile, how a
@@ -370,9 +405,6 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		o.Plugins = []api.Plugin{splitModules(plan, appDir), plugin(plan.place(file))}
 		result := api.Build(o)
 		if len(result.Errors) > 0 {
-			if file == 0 && strings.Contains(result.Errors[0].Text, "top-level await") {
-				return errSplitAwait
-			}
 			return bundleError(appDir, result.Errors[0])
 		}
 		if len(result.OutputFiles) != 1 {

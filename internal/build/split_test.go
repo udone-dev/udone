@@ -162,6 +162,27 @@ func TestBuild_SplitAwaitsAtTop(t *testing.T) {
 	assert.Contains(t, main, "0123456789abcdef")
 }
 
+// A lazy module that a chunk takes from the page's file, and that awaits at
+// its top, keeps the page one file: the chunk would run it at once and take
+// what it exports before the await is done.
+func TestBuild_SplitSharedAwaitsAtTop(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := splitApp(t)
+	apptest.Write(t, filepath.Join(app, "src", "shared.ts"), `export let count = await Promise.resolve(0);
+export function bump() { count++; }`)
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
+
+	_, main := readHashed(t, out, "src/main.js")
+	assert.Contains(t, main, "0123456789abcdef")
+	assert.NoFileExists(t, filepath.Join(out, "src", "Large.js"))
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(page), chunkSpecifier)
+}
+
 // planSplit gives a chunk to each import()ed module that alone reaches
 // chunkAt, and leaves in the page's file what two of them reach and what a
 // smaller one reaches.
@@ -210,6 +231,15 @@ func TestPlanSplit(t *testing.T) {
 	assert.Equal(t, []string{"src/shared.ts", "src/state.ts"}, plan.stubs, "what the chunks take of the page's file")
 	assert.ElementsMatch(t, []string{"src/A.ts", "src/B.ts", "src/main.ts"}, slices.Collect(maps.Keys(plan.loaders)), "what another file import()s")
 
+	sizes["src/A.tsx"] = chunkAt
+	imports["src/main.ts"] = append(imports["src/main.ts"], [2]string{dynamic, "src/A.tsx"})
+	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/A.js", "udone/chunk/2.js", "src/B.js"}, plan.chunks, "a chunk whose built name another has is below udone's files")
+
+	delete(sizes, "src/A.tsx")
+	imports["src/main.ts"] = imports["src/main.ts"][:len(imports["src/main.ts"])-1]
 	sizes["src/a-big.ts"] = splitAt - 6000
 	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
 
