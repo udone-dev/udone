@@ -317,7 +317,10 @@ var windowsPath = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
 // Base is where a host serves the output, as udone build -base gives it,
 // made what Build takes: "/" for the root of the host, a path below it with
 // a trailing slash, as "/app/", or "./" for URLs relative to index.html,
-// which name the files only from a page at the top of the output.
+// which name the files only from a page at the top of the output. The path
+// is written into the page as it is, so it may hold no character that HTML
+// or a URL reads otherwise: an & can start a character reference, and a
+// browser reads \ as /.
 func Base(given string) (string, error) {
 	switch {
 	case given == "." || given == "./":
@@ -326,8 +329,8 @@ func Base(given string) (string, error) {
 		return "", fmt.Errorf("-base %q is a path of this computer, not of the host: Git Bash makes /app/ one; set MSYS_NO_PATHCONV=1 for the command", given)
 	case !strings.HasPrefix(given, "/") || strings.HasPrefix(given, "//"):
 		return "", fmt.Errorf("-base %q: give the path the output is served at, starting with /, as /app/, or ./ for URLs relative to the page", given)
-	case strings.ContainsAny(given, "?#%\"<>' \t") || slices.Contains(strings.Split(given, "/"), "..") || slices.Contains(strings.Split(given, "/"), "."):
-		return "", fmt.Errorf("-base %q is not a plain URL path: leave out a query, a fragment, escapes, . and .., spaces and quotes", given)
+	case strings.ContainsAny(given, "?#%&\\\"<>' \t") || slices.ContainsFunc(strings.Split(given, "/"), func(s string) bool { return s == "." || s == ".." }):
+		return "", fmt.Errorf("-base %q is not a plain URL path: leave out a query, a fragment, escapes, &, \\, . and .., spaces and quotes", given)
 	}
 	if !strings.HasSuffix(given, "/") {
 		given += "/"

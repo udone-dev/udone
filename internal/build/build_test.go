@@ -246,6 +246,9 @@ func TestBase(t *testing.T) {
 		"a query":               {given: "/app/?v=1", wantErr: "not a plain URL path"},
 		"a quote":               {given: `/a"b/`, wantErr: "not a plain URL path"},
 		"a parent":              {given: "/app/../x/", wantErr: "not a plain URL path"},
+		"a dot":                 {given: "/app/./x/", wantErr: "not a plain URL path"},
+		"an ampersand":          {given: "/a&lt/", wantErr: "not a plain URL path"},
+		"a backslash":           {given: `/app\x/`, wantErr: "not a plain URL path"},
 		"rewritten by Git Bash": {given: "C:/Program Files/Git/app/", wantErr: "MSYS_NO_PATHCONV=1"},
 	}
 	for name, tt := range tests {

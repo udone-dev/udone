@@ -19,6 +19,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -34,8 +35,8 @@ import (
 type Options struct {
 	OutDir string // the built app
 	// Base is the path the app is built to be served at, as udone build
-	// -base gives it: "/", or "" for it, a path such as "/app/", or "./"
-	// for URLs relative to the page. The app is served there to render.
+	// -base gives it: "/", a path such as "/app/", or "./" for URLs
+	// relative to the page. The app is served there to render.
 	Base string
 	// Paths are pages to render though no link may reach them, as "/404".
 	Paths []string
@@ -108,9 +109,9 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	// The pages are rendered at the app's path, which the links are read
-	// against.
+	// against, escaped as the browser gives them, as /%E3%82%A2/ for /ア/.
 	root := o.root()
-	at := "http://" + ln.Addr().String() + root
+	at := (&url.URL{Scheme: "http", Host: ln.Addr().String(), Path: root}).String()
 	srv := &http.Server{Handler: below(root, site{dir: o.OutDir, shell: string(content)}), ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
@@ -153,8 +154,9 @@ type crawled struct {
 // on, until there is no new one or max have been taken, a few at once. Each
 // page's links are followed as soon as it is rendered, so a slow page holds
 // up no other. A link to a file below dir that is not index.html is not a
-// page. The results are in the order of their paths.
-func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), origin, dir string) ([]crawled, []string) {
+// page. Links are read against at, the URL the app is served at (see
+// pageLink). The results are in the order of their paths.
+func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
 	var queue []string
 	taken := 0 // pages queued or rendered
@@ -196,7 +198,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		links := slices.Clone(c.result.links)
 		slices.Sort(links)
 		for _, href := range links {
-			if p, ok := pageLink(href, origin); ok {
+			if p, ok := pageLink(href, at); ok {
 				add(p)
 			}
 		}
