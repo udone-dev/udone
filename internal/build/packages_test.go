@@ -5,7 +5,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/importmap"
@@ -345,11 +344,11 @@ func TestHostedPackages_Shake_Dropped(t *testing.T) {
 // among them, as a package's license covers all of it.
 func TestHostedPackages_Shake_Licenses(t *testing.T) {
 	codes := map[string]string{
-		"p/a.js":      `/*! a */ import{x}from"./shared.js";import{j}from"./joined.js";import{g}from"./gone.js";export const a="a-mark"+j;export const a2=()=>x;export const a3=()=>g;`,
-		"p/joined.js": `/*! joined */ export const j="j-mark";`,
-		"p/gone.js":   `/*! gone */ export const g="g-mark";`,
-		"p/b.js":      `/*! b */ import{x}from"./shared.js";export const b=()=>x,b2="b2-mark";`,
-		"p/shared.js": `/*! shared */ export const x="x-mark";`,
+		"a.js":      `/*! a */ import{x}from"./shared.js";import{j}from"./joined.js";import{g}from"./gone.js";export const a="a-mark"+j;export const a2=()=>x;export const a3=()=>g;`,
+		"joined.js": `/*! joined */ export const j="j-mark";`,
+		"gone.js":   `/*! gone */ export const g="g-mark";`,
+		"b.js":      `/*! b */ import{x}from"./shared.js";export const b=()=>x,b2="b2-mark";`,
+		"shared.js": `/*! shared */ export const x="x-mark";`,
 	}
 	tree := t.TempDir()
 	made := &importmap.Map{
@@ -359,9 +358,8 @@ func TestHostedPackages_Shake_Licenses(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(tree, "p"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(tree, "p", "package.json"), []byte(`{"name":"p","sideEffects":false}`), 0o644))
 	for name, code := range codes {
-		require.NoError(t, os.WriteFile(filepath.Join(tree, filepath.FromSlash(name)), []byte(code), 0o644))
-		dir, file, _ := strings.Cut(name, "/")
-		made.Integrity[dir+"@1.0.0/"+file] = importmap.Integrity([]byte(code))
+		require.NoError(t, os.WriteFile(filepath.Join(tree, "p", name), []byte(code), 0o644))
+		made.Integrity["p@1.0.0/"+name] = importmap.Integrity([]byte(code))
 	}
 	hosted, err := hostPackages(t.Context(), tree, &minifier{}, made, nil)
 	require.NoError(t, err)
