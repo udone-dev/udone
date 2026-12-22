@@ -153,6 +153,12 @@ const flags = [
     since: "0.6.0",
   },
   {
+    name: "-inspect",
+    value: "",
+    body: "test only: run in a Chrome or Edge window with DevTools open, one file at a time with no timeout, each waiting before its tests.",
+    since: "0.7.0",
+  },
+  {
     name: "-o",
     value: "path",
     body: "shot only: the directory for the shots, or a .png file for one route. Default: DIR.",

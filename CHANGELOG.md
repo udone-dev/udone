@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `udone test -inspect` runs the tests in a window of the installed Chrome, Chromium or Edge with DevTools open, as `node --inspect-brk` does: each file's page waits before its tests, once its modules have loaded, so breakpoints set in the app's TypeScript hit through the source maps udone serves. Files run one at a time, with no timeout, and udone prints each page's DevTools URL, the way in with `UDONE_BROWSER`. On a machine with no display it fails, saying so.
+
 ### Fixed
 
 - With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.
