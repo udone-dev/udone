@@ -578,7 +578,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		if sheet, ok := strings.CutSuffix(name, ".js"); ok && path.Ext(sheet) == ".css" {
 			imported = sheet
 		}
-		err := compat.LocalImport(imported)
+		err := compat.LocalImport(imported, false)
 		if imported == name && path.Ext(name) == ".css" && !compat.IsCSSModule(name) {
 			err = nil
 		}

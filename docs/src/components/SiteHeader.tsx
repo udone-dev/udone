@@ -1,4 +1,4 @@
-import logo from "@udone-dev/brand/logo.svg";
+import logo from "./logo.svg";
 
 export default function SiteHeader() {
   return (

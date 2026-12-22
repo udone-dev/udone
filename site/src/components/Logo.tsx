@@ -1,4 +1,4 @@
-import logo from "@udone-dev/brand/logo.svg";
+import logo from "./logo.svg";
 
 // The udone logo: the noodle mascot and the wordmark, which follows the color
 // scheme by itself.

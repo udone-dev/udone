@@ -6,7 +6,6 @@
     ]
   },
   "dependencies": {
-    "@udone-dev/brand": "file:../brand",
     "@solidjs/web": "^2.0.5",
     "solid-js": "^2.0.5"
   }

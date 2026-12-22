@@ -29,8 +29,7 @@ func localRepo(tb testing.TB) string {
 		"app/index.html":             `<html><link rel="stylesheet" href="/src/index.css"><!-- importmap --><script type="module" src="/src/main.tsx"></script></html>`,
 		"app/src/main.tsx":           `import { greeting } from "@acme/client"; console.log(greeting);`,
 		"app/src/index.css":          `@import "@acme/client/style.css";`,
-		"client/package.json":        `{"exports": {".": "./mod.ts", "./style.css": "./style.css", "./logo.svg": "./logo.svg"}}`,
-		"app/src/brand.tsx":          `import logo from "@acme/client/logo.svg"; console.log(logo);`,
+		"client/package.json":        `{"exports": {".": "./mod.ts", "./style.css": "./style.css"}}`,
 		"client/mod.ts":              `import { hello } from "greet"; import { mark } from "./mark.ts"; export const greeting: string = hello() + mark;`,
 		"client/mark.ts":             `export const mark = "!";`,
 		"client/style.css":           `p { color: red }`,
@@ -43,8 +42,8 @@ func localRepo(tb testing.TB) string {
 }
 
 // dev serves a local package's modules below udone's prefix, compiled and
-// rewritten as the app's are, its assets, and the sheets an app sheet
-// @imports by the package's name.
+// rewritten as the app's are, and the sheets an app sheet @imports by the
+// package's name; nothing else of it.
 func TestServe_LocalPackage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
@@ -77,8 +76,7 @@ func TestServe_LocalPackage(t *testing.T) {
 		"an app sheet that imports it":   {path: "/src/index.css", wantStatus: http.StatusOK, want: `@import "/@udone/local/@acme/client/style.css";`},
 		"a module's import of its sheet": {path: "/@udone/local/@acme/client/style.css.js", wantStatus: http.StatusNotFound, want: `@import it there by the package's name`},
 		"its CSS module":                 {path: "/@udone/local/@acme/client/card.module.css", wantStatus: http.StatusNotFound, want: "a CSS module inside a local package"},
-		"its asset":                      {path: "/@udone/local/@acme/client/logo.svg", wantStatus: http.StatusOK, want: "<svg/>"},
-		"the app's import of its asset":  {path: "/src/brand.tsx", wantStatus: http.StatusOK, want: "@udone/local/@acme/client/logo.svg"},
+		"its asset":                      {path: "/@udone/local/@acme/client/logo.svg", wantStatus: http.StatusNotFound, want: "an asset inside a local package"},
 		"its package.json":               {path: "/@udone/local/@acme/client/package.json", wantStatus: http.StatusNotFound},
 		"its node_modules":               {path: "/@udone/local/@acme/client/node_modules/x/i.js", wantStatus: http.StatusNotFound},
 		"a hidden file":                  {path: "/@udone/local/@acme/client/.secret", wantStatus: http.StatusNotFound},
