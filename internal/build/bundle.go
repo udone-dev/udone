@@ -96,6 +96,9 @@ type bundled struct {
 	// import with a type, and what they name by new URL() or
 	// import.meta.resolve(). patterns are reach.Module's patterns of files.
 	refs, patterns []string
+	// chunks map the specifier of each chunk of a split bundle to its file,
+	// relative to the output, for the import map.
+	chunks map[string]string
 }
 
 // write writes the files of b into outDir.
@@ -144,7 +147,8 @@ func (b *bundled) covers(files *compat.Resolver, made *importmap.Map) bool {
 // few requests as a small one. Packages are never bundled: their imports
 // stay bare, for the import map to resolve. A relative import of a file that
 // is not JavaScript or compiled stays an import of that file, which copyApp
-// writes.
+// writes. An app of one entry whose lazy code is large is split instead:
+// see planSplit.
 //
 // One entry is written where its own module would be: src/main.tsx as
 // src/main.js. Several entries are joined in udone/app.js, and each one's
@@ -207,7 +211,10 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 	}
 	b, ok := c.(bundler)
 	loads := ok && b.Bundle(&options)
-	options.Plugins = []api.Plugin{appModules(ctx, c, loads, env, files, workers, appDir, locals, relEntries, made)}
+	plugin := func(place placer) api.Plugin {
+		return appModules(ctx, c, loads, env, files, workers, appDir, locals, relEntries, made, place)
+	}
+	options.Plugins = []api.Plugin{plugin(nil)}
 	result := api.Build(options)
 	if len(result.Errors) > 0 {
 		return nil, bundleError(appDir, result.Errors[0])
@@ -227,6 +234,25 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 	unmarked := strings.ReplaceAll(string(result.OutputFiles[0].Contents), packageMark, "")
 	if made.names, err = importmap.OutputNames([]byte(unmarked), strings.ReplaceAll(result.Metafile, packageMark, ""), made.imports); err != nil {
 		return nil, err
+	}
+	if len(entries) == 1 {
+		plan, err := planSplit(result.Metafile, relEntries[0])
+		if err != nil {
+			return nil, err
+		}
+		if plan != nil && !awaitsAtTop(string(result.OutputFiles[0].Contents)) {
+			awaits, err := startsAwait(appDir, plan.started)
+			if err != nil {
+				return nil, err
+			}
+			if !awaits {
+				if err := made.split(ctx, plan, options, plugin, workers, appDir, script); err != nil {
+					return nil, err
+				}
+				made.entries[relEntries[0]] = made.script
+				return made, nil
+			}
+		}
 	}
 	code, err := shareImports(string(result.OutputFiles[0].Contents), options)
 	if err != nil {
@@ -266,7 +292,7 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 // it may rewrite. A local package gives the bundle its modules only: its
 // style sheets reach the page through an app sheet's @import of them, and
 // its assets are not supported yet.
-func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files *compat.Resolver, workers *workerBuilds, appDir string, locals []localpkg.Package, entries []string, made *bundled) api.Plugin {
+func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files *compat.Resolver, workers *workerBuilds, appDir string, locals []localpkg.Package, entries []string, made *bundled, place placer) api.Plugin {
 	var mu sync.Mutex
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
 		resolve := files.For(b)
@@ -360,6 +386,13 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 				}
 				return api.OnResolveResult{Path: rel, Namespace: styleNamespace, SideEffects: api.SideEffectsFalse}, nil
 			case module(file):
+				if place != nil {
+					if key, err := filepath.Rel(appDir, file); err == nil {
+						if result, ok := place(filepath.ToSlash(key), args.Kind == api.ResolveJSDynamicImport); ok {
+							return result, nil
+						}
+					}
+				}
 				return api.OnResolveResult{Path: file}, nil
 			}
 			return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)

@@ -170,7 +170,12 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	}
 	packageURL := func(file string) string { return href(base, dir+file) }
 	ownURL := func(path string) string { return own.url(base, path) }
-	head, err := withoutPreloadedHashes(packages).Head(packageURL, ownURL)
+	pageMap := withoutPreloadedHashes(packages)
+	pageMap.Chunks = maps.Clone(scripts.chunks)
+	for specifier, file := range pageMap.Chunks {
+		pageMap.Chunks[specifier] = href(base, file)
+	}
+	head, err := pageMap.Head(packageURL, ownURL)
 	if err != nil {
 		return nil, nil, err
 	}
