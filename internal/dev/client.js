@@ -95,13 +95,26 @@ socket.onclose = async () => {
 // page shows its top, even when the reader was at a #heading. So the client
 // saves where the page was as it goes, and after a reload puts it back once
 // the page can scroll that far, checking each frame: content that renders,
-// and a sheet, a font or an image that loads, all change that. After a while
-// it scrolls as far as the page now goes, as when the edit made it shorter.
-// Once the reader scrolls or types, it stops.
+// and a sheet, a font or an image that loads, all change that. With a
+// #fragment, where the page was is how far its element was from the top of
+// the window, so that an edit above it, which moves it, keeps the reader by
+// it. After a while it scrolls as far as the page now goes, as when the edit
+// made it shorter. Once the reader scrolls or types, it stops.
 const scrollKey = "udone:scroll";
-addEventListener("pagehide", () => {
+const fragment = () => {
   try {
-    sessionStorage.setItem(scrollKey, JSON.stringify({ url: location.href, x: scrollX, y: scrollY }));
+    return location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  } catch {
+    return null; // not a fragment decodeURIComponent reads
+  }
+};
+addEventListener("pagehide", () => {
+  const at = fragment();
+  try {
+    sessionStorage.setItem(
+      scrollKey,
+      JSON.stringify({ url: location.href, x: scrollX, y: scrollY, fragmentTop: at ? at.getBoundingClientRect().top : null }),
+    );
   } catch {
     // no storage here, as in a sandboxed frame: nothing is put back
   }
@@ -124,15 +137,23 @@ addEventListener("pagehide", () => {
       cancelAnimationFrame(frame);
       for (const type of inputs) removeEventListener(type, stop, true);
     };
+    // The y to put the page at, or null while the #fragment's element has
+    // not rendered.
+    const y = () => {
+      if (saved.fragmentTop == null) return saved.y;
+      const at = fragment();
+      return at ? scrollY + at.getBoundingClientRect().top - saved.fragmentTop : null;
+    };
     // A pixel short counts as far enough: a position may be fractional when
     // zoomed, while the page's size is in whole pixels.
     const check = () => {
-      const far = root.scrollHeight - root.clientHeight >= saved.y - 1 && root.scrollWidth - root.clientWidth >= saved.x - 1;
+      const to = y();
+      const far = to !== null && root.scrollHeight - root.clientHeight >= to - 1 && root.scrollWidth - root.clientWidth >= saved.x - 1;
       if (!far && performance.now() < until) {
         frame = requestAnimationFrame(check);
         return;
       }
-      scrollTo(saved.x, saved.y);
+      scrollTo(saved.x, to ?? saved.y);
       stop();
     };
     for (const type of inputs) addEventListener(type, stop, { capture: true, passive: true });
