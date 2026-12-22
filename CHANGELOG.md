@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `udone shot -build` on Windows serves `.mjs` and `.js` files as `text/javascript`, as `dev` does. It took the type from Windows' registry, which may say `text/plain` for `.mjs`, so an app with a package such as Comlink gave a blank page. shot also says what a page logged as an error, as a module the browser refused or an exception no script caught, which may leave the shot blank.
 - `udone check` on a git package no longer takes text in a string that ends with `from`, as `"only to receive from"`, for an import of the code up to the next quote, and the compiling of a git package no longer rewrites such text when a relative path follows it in the string: both read the module's imports by its tokens.
 - With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.
 - The import map covers the packages a worker imports: `tidy`, `dev` and `build` follow `new URL("./worker.ts", import.meta.url)` from the app's modules, so a package only a worker imports, as Comlink, is no longer missing from `js.importmap.json`
