@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The logo and favicon of udone.dev, docs.udone.dev and play.udone.dev use the new noodle mascot, without the blush cheek; the favicon is redrawn with a larger face, thicker outline and three bigger noodle ends so it stays legible at 16px.
 - The docs are reorganized for learning: grouped navigation (Start here, Core workflow, Reference, Why udone), task-first guides with shorter steps, an "On this page" index on long pages, a dedicated Changelog page, a read-only file viewer for the package files, tables that wrap their cells, page titles that name the command they are about (as in Testing (udone test)), and fuller git package docs.
 
 ## [v0.6.1] - 2026-12-19
