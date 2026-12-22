@@ -4,6 +4,8 @@ const rsync = `rsync -av --delete dist/ user@host:/var/www/my-app/`;
 
 const s3 = `aws s3 sync dist/ s3://my-bucket --delete`;
 
+const cache = `Cache-Control: public, max-age=31536000, immutable`;
+
 const wranglerConfig = `{
   "name": "my-app",
   "compatibility_date": "2026-12-21",
@@ -25,26 +27,99 @@ const netlify = `netlify deploy --dir=dist --prod`;
 export default function Deploying() {
   return (
     <>
+      <p class="lead">
+        <code>udone build</code> writes a static site to <code>dist/</code>. Nothing in it needs
+        Node.js or udone on the host: copy it to any web server or static host. URLs are relative,
+        so it works under a subdirectory as well as at a domain's root.
+      </p>
+
+      <h2 id="what-build-writes">What build writes</h2>
       <p>
-        <code>udone build</code> writes a static site to <code>dist/</code>: HTML, the app's
-        modules, its packages minified into files of their own, and the files beside{" "}
-        <code>index.html</code> in the app. Nothing in it needs Node.js or udone at the host: copy
-        it to any web server or static host as it is. URLs are relative, so it works under a
-        subdirectory as well as at a domain's root.
+        <code>dist/</code> holds four kinds of file:
+      </p>
+      <ul>
+        <li>
+          <strong>Pages</strong>: <code>index.html</code>.
+        </li>
+        <li>
+          <strong>Your app</strong>: the modules and style sheets, minified and named by content,
+          and the assets they refer to by import,{" "}
+          <code>new URL("./logo.svg", import.meta.url)</code>, <code>url()</code>,{" "}
+          <code>@import</code>, <code>src</code> or <code>href</code>.
+        </li>
+        <li>
+          <strong>Packages</strong>: minified into files of their own.
+        </li>
+        <li>
+          <strong>Fixed-URL files</strong> beside <code>index.html</code>:
+          <ul>
+            <li>
+              <code>favicon.ico</code>, <code>apple-touch-icon.png</code>, <code>robots.txt</code>,{" "}
+              <code>ads.txt</code>, <code>app-ads.txt</code> and <code>404.html</code> (and what it
+              links)
+            </li>
+            <li>
+              <code>_headers</code>, <code>_redirects</code>, <code>_routes.json</code>,{" "}
+              <code>_worker.js</code>, <code>CNAME</code> and <code>.well-known/</code>
+            </li>
+          </ul>
+        </li>
+      </ul>
+
+      <h3>What else to know about the output</h3>
+      <ul>
+        <li>
+          Nothing else goes in: no <code>README.md</code>, tests, other tools' config or{" "}
+          <code>public</code> directory. Put an image beside the module that uses it.
+        </li>
+        <li>
+          A URL in a string is not followed, so register a service worker as{" "}
+          <code>{'register(new URL("../sw.js", import.meta.url))'}</code>.
+        </li>
+        <li>
+          <code>dev</code> serves the same files and answers the rest with a 404 that says why.
+        </li>
+        <li>
+          <code>build</code> stops when <code>index.html</code> links a file the page will not
+          find, as one under Vite's <code>public/</code>, and says where it goes.
+        </li>
+        <li>
+          The packages' license comments are gathered in <code>udone/licenses.txt</code>, which the
+          page does not load.
+          <span data-since="0.7.0">
+            {" "}
+            It lists those of the package files whose code is in the output: a file that tree
+            shaking leaves out lists none.
+          </span>
+        </li>
+      </ul>
+
+      <h2 id="caching">Caching</h2>
+      <p>
+        <code>build</code> names the app's bundles and style sheets by their content, as{" "}
+        <code>src/main.1a2b3c4d.js</code>, and puts the packages below a directory named the same
+        way, as <code>udone/npm/1a2b3c4d/</code>. Serve those with the header below and revalidate{" "}
+        <code>index.html</code>; a returning visitor then fetches <code>index.html</code> alone.
+      </p>
+      <CodeBlock code={cache} label="Header for hashed files" />
+      <p data-since="0.6.0">
+        A style sheet is written with the sheets it <code>@import</code>s joined into it, so the
+        page loads its style in one request. On a page that shows something before its scripts
+        run, <code>@font-face</code> rules with <code>font-display: swap</code> move to a sheet linked
+        at the end of the body, so they do not hold up the first paint.
       </p>
 
       <h2>Your own server</h2>
       <p>
         Copy <code>dist/</code> to the server with <code>rsync</code>, <code>scp</code> or your CI's
-        deploy step, and let nginx, Caddy or Apache serve the directory. The packages under{" "}
-        <code>dist/</code> keep their names between builds, so they can be cached for a long time;
-        serve <code>index.html</code> without a long cache so a deploy is seen at once.
+        deploy step, and let nginx, Caddy or Apache serve the directory. Set cache headers as in{" "}
+        <a href="#caching">Caching</a>.
       </p>
       <p>
         An app whose routes are resolved in the browser needs the server to answer a path with no
         file, such as <code>/settings</code>, with <code>index.html</code>: with{" "}
-        <code>try_files $uri $uri/ /index.html;</code> in nginx, for example. Apps whose routes
-        are pages of their own need no such rule.
+        <code>try_files $uri $uri/ /index.html;</code> in nginx, for example. Apps whose routes are
+        pages of their own need no such rule.
       </p>
       <CodeBlock code={rsync} label="Shell" />
 
@@ -59,13 +134,13 @@ export default function Deploying() {
 
       <h2>Cloudflare Workers</h2>
       <p>
-        Cloudflare now recommends Workers with static assets for new sites, rather than Pages. A{" "}
+        Cloudflare recommends Workers with static assets for new sites, rather than Pages. A{" "}
         <code>wrangler.jsonc</code> beside the app's <code>package.json</code> points a Worker at{" "}
         <code>dist/</code>, and <code>wrangler deploy</code> uploads it. For an app whose routes
         are resolved in the browser, <code>"not_found_handling": "single-page-application"</code>{" "}
         answers a path with no file with <code>index.html</code>; leave it out for an app whose
-        routes are pages of their own. A <code>_headers</code> or <code>_redirects</code> file beside{" "}
-        <code>index.html</code> is in <code>dist/</code> and Workers applies it.
+        routes are pages of their own. A <code>_headers</code> or <code>_redirects</code> file
+        beside <code>index.html</code> is in <code>dist/</code> and Workers applies it.
       </p>
       <CodeBlock code={wranglerConfig} label="wrangler.jsonc" />
       <CodeBlock code={workers} label="Shell" />

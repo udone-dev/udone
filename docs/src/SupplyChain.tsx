@@ -15,22 +15,19 @@ const checks: readonly Check[] = [
   {
     what: "A package's tarball",
     by: "udone",
-    against:
-      "its sha512 in js.lock, from the registry when tidy resolved the version",
+    against: "its sha512 in js.lock, from the registry when tidy resolved the version",
     when: "Each download, and each read from the cache",
   },
   {
     what: "Each package file the page loads in dev",
     by: "The browser",
-    against:
-      "its sha384 in the import map, computed from the verified tarball",
+    against: "its sha384 in the import map, computed from the verified tarball",
     when: "Each load, from the cache or the CDN",
   },
   {
     what: "A CommonJS file dev serves from the cache as an ES module",
     by: "udone",
-    against:
-      "its sha384 in js.importmap.json, before it makes the module",
+    against: "its sha384 in js.importmap.json, before it makes the module",
     when: "The first time dev serves it",
     since: "0.5.0",
   },
@@ -44,8 +41,7 @@ const checks: readonly Check[] = [
   {
     what: "Tailwind's standalone executable",
     by: "udone",
-    against:
-      "its SHA-256, pinned in js.importmap.json from Tailwind's release",
+    against: "its SHA-256, pinned in js.importmap.json from Tailwind's release",
     when: "When it is downloaded into the cache",
   },
   {
@@ -73,9 +69,10 @@ const checks: readonly Check[] = [
 export default function SupplyChain() {
   return (
     <>
-      <p>
+      <p class="lead">
         udone runs no package code on your machine, writes no <code>node_modules</code>, and has
-        the browser check every package file against a hash from the package's npm tarball.
+        the browser check every package file against a hash from the package's npm tarball. This
+        page shows what is verified, and what is not.
       </p>
 
       <h2>What never runs on your machine</h2>
@@ -91,26 +88,23 @@ export default function SupplyChain() {
         <li>Third-party build plugins: udone has none.</li>
       </ul>
 
-      <h2>When versions change</h2>
-      <ul>
-        <li>
-          Only <code>tidy</code> chooses versions; <code>dev</code> and <code>build</code> never
-          rewrite <code>js.lock</code>. See <a href="/packages">Package management</a>.
-        </li>
-        <li>
-          Versions younger than <code>-min-age</code> (24 hours by default) are skipped, so a
-          hijacked version that is pulled soon after publishing is not chosen.{" "}
-          <span data-since="0.6.0">
-            A package from a git tag is as old as the tag says: its tagger's date, or its
-            commit's for a lightweight tag. Its author sets that date, so a tag can claim to be
-            older than it is.
-          </span>
-        </li>
-        <li>
-          <code>js.lock</code> and <code>js.importmap.json</code> are committed, so every change of
-          version or hash shows in review.
-        </li>
-      </ul>
+      <h2>Version changes</h2>
+      <p>
+        Only <code>tidy</code> chooses versions; <code>dev</code> and <code>build</code> never
+        rewrite <code>js.lock</code>. Versions younger than <code>-min-age</code> (24 hours by
+        default) are skipped, so a hijacked version that is pulled soon after publishing is not
+        chosen.{" "}
+        <span data-since="0.6.0">
+          A package from a git tag is as old as the tag says: its tagger's date, or its commit's
+          for a lightweight tag. Its author sets that date, so a tag can claim to be older than it
+          is.
+        </span>
+      </p>
+      <p>
+        Commit <code>js.lock</code> and <code>js.importmap.json</code>, so every change of version
+        or hash shows in review. See <a href="/packages">Package management (udone tidy)</a> for how
+        tidy and upgrades work.
+      </p>
 
       <h2>What is checked</h2>
       <dl class="def-list">
@@ -153,9 +147,7 @@ export default function SupplyChain() {
             Fonts and images a package's style sheet names: <code>build</code> checks them, but the
             browser does not, and <code>dev</code> serves them unchecked.
           </li>
-          <li>
-            Tailwind's executable is not hashed again each time it runs from the cache.
-          </li>
+          <li>Tailwind's executable is not hashed again each time it runs from the cache.</li>
           <li>
             A compromised release. <code>SHA256SUMS</code> comes from the same release as the
             binary; the installer prints the <code>gh attestation verify</code> command that checks
