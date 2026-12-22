@@ -279,7 +279,7 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: joinNamespace}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
 			var code strings.Builder
 			for _, entry := range entries {
-				quoted, _ := json.Marshal(href(entry))
+				quoted, _ := json.Marshal("./" + entry) // resolved from appDir, as esbuild reads it
 				code.WriteString(`import(` + string(quoted) + `).catch(reportError);` + "\n")
 			}
 			joined := code.String()

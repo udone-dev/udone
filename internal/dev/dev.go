@@ -833,7 +833,7 @@ func (s *server) env() (viteenv.Env, error) {
 	s.envMu.Lock()
 	defer s.envMu.Unlock()
 	if !s.envReady || s.envStamps != stamps {
-		env, err := viteenv.New(s.dir, "development")
+		env, err := viteenv.New(s.dir, "development", "/")
 		if err != nil {
 			return viteenv.Env{}, err
 		}

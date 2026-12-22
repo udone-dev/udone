@@ -49,10 +49,10 @@ type unset struct {
 }
 
 // New reads the env of the app in appDir for mode, "development" or
-// "production", if plugins has Plugin. Its files are read in Vite's order,
-// a later one winning: .env, .env.local, .env.[mode], .env.[mode].local. A
-// variable of the environment wins over them all.
-func New(appDir, mode string) (Env, error) {
+// "production", served below base, which is BASE_URL. Its files are read in
+// Vite's order, a later one winning: .env, .env.local, .env.[mode],
+// .env.[mode].local. A variable of the environment wins over them all.
+func New(appDir, mode, base string) (Env, error) {
 	values := map[string]string{}
 	for _, name := range Files(mode) {
 		content, err := os.ReadFile(filepath.Join(appDir, name))
@@ -71,7 +71,7 @@ func New(appDir, mode string) (Env, error) {
 			values[name] = value
 		}
 	}
-	all := map[string]any{"MODE": mode, "DEV": mode != "production", "PROD": mode == "production", "SSR": false, "BASE_URL": "/"}
+	all := map[string]any{"MODE": mode, "DEV": mode != "production", "PROD": mode == "production", "SSR": false, "BASE_URL": base}
 	for name, value := range values {
 		if strings.HasPrefix(name, prefix) {
 			all[name] = value

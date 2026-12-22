@@ -54,7 +54,7 @@ func TestBuild_ContentSecurityPolicy(t *testing.T) {
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
 	out := filepath.Join(app, "dist")
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, packageTree(t, app, nil), "", made.Lock, made.Plugins, false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", false, nil, nil)
 	require.NoError(t, err)
 
 	sources, err := WriteCSP(out)
@@ -76,7 +76,7 @@ func TestBuild_ContentSecurityPolicy(t *testing.T) {
 	code, err := os.ReadFile(shim[0])
 	require.NoError(t, err)
 	assert.Equal(t, importmap.ProcessShim("production"), string(code))
-	assert.Contains(t, string(page), `</script><script src="./udone/`+filepath.Base(shim[0])+`"></script>`,
+	assert.Contains(t, string(page), `</script><script src="/udone/`+filepath.Base(shim[0])+`"></script>`,
 		"the shim loads right after the import map, before any module")
 }
 
