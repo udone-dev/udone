@@ -299,9 +299,9 @@ func href(name string) string {
 
 // writeModules writes udone's own modules: a module per style sheet a
 // specifier names, which adds the sheet below dir to the page, a wrapper per
-// barrel, and the process shim if a package needs it. Like the app's scripts, each is named by its content,
-// so that a host can keep it for good: a returning visit then revalidates
-// index.html alone.
+// barrel, and the process shim, a classic script, if a package needs it. Like
+// the app's scripts, each is named by its content, so that a host can keep it
+// for good: a returning visit then revalidates index.html alone.
 func writeModules(outDir, dir string, made *importmap.Map) (ownModules, error) {
 	own := ownModules{}
 	write := func(path, code string) error {
