@@ -72,12 +72,13 @@ func TestServe_Sites(t *testing.T) {
 	for _, name := range []string{"", "docs"} {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		require.NoError(t, err)
-		bases[name], logs[name] = ln.Addr().String(), &lockedBuffer{}
+		logged := &lockedBuffer{}
+		bases[name], logs[name] = ln.Addr().String(), logged
 		cache := t.TempDir()
 		go func() {
 			_ = Serve(ctx, ln, Options{
 				Compiler: jsx.Compiler{}, Production: jsx.Compiler{Production: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, Site: name, CacheDir: cache,
-				LockID: "lock-1", Packages: []npm.Package{}, CDN: "https://cdn.test/npm/", Log: slog.New(slog.NewTextHandler(logs[name], nil)),
+				LockID: "lock-1", Packages: []npm.Package{}, CDN: "https://cdn.test/npm/", Log: slog.New(slog.NewTextHandler(logged, nil)),
 			})
 		}()
 	}
