@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -387,7 +386,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if err != nil {
 		return nil, err
 	}
-	starts = append(starts, app.Named...)
 	sheets, err := sheetEntries(appDir)
 	if err != nil {
 		return nil, err
@@ -416,33 +414,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			styleSheetsAlone(b, appDir, pkgDir, packages)
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
-			}
-			// fromTree resolves a package that a module of the app or of a
-			// local package imports in the package tree, as the import map
-			// does. Left to esbuild, it would be looked for in a node_modules
-			// beside the importer first, such as a local package's own, or
-			// one above the app.
-			fromTree := func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-				if args.Kind == api.ResolveCSSImportRule {
-					// A sheet's, which styleSheetsAlone has let through:
-					// asked again, it would take it for one of its own.
-					return api.OnResolveResult{}, nil
-				}
-				found := b.Resolve(args.Path, api.ResolveOptions{ResolveDir: pkgDir, Kind: args.Kind, With: args.With, PluginData: inTreeData{}})
-				if len(found.Errors) > 0 {
-					// Not in the tree: esbuild says so, as it would of any
-					// import, or leaves an import() that handles its own
-					// failure, and the record says which import nothing
-					// provides.
-					return api.OnResolveResult{}, nil
-				}
-				sideEffects := api.SideEffectsTrue
-				if !found.SideEffects {
-					sideEffects = api.SideEffectsFalse
-				}
-				return api.OnResolveResult{
-					Path: found.Path, Namespace: found.Namespace, Suffix: found.Suffix, External: found.External, SideEffects: sideEffects,
-				}, nil
 			}
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				if _, ok := args.PluginData.(inTreeData); ok || compat.Probing(args) {
@@ -490,7 +461,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					if target, ok, err := resolveGitPackage(pkgDir, packages, args.Path, conditions); ok {
 						return api.OnResolveResult{Path: target}, err
 					}
-					return fromTree(args)
+					return fromTree(b, pkgDir, args), nil
 				}
 				f, ok := barrels[args.Path]
 				if !ok {
@@ -505,7 +476,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					if target, ok, err := resolveGitPackage(pkgDir, packages, args.Path, conditions); ok {
 						return api.OnResolveResult{Path: target}, err
 					}
-					return fromTree(args)
+					return fromTree(b, pkgDir, args), nil
 				}
 				return api.OnResolveResult{Path: args.Path, Namespace: barrelNamespace}, nil
 			})
@@ -998,9 +969,6 @@ type App struct {
 	// imports, statically or by import(), take from testapi.Specifier, as
 	// Names are.
 	TestNames map[string][]string
-	// Named are, on disk, the modules the walk started from beyond its
-	// entries: those the modules name by URL, as a worker's.
-	Named []string
 }
 
 // WalkApp finds what the app's own modules import, starting from entries,
@@ -1065,30 +1033,13 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 	if isNative {
 		added = native.Walk(&options)
 	}
-	// The bundler does not follow new URL("./w.ts", import.meta.url), which
-	// names a worker's module: each walk takes the ones the last one found
-	// as entries too, until it finds none.
-	var result api.BuildResult
+	result := api.Build(options)
+	if len(result.Errors) > 0 {
+		return nil, buildError(appDir, appDir, result.Errors[0])
+	}
 	var meta metafile
-	var named []string
-	for {
-		result = api.Build(options)
-		if len(result.Errors) > 0 {
-			return nil, buildError(appDir, appDir, result.Errors[0])
-		}
-		meta = metafile{}
-		if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
-			return nil, err
-		}
-		workers, err := namedModules(appDir, meta)
-		if err != nil {
-			return nil, err
-		}
-		if len(workers) == 0 {
-			break
-		}
-		named = append(named, workers...)
-		options.EntryPoints = append(options.EntryPoints, workers...)
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return nil, err
 	}
 	inputs := make(map[string]bool, len(meta.Inputs))
 	files := make(map[string]bool, len(meta.Inputs))
@@ -1111,7 +1062,7 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 			}
 		}
 	}
-	app := &App{Imports: found, Files: files, Outside: outside, Named: named, TestNames: testNames(appDir, result.OutputFiles, meta)}
+	app := &App{Imports: found, Files: files, Outside: outside, TestNames: testNames(appDir, result.OutputFiles, meta)}
 	app.Names, app.Whole, app.NamedIn = importedNames(result.OutputFiles, meta, found)
 	for specifier, names := range added {
 		found[specifier] = true
@@ -1141,40 +1092,6 @@ func testNames(appDir string, outputs []api.OutputFile, meta metafile) map[strin
 		names[out.EntryPoint] = slices.Compact(used)
 	}
 	return names
-}
-
-// moduleExts are the extensions of the app's modules.
-var moduleExts = []string{".ts", ".tsx", ".jsx", ".js", ".mjs"}
-
-// namedModules returns, on disk, the app's modules that the walked ones name
-// by URL, as new URL("./w.ts", import.meta.url) names a worker's, and that
-// the walk did not read.
-func namedModules(appDir string, meta metafile) ([]string, error) {
-	var named []string
-	for file := range meta.Inputs {
-		if !slices.Contains(moduleExts, path.Ext(file)) || strings.Contains(file, "node_modules/") {
-			continue
-		}
-		code, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(file)))
-		if err != nil {
-			return nil, err
-		}
-		files, _ := compat.ModuleFiles(file, string(code))
-		for _, f := range files {
-			if _, read := meta.Inputs[f]; read || !slices.Contains(moduleExts, path.Ext(f)) {
-				continue
-			}
-			name := filepath.Join(appDir, filepath.FromSlash(f))
-			if _, err := os.Stat(name); errors.Is(err, fs.ErrNotExist) {
-				continue // the page asks for it, and dev says it is not there
-			} else if err != nil {
-				return nil, err
-			}
-			named = append(named, name)
-		}
-	}
-	slices.Sort(named)
-	return slices.Compact(named), nil
 }
 
 // Module is what one module of the app imports, read from its own code.
@@ -1337,6 +1254,32 @@ func PackageName(specifier string) string {
 		return parts[0] + "/" + parts[1]
 	}
 	return parts[0]
+}
+
+// fromTree resolves a package that a module of the app or of a local package
+// imports in the package tree, as the import map does. Left to esbuild, it
+// would be looked for in a node_modules beside the importer first, such as a
+// local package's own, or one above the app.
+func fromTree(b api.PluginBuild, pkgDir string, args api.OnResolveArgs) api.OnResolveResult {
+	if args.Kind == api.ResolveCSSImportRule {
+		// A sheet's, which styleSheetsAlone has let through: asked again, it
+		// would take it for one of its own.
+		return api.OnResolveResult{}
+	}
+	found := b.Resolve(args.Path, api.ResolveOptions{ResolveDir: pkgDir, Kind: args.Kind, With: args.With, PluginData: inTreeData{}})
+	if len(found.Errors) > 0 {
+		// Not in the tree: esbuild says so, as it would of any import, or
+		// leaves an import() that handles its own failure, and the record
+		// says which import nothing provides.
+		return api.OnResolveResult{}
+	}
+	sideEffects := api.SideEffectsTrue
+	if !found.SideEffects {
+		sideEffects = api.SideEffectsFalse
+	}
+	return api.OnResolveResult{
+		Path: found.Path, Namespace: found.Namespace, Suffix: found.Suffix, External: found.External, SideEffects: sideEffects,
+	}
 }
 
 // inTreeData marks the resolution fromTree asks esbuild for, which the
