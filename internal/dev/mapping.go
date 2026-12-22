@@ -63,8 +63,9 @@ type mapping struct {
 
 // walked is what a walk of the app saw.
 type walked struct {
-	entries []string
-	files   map[string]bool // the files of the app it read, relative to it
+	entries   []string
+	files     map[string]bool     // the files of the app it read, relative to it
+	importers map[string][]string // by file, the files that import it
 }
 
 func (m *mapping) path() string { return filepath.Join(m.appDir, "js.importmap.json") }
@@ -276,7 +277,8 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 
 // edited is refresh after an edit of the app file named name, whose module,
 // compiled, is code. It walks the app only if the edit can have changed
-// what the record must cover.
+// what the record must cover; else it checks the names the module and the
+// modules next to it import of each other, as the walk would.
 func (m *mapping) edited(ctx context.Context, name, code string) (updated bool, err error) {
 	m.refreshMu.Lock()
 	defer m.refreshMu.Unlock()
@@ -284,7 +286,7 @@ func (m *mapping) edited(ctx context.Context, name, code string) (updated bool, 
 	made, w := m.made, m.walked
 	m.mu.Unlock()
 	if covers(m.appDir, &made, w, name, code) {
-		return false, nil
+		return false, importmap.CheckEdit(ctx, m.c, compat.NewResolver(m.appDir), name, code, w.importers[name])
 	}
 	return m.walk(ctx)
 }
@@ -365,7 +367,7 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 	defer func() {
 		if err == nil {
 			m.mu.Lock()
-			m.walked = &walked{entries: entries, files: app.Files}
+			m.walked = &walked{entries: entries, files: app.Files, importers: app.Importers}
 			m.mu.Unlock()
 			// Whether or not the record was made again: the next start checks
 			// the walk against the record it finds.
