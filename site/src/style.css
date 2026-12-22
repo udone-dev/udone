@@ -111,6 +111,16 @@ p a {
   border-radius: 6px;
 }
 
+/* Words for screen readers that the eye gets from a mark. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 code {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
@@ -589,11 +599,11 @@ code {
 }
 
 /* ---------- Milestones ----------
-   What udone stands for, as a strip of five, then the road: one stop per
-   release, from the version out now to 1.0. A stop's mark fills as its release
-   gets closer, and the road is dashed where nothing is built yet. Principles
-   and items show their names; each opens in place for the rest, so the whole
-   road fits in one window. On a narrow screen the road runs down the left; on
+   What udone stands for, as five statements, then the road: one stop
+   per release, from the version out now to 1.0. A stop's mark fills as its
+   release gets closer, and the road is dashed where nothing is built yet.
+   Items show their names; each opens in place for the rest, so the whole road
+   fits in one window. On a narrow screen the road runs down the left; on
    a wide one, across the top. */
 .ms-top {
   padding-top: 2.5rem;
@@ -625,7 +635,6 @@ code {
 }
 
 /* A name that opens in place: the marker turns from + to − when open. */
-.principle summary,
 .road-item summary {
   display: flex;
   align-items: center;
@@ -634,12 +643,10 @@ code {
   list-style: none;
 }
 
-.principle summary::-webkit-details-marker,
 .road-item summary::-webkit-details-marker {
   display: none;
 }
 
-.principle summary::after,
 .road-item summary::after {
   content: "+";
   margin-left: auto;
@@ -647,43 +654,46 @@ code {
   font-weight: 400;
 }
 
-.principle details[open] summary::after,
 .road-item details[open] summary::after {
   content: "\2212";
 }
 
+/* What udone stands for: statements read at a glance, not cards to open.
+   Down the page on a narrow screen, icon beside text; five columns on a wide
+   one, each under a rule. */
 .principles {
   margin: 0.75rem 0 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 0.6rem;
-  align-items: start;
 }
 
 .principle {
-  padding: 0.6rem 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  align-content: start;
+  column-gap: 0.85rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--line);
 }
 
-.principle summary {
+.principle .icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0.45rem;
+  border-radius: 0.6rem;
+}
+
+.principle-name {
+  margin: 0;
   font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.3;
 }
 
-.principle .icon {
-  flex: none;
-  width: 2.1rem;
-  height: 2.1rem;
-  padding: 0.45rem;
-  border-radius: 0.6rem;
-}
-
 .principle p {
-  margin: 0.6rem 0 0;
+  margin: 0.25rem 0 0;
   color: var(--text-dim);
   font-size: 0.9rem;
   line-height: 1.5;
@@ -824,6 +834,75 @@ code {
   line-height: 1.3;
 }
 
+/* An item opens on a click: its edge darkens under the pointer and stays so
+   while it is open. */
+.road-item:hover,
+.road-item:has(details[open]) {
+  border-color: var(--line-strong);
+}
+
+.road-stop-goal .road-item:hover,
+.road-stop-goal .road-item:has(details[open]) {
+  border-color: var(--line);
+}
+
+/* Done, in main ahead of its release: a filled check before the name. */
+.road-check {
+  position: relative;
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.road-check::after {
+  content: "";
+  position: absolute;
+  top: 0.22rem;
+  left: 0.34rem;
+  width: 0.25rem;
+  height: 0.45rem;
+  border: solid var(--bg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.road-item-done summary {
+  color: var(--text-dim);
+}
+
+/* How much of a stop is done: one segment per item, and the count. */
+.road-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.35rem 0 0;
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.8;
+  font-variant-numeric: tabular-nums;
+}
+
+.road-bar {
+  display: flex;
+  flex: 1;
+  max-width: 8rem;
+  gap: 3px;
+}
+
+.road-seg {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line-strong);
+}
+
+.road-seg-done {
+  background: var(--text);
+}
+
 /* Plans still on paper have dashed edges. */
 .road-stop-designing .road-item {
   border-style: dashed;
@@ -853,7 +932,10 @@ code {
   gap: 0.25rem 1rem;
 }
 
-.principle .road-links,
+.principle .road-links {
+  margin: 0.4rem 0 0;
+}
+
 .road-item .road-links {
   margin: 0.35rem 0 0.15rem;
 }
@@ -962,12 +1044,6 @@ code {
   content: " \2192";
 }
 
-@media (min-width: 40rem) {
-  .principles {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
 @media (min-width: 64rem) {
   /* The title and its lead side by side. */
   .ms-intro {
@@ -982,7 +1058,14 @@ code {
   }
 
   .principles {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+
+  .principle {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.75rem;
+    padding: 1.1rem 0 0;
   }
 
   .road {
@@ -1019,9 +1102,14 @@ code {
     padding: 2rem 2.5rem;
   }
 
-  /* Two lines for every summary, so the first items of each stop line up. */
+  /* Two lines for every summary, so the first items of each stop line up;
+     the goal, with no progress, keeps the line it would take. */
   .road-summary {
     min-height: 2lh;
+  }
+
+  .road-stop-goal .road-summary {
+    margin-bottom: calc(0.35rem + 0.8rem * 1.8);
   }
 }
 
