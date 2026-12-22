@@ -6,7 +6,7 @@ import FileTree from "./FileTree.tsx";
 import { defaultOpenFile, templates } from "./presets.ts";
 import { decodeShareHash, encodeShareHash } from "./share.ts";
 import { FRAMEWORK_LABELS, TemplateCards } from "./TemplateCards.tsx";
-import logo from "./logo.svg";
+import logo from "@udone-dev/brand/logo.svg";
 import { buildZip } from "./zip.ts";
 
 type InspectorTab = "preview" | "output" | "importmap";
