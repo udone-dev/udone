@@ -101,13 +101,6 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		if t.Bench {
-			// performance.now is precise to 5 µs here, not 100. credentialless,
-			// not require-corp, lets the page load from other origins what
-			// needs no credentials.
-			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
-			w.Header().Set("Cross-Origin-Embedder-Policy", "credentialless")
-		}
 		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"), t.Bench)) // not actionable: the page has gone
 	})
 	mux.HandleFunc("GET /@udone/test/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +127,16 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 			t.Report(file, e)
 		}
 	})
+}
+
+// isolate makes a page that w answers with cross-origin isolated, where
+// performance.now is precise to 5 µs, not 100. Every answer needs it, not the
+// page's alone: an isolated page takes no worker whose script lacks it.
+// credentialless, not require-corp, lets the page load from other origins
+// what needs no credentials.
+func isolate(w http.ResponseWriter) {
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	w.Header().Set("Cross-Origin-Embedder-Policy", "credentialless")
 }
 
 // testPage is the page that runs the test file named file, with head, the

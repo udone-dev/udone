@@ -199,6 +199,46 @@ bench("setup not timed", (b) => { const a = Array.from({ length: 1000 }, (_, i) 
 	assert.Contains(t, out, "ok  \tsrc/a_test.ts\t")
 }
 
+// TestRun_BenchTimer times a call's part as Deno does: b.start() alone up to
+// the call's end, and b.end() alone from its start.
+func TestRun_BenchTimer(t *testing.T) {
+	out, err := runBench(t, map[string]string{
+		"src/a_test.ts": `import { bench } from "udone:test";
+const wait = (ms: number) => { const end = performance.now() + ms; while (performance.now() < end); };
+bench("start alone", (b) => { wait(8); b.start(); wait(2); });
+bench("end alone", (b) => { wait(2); b.end(); wait(8); });
+bench("two parts", (b) => { b.start(); wait(1); b.end(); wait(8); b.start(); wait(1); b.end(); });
+`,
+	}, []string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
+
+	require.NoError(t, err, out)
+	results := benchResults(t, out)
+	for _, name := range []string{"start_alone", "end_alone", "two_parts"} {
+		require.Len(t, results[name], 1, out)
+		assert.InDelta(t, 2e6, results[name][0].values["ns/op"], 2e6*0.9, "%s: the 2 ms timed, not all 10", name)
+		assert.Greater(t, results[name][0].values["ns/op"], 1.9e6, name)
+	}
+}
+
+// TestRun_BenchWorker starts a worker in the isolated page, which takes only
+// worker scripts that are isolated too.
+func TestRun_BenchWorker(t *testing.T) {
+	out, err := runBench(t, map[string]string{
+		"src/echo.ts": `onmessage = (e) => postMessage(e.data);`,
+		"src/a_test.ts": `import { bench } from "udone:test";
+const worker = new Worker(new URL("./echo.ts", import.meta.url), { type: "module" });
+bench("round trip", () => new Promise<void>((resolve, reject) => {
+  worker.onmessage = () => resolve();
+  worker.onerror = () => reject(new Error("the worker did not load"));
+  worker.postMessage(1);
+}));
+`,
+	}, []string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{N: 5}})
+
+	require.NoError(t, err, out)
+	assert.Contains(t, benchResults(t, out), "round_trip")
+}
+
 // TestRun_BenchHelper runs the benchmarks a helper module registers for the
 // test file that imports it, whose own code never names bench, and opens no
 // page for a file that cannot have benchmarks.
@@ -363,27 +403,11 @@ func TestRun_BenchProfileSeveral(t *testing.T) {
 			}, []string{"src/my feature/a_test.ts", "src/b_test.ts", "src/plain_test.ts"}, "", &bench)
 
 			require.Error(t, err)
-			given := bench.CPUProfile + bench.Trace
-			assert.Equal(t, name+" covers one test file, and these may run benchmarks: src/my feature/a_test.ts, src/b_test.ts; name one, as in udone test -bench "+shellArg(name+"="+given)+" 'src/my feature/a_test.ts'", err.Error())
+			assert.EqualError(t, err, "-cpuprofile and -trace take one test file, and these may run benchmarks: src/my feature/a_test.ts, src/b_test.ts; name one of them after the flags")
 			assert.NotContains(t, out, "Benchmark", "nothing was measured")
 			entries, err := os.ReadDir(dir)
 			require.NoError(t, err)
 			assert.Empty(t, entries)
-		})
-	}
-}
-
-func TestShellArg(t *testing.T) {
-	tests := map[string]string{
-		"src/a_test.ts":                     "src/a_test.ts",
-		"src/パース_test.ts":                   "src/パース_test.ts",
-		"src/my feature/a_test.ts":          "'src/my feature/a_test.ts'",
-		"src/it's_test.ts":                  `'src/it'\''s_test.ts'`,
-		`-cpuprofile=C:\out\cpu.cpuprofile`: `'-cpuprofile=C:\out\cpu.cpuprofile'`, // Git Bash reads \ apart
-	}
-	for in, want := range tests {
-		t.Run(in, func(t *testing.T) {
-			assert.Equal(t, want, shellArg(in))
 		})
 	}
 }
@@ -412,4 +436,19 @@ bench("a bench", () => { throw new Error("a bench ran"); });
 	assert.Contains(t, out, "ok  \tsrc/a_test.ts\t")
 	assert.NotContains(t, out, "b_test.ts", "a file of benchmarks alone is not printed")
 	assert.Contains(t, out, "ok  \tsrc/c_test.ts\t", "a file of neither is, as before")
+}
+
+// TestRun_NothingRan says so where no file has anything to print.
+func TestRun_NothingRan(t *testing.T) {
+	app := func() map[string]string {
+		return map[string]string{"src/a_test.ts": `import { bench } from "udone:test"; bench("a", () => {});`}
+	}
+
+	out, err := runBench(t, app(), []string{"src/a_test.ts"}, "", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "no tests, only benchmarks, which -bench runs\n", out)
+
+	out, err = runBench(t, app(), []string{"src/a_test.ts"}, "other", &Bench{Time: Benchtime{N: 1}})
+	require.NoError(t, err)
+	assert.Equal(t, "no benchmarks to run\n", out)
 }

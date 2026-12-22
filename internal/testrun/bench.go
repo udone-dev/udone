@@ -65,14 +65,7 @@ func (t *Benchtime) Set(s string) error {
 // one of files may run benchmarks: those whose pages the server has not
 // ended at once, as it ends those that cannot.
 func (b *Bench) oneFile(files []string, pages map[string]*page) error {
-	var flags, given []string
-	if b.CPUProfile != "" {
-		flags, given = append(flags, "-cpuprofile"), append(given, shellArg("-cpuprofile="+b.CPUProfile))
-	}
-	if b.Trace != "" {
-		flags, given = append(flags, "-trace"), append(given, shellArg("-trace="+b.Trace))
-	}
-	if len(flags) == 0 {
+	if b.CPUProfile == "" && b.Trace == "" {
 		return nil
 	}
 	var may []string
@@ -86,21 +79,7 @@ func (b *Bench) oneFile(files []string, pages map[string]*page) error {
 	if len(may) < 2 {
 		return nil
 	}
-	verb := "covers"
-	if len(flags) > 1 {
-		verb = "cover"
-	}
-	return fmt.Errorf("%s %s one test file, and these may run benchmarks: %s; name one, as in udone test -bench %s %s",
-		strings.Join(flags, " and "), verb, strings.Join(may, ", "), strings.Join(given, " "), shellArg(may[0]))
-}
-
-// shellArg is s as a POSIX shell, PowerShell or Git Bash reads it as one
-// argument: in single quotes if it holds what any of them would read apart.
-func shellArg(s string) string {
-	if !strings.ContainsAny(s, " \t'\"$&;|<>()*?[]{}`#~!\\") {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return fmt.Errorf("-cpuprofile and -trace take one test file, and these may run benchmarks: %s; name one of them after the flags", strings.Join(may, ", "))
 }
 
 // benchModule is where the page has bench.js.
@@ -265,7 +244,11 @@ func (s *benchSession) run(ctx context.Context, b *browser.Browser, pattern stri
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		if err := os.WriteFile(s.Trace, trace.json(), 0o644); err != nil {
+		file, err := json.Marshal(map[string]any{"traceEvents": trace.events})
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(s.Trace, file, 0o644); err != nil {
 			return err
 		}
 	}
@@ -560,8 +543,8 @@ func thrown(err error) *testapi.Error {
 // traceRecorder keeps the events of the trace a page records, which the
 // browser sends once the trace ends, and hands the others on.
 type traceRecorder struct {
-	chunks   []json.RawMessage // JSON arrays of trace events
-	complete chan struct{}     // closed once the browser has sent them all
+	events   []json.RawMessage
+	complete chan struct{} // closed once the browser has sent them all
 }
 
 func newTraceRecorder() *traceRecorder { return &traceRecorder{complete: make(chan struct{})} }
@@ -573,10 +556,10 @@ func (t *traceRecorder) listen(next func(method string, params json.RawMessage))
 		switch method {
 		case "Tracing.dataCollected":
 			var data struct {
-				Value json.RawMessage `json:"value"`
+				Value []json.RawMessage `json:"value"`
 			}
 			if json.Unmarshal(params, &data) == nil {
-				t.chunks = append(t.chunks, data.Value)
+				t.events = append(t.events, data.Value...)
 			}
 		case "Tracing.tracingComplete":
 			close(t.complete)
@@ -584,23 +567,4 @@ func (t *traceRecorder) listen(next func(method string, params json.RawMessage))
 			next(method, params)
 		}
 	}
-}
-
-// json is the trace as a file DevTools and Perfetto open, once complete.
-func (t *traceRecorder) json() []byte {
-	out := []byte(`{"traceEvents":[`)
-	first := true
-	for _, chunk := range t.chunks {
-		inner := strings.TrimSpace(string(chunk))
-		inner = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(inner, "["), "]"))
-		if inner == "" {
-			continue
-		}
-		if !first {
-			out = append(out, ',')
-		}
-		first = false
-		out = append(out, inner...)
-	}
-	return append(out, "]}\n"...)
 }

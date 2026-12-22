@@ -4,6 +4,8 @@
 // run, which times n calls of one at a time while udone collects garbage,
 // profiles and traces in between.
 
+import { definition } from "./test.js";
+
 // The clock as the page had it, before a test or its harness wraps it.
 const now = performance.now.bind(performance);
 const registered = [];
@@ -12,15 +14,7 @@ let selected = [];
 // bench takes what Deno.bench takes: (name, fn), (fn), ({ name, fn, group,
 // baseline, ignore, only }), (name, options, fn) and (options, fn).
 export function bench(a, b, c) {
-  let d;
-  if (typeof a === "string" && typeof b === "function") d = { name: a, fn: b };
-  else if (typeof a === "string" && typeof c === "function") d = { ...b, name: a, fn: c };
-  else if (typeof a === "function") d = { name: a.name, fn: a };
-  else if (a && typeof b === "function") d = { name: b.name, ...a, fn: b };
-  else d = { ...a };
-  if (typeof d.fn !== "function") throw new TypeError("bench: no function to run");
-  if (!d.name) throw new TypeError("bench: the function has no name; give one");
-  registered.push(d);
+  registered.push(definition(a, b, c, "bench"));
 }
 
 // count is how many benchmarks the file registered.
@@ -46,19 +40,32 @@ export function list(pattern) {
 }
 
 // Timer is the b a benchmark's function receives: b.start() and b.end()
-// time part of it, as in Deno.
+// time part of a call, as in Deno, where start alone times up to the call's
+// end, and end alone from its start.
 class Timer {
-  #started = -1;
-  timed = 0; // ms between start and end, summed over the calls
-  used = false; // start was called
+  #from; // when the part being timed began
+  #timing = true;
+  timed = 0; // ms of the parts timed, summed over the calls
+  used = false; // start or end was called
+  constructor(from) {
+    this.#from = from;
+  }
   start() {
     this.used = true;
-    this.#started = now();
+    this.#timing = true;
+    this.#from = now();
   }
   end() {
-    if (this.#started < 0) throw new Error("b.end() before b.start()");
-    this.timed += now() - this.#started;
-    this.#started = -1;
+    if (!this.#timing) throw new Error("b.end() twice without b.start() between");
+    this.used = true;
+    this.#timing = false;
+    this.timed += now() - this.#from;
+  }
+  // called ends a call and begins the next.
+  called() {
+    if (this.#timing) this.timed += now() - this.#from;
+    this.#timing = true;
+    this.#from = now();
   }
 }
 
@@ -69,11 +76,12 @@ class Timer {
 // the benchmark, so that it shows in a trace.
 export async function run(i, n) {
   const d = selected[i];
-  const b = new Timer();
   const start = now();
+  const b = new Timer(start);
   for (let k = 0; k < n; k++) {
     const r = d.fn(b);
     if (r && typeof r.then === "function") await r;
+    if (b.used) b.called(); // else not: reading the clock costs a quick call dear
   }
   const end = now();
   performance.measure(d.name, { start, end, detail: { iterations: n } });

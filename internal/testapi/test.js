@@ -10,7 +10,8 @@ export function test(a, b, c) {
   registered.push(definition(a, b, c, "test"));
 }
 
-function definition(a, b, c, what) {
+// definition reads the forms test, a step and bench take; what names which.
+export function definition(a, b, c, what) {
   let d;
   if (typeof a === "string" && typeof b === "function") d = { name: a, fn: b };
   else if (typeof a === "string" && typeof c === "function") d = { ...b, name: a, fn: c };

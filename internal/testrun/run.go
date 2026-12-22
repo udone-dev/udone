@@ -317,7 +317,7 @@ func Run(ctx context.Context, o Options) (err error) {
 			}()
 		}
 	}()
-	failed := false
+	failed, printed := false, false
 	for i := range o.Files {
 		var r fileResult
 		select {
@@ -337,11 +337,20 @@ func Run(ctx context.Context, o Options) (err error) {
 		}
 		text, ok := report(r, origin, o.Verbose)
 		failed = failed || !ok
+		printed = printed || text != ""
 		if _, err := io.WriteString(o.Out, text); err != nil {
 			return err
 		}
 	}
 	o.logf("%d files in %s", len(o.Files), time.Since(start).Round(time.Millisecond))
+	if !printed {
+		what := "tests, only benchmarks, which -bench runs"
+		if o.Bench != nil {
+			what = "benchmarks to run"
+		}
+		_, err := fmt.Fprintln(o.Out, "no "+what)
+		return err
+	}
 	if failed {
 		_, err := fmt.Fprintln(o.Out, "FAIL")
 		return errors.Join(err, ErrFailed)
