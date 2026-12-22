@@ -333,7 +333,7 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 			made.resolved[importer][rel] = true
 			mu.Unlock()
 			if toLocal {
-				if err := compat.LocalImport(rel, with); err != nil {
+				if err := compat.LocalImport(rel); err != nil {
 					return api.OnResolveResult{}, fmt.Errorf("%s imports %q, %w", importer, args.Path, err)
 				}
 			} else if !strings.HasPrefix(rel, "src/") {
@@ -402,8 +402,8 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 			if err == nil {
 				code = workers.mark(rel, code)
 				files, patterns := reach.Module(builtName(rel), code)
-				if _, local := localpkg.File(locals, rel); local && (len(files) > 0 || len(patterns) > 0) {
-					return api.OnLoadResult{}, fmt.Errorf("%s names a file by its URL: %w", rel, compat.ErrLocalAsset)
+				if _, local := localpkg.File(locals, rel); local && len(patterns) > 0 {
+					return api.OnLoadResult{}, fmt.Errorf("%s names files by a pattern, which udone does not support in a local package yet (#251): name each file", rel)
 				}
 				mu.Lock()
 				made.refs, made.patterns = append(made.refs, files...), append(made.patterns, patterns...)

@@ -570,6 +570,9 @@ func (c *copier) copy(name string) (reach.File, error) {
 	if reach.Hidden(name) || compat.IsTest(name) {
 		return reach.File{}, nil // udone's own files, and the tests
 	}
+	if strings.HasPrefix(name, localpkg.Prefix) {
+		return reach.File{}, c.copyLocal(name)
+	}
 	file := filepath.Join(c.appDir, filepath.FromSlash(name))
 	if inOut, err := filepath.Rel(c.outDir, file); err == nil && (inOut == "." || filepath.IsLocal(inOut)) {
 		return reach.File{}, nil
@@ -597,6 +600,31 @@ func (c *copier) copy(name string) (reach.File, error) {
 		return reach.File{}, err
 	}
 	return made.file(), c.write(name, name, made)
+}
+
+// copyLocal writes the file of a local package at name, below
+// localpkg.Prefix, where dev serves it: an asset the app refers to, as it
+// is. Its modules are bundled and its sheets joined, so nothing else of it
+// is named; what dev does not serve of it, as its package.json or what is in
+// a node_modules, is skipped.
+func (c *copier) copyLocal(name string) error {
+	file, ok := localpkg.File(c.joiner.locals, name)
+	if !ok {
+		return nil
+	}
+	_, rel, ok := localpkg.Holding(c.joiner.locals, file)
+	if !ok || compat.HiddenAppPath(rel) {
+		return nil
+	}
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	return c.write(name, name, copied{content: content})
 }
 
 // styleModule writes what an import of the style sheet by a copied module

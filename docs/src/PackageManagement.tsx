@@ -141,6 +141,16 @@ const localSheetExample = `/* packages/design/package.json */
 /* frontend/src/index.css */
 @import "@acme/design/web.css";`;
 
+const localAssetExample = `// packages/brand/package.json
+"exports": { ".": "./mod.ts", "./logo.svg": "./logo.svg" }
+
+// frontend/src/Header.tsx
+import logo from "@acme/brand/logo.svg";
+
+// packages/brand/mod.ts
+import icon from "./icon.png";
+export const font = new URL("./brand.woff2", import.meta.url);`;
+
 export default function PackageManagement() {
   return (
     <>
@@ -387,8 +397,8 @@ export default function PackageManagement() {
           <code>/@udone/local/&lt;name&gt;/</code> and reloads them as you edit them.
         </li>
         <li>
-          <code>build</code> bundles them into the app's modules and writes nothing of the package
-          of its own; <code>check</code> checks their types.
+          <code>build</code> bundles its modules into the app's; <code>check</code> checks their
+          types.
         </li>
         <li>
           They are not in <code>js.lock</code> or <code>js.importmap.json</code>, which record what
@@ -445,9 +455,22 @@ export default function PackageManagement() {
       <p data-since="0.6.0">
         <code>dev</code> serves the package's sheet from its directory; <code>build</code> joins
         it into the app's sheet, as it joins the app's own. A module's import of a local package's
-        sheet, a CSS module or an asset of a local package (an import of one,{" "}
-        <code>new URL()</code>, or a <code>url()</code> in its sheet) is an error for now: keep
-        those files in the app, below <code>src</code>.
+        sheet, a CSS module of a local package, or a <code>url()</code> in its sheet is an error
+        for now: keep those files in the app, below <code>src</code>.
+      </p>
+
+      <h4 data-since="0.7.0">Assets</h4>
+      <p data-since="0.7.0">
+        An image, a font or any other file of a local package is the app's too, as a logo several
+        apps of one repository share. The app imports it by the name the package exports it as,
+        and the package's own modules by a relative path, or name it with <code>new URL()</code>:
+      </p>
+      <div data-since="0.7.0">
+        <CodeBlock code={localAssetExample} label="TypeScript" />
+      </div>
+      <p data-since="0.7.0">
+        <code>dev</code> serves it below <code>/@udone/local/&lt;name&gt;/</code>, and{" "}
+        <code>build</code> writes it there in the output, as it is, when the app refers to it.
       </p>
 
       <h2>Verification</h2>
