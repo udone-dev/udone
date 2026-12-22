@@ -112,11 +112,11 @@ func TestBuild_Sites(t *testing.T) {
 	assert.Equal(t, []string{"notes.txt"}, left["docs"])
 }
 
-// tailwindStyles stands for Tailwind: it inlines the editor's sheet, whose
+// fakeTailwind is a Tailwind that inlines the editor's sheet, whose
 // font tailwind.Open names so.
-type tailwindStyles struct{}
+type fakeTailwind struct{}
 
-func (tailwindStyles) Compile(context.Context, string, bool) ([]byte, error) {
+func (fakeTailwind) Compile(context.Context, string, bool) ([]byte, error) {
 	return []byte(`@font-face{font-family:e;src:url("udone-package:editor@1.0.0/font.woff2")}`), nil
 }
 
@@ -154,7 +154,7 @@ func TestBuild_SitesTailwind(t *testing.T) {
 			outs := map[string]map[string]string{}
 			for _, site := range []string{"", "docs"} {
 				out := filepath.Join(t.TempDir(), "out")
-				_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, tailwindStyles{}, app, site, out, tree, "", "lock-1", plugins, "/", false, packages, nil)
+				_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, fakeTailwind{}, app, site, out, tree, "", "lock-1", plugins, "/", false, packages, nil)
 				require.NoError(t, err)
 				outs[site] = built(t, out)
 			}
