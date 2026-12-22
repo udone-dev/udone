@@ -239,13 +239,13 @@ func below(root string, h http.Handler) http.Handler {
 		return h
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p, ok := strings.CutPrefix(r.URL.Path, root)
-		if !ok || (p != "" && p[0] != '/') {
+		p, ok := within(r.URL.Path, root)
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}
 		r2 := r.Clone(r.Context())
-		r2.URL.Path, r2.URL.RawPath = "/"+strings.TrimPrefix(p, "/"), ""
+		r2.URL.Path, r2.URL.RawPath = p, ""
 		h.ServeHTTP(w, r2)
 	})
 }
@@ -257,12 +257,10 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 	if !o.RendersInPlace {
 		sum := sha256.Sum256([]byte(takeOverScript))
 		takeOver = "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
-		// From a path, as the build's URLs: a host may answer with the
-		// page at / for a page deeper down.
-		takeOverURL = takeOver
-		if strings.HasPrefix(o.Base, "/") {
-			takeOverURL = o.Base + takeOver
-		}
+		// Below the base, as the build's URLs: from a path, as a host may
+		// answer with the page at / for a page deeper down; from ./,
+		// relative to the output (see fromPage).
+		takeOverURL = o.Base + takeOver
 	}
 	for _, c := range results {
 		file, depth, err := outputFile(c.path)

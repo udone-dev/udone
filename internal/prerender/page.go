@@ -22,14 +22,25 @@ func pageLink(href, at string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	p, ok := strings.CutPrefix(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+	p, ok := within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+	if !ok {
+		return "", false
+	}
+	return pagePath(p)
+}
+
+// within is the path of the URL or path s below root, from "/": "/a" of
+// "/app/a" below "/app", and "/" of "/app" itself. A path that root is only
+// the start of, as "/apple", is not within it.
+func within(s, root string) (string, bool) {
+	p, ok := strings.CutPrefix(s, root)
 	if !ok || (p != "" && p[0] != '/') {
 		return "", false
 	}
 	if p == "" {
 		p = "/"
 	}
-	return pagePath(p)
+	return p, true
 }
 
 // pagePath is p as udone renders it: absolute, cleaned, without a trailing
