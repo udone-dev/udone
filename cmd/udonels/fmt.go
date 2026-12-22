@@ -47,10 +47,14 @@ func format(args []string, stdout, stderr io.Writer) (int, error) {
 		changed, err := formatFile(file, *check)
 		switch {
 		case err != nil:
-			fmt.Fprintln(stderr, err)
+			if _, err := fmt.Fprintln(stderr, err); err != nil {
+				return exitFailed, err
+			}
 			failed = true
 		case changed && *check:
-			fmt.Fprintln(stdout, filepath.ToSlash(file))
+			if _, err := fmt.Fprintln(stdout, filepath.ToSlash(file)); err != nil {
+				return exitFailed, err
+			}
 			differ = true
 		}
 	}
