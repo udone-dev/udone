@@ -37,10 +37,10 @@ func TestRun_Inspect(t *testing.T) {
 	defer cancel()
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{
-		"index.html":    `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
-		"src/main.ts":   ``,
-		"src/a_test.ts": `import { test } from "udone:test"; test("a", () => {});`,
-		"src/b_test.ts": `import { test } from "udone:test"; test("b", () => {});`,
+		"index.html":       `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/main.ts":      ``,
+		"src/a_test.ts":    `import { test } from "udone:test"; test("a", () => {});`,
+		"src/b 会話_test.ts": `import { test } from "udone:test"; test("b", () => {});`,
 	})
 	cache := t.TempDir()
 	var out bytes.Buffer
@@ -52,21 +52,21 @@ func TestRun_Inspect(t *testing.T) {
 			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
 			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
 		},
-		Files: []string{"src/a_test.ts", "src/b_test.ts"}, Browser: b, Inspect: true,
+		Files: []string{"src/a_test.ts", "src/b 会話_test.ts"}, Browser: b, Inspect: true,
 		Timeout: time.Nanosecond, Parallel: 4, // both ignored
 		Out: &out, Log: log,
 	}
 
 	go func() { ran <- Run(ctx, o) }()
 
-	for _, file := range []string{"src/a_test.ts", "src/b_test.ts"} {
+	for _, file := range []string{"src/a_test.ts", "src/b 会話_test.ts"} {
 		var line string
 		select {
 		case line = <-log:
 		case err := <-ran:
 			require.FailNow(t, "the run ended before "+file+" waited", "%v\n%s", err, out.String())
 		}
-		m := regexp.MustCompile(`^udone test: (\S+) waits before its tests: resume it in DevTools, at devtools://devtools/bundled/inspector\.html\?ws=(\S+)\n$`).FindStringSubmatch(line)
+		m := regexp.MustCompile(`^udone test: (.+) waits before its tests: resume it in DevTools, at devtools://devtools/bundled/inspector\.html\?ws=(\S+)\n$`).FindStringSubmatch(line)
 		require.NotNil(t, m, line)
 		assert.Equal(t, file, m[1])
 		select {
@@ -78,7 +78,7 @@ func TestRun_Inspect(t *testing.T) {
 	}
 	require.NoError(t, <-ran)
 	assert.Contains(t, out.String(), "ok  \tsrc/a_test.ts\t")
-	assert.Contains(t, out.String(), "ok  \tsrc/b_test.ts\t")
+	assert.Contains(t, out.String(), "ok  \tsrc/b 会話_test.ts\t")
 }
 
 // resumePaused waits until the page whose DevTools endpoint is ws is paused
