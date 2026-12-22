@@ -65,7 +65,7 @@ const marker = `<head>
 export default function FromVite() {
   return (
     <>
-      <p>
+      <p class="lead">
         udone runs a Vite app's <code>index.html</code> and <code>src</code> as they are: TSX, CSS
         imports, CSS modules, and <code>import.meta.env</code> (with the <code>vite-env</code>{" "}
         plugin before 0.6.1). Moving takes a few steps, and udone names each one that is missing.
@@ -91,12 +91,6 @@ export default function FromVite() {
         <code>tidy</code> skips Vite's own packages, such as <code>vite</code> and{" "}
         <code>@vitejs/plugin-react</code>, and names them for you to remove.
       </p>
-      <p>
-        <code>@/</code> means <code>src/</code> with nothing to declare. Other aliases and{" "}
-        <code>tsconfig.json</code>'s <code>paths</code> are not read: <code>tidy</code> names
-        each import to rewrite with <code>@/</code>.
-      </p>
-
       <h2>2. Mark where the import map goes</h2>
       <p>
         Add <code>&lt;!-- importmap --&gt;</code> inside <code>&lt;head&gt;</code>, before any module
@@ -111,6 +105,24 @@ export default function FromVite() {
         <code>robots.txt</code>, go beside <code>index.html</code>.
       </p>
 
+      <h2>What stays behind</h2>
+      <p>
+        <code>vite.config.*</code> is not read. A <code>server.proxy</code> moves to{" "}
+        <code>udone.proxy</code> in the same form (see{" "}
+        <a href="/dev-server">Dev server and HMR (udone dev)</a>). A
+        Vite plugin moves only if a <a href="/plugins">udone plugin</a> does its work; see{" "}
+        <a href="/scope">What udone does</a>.
+      </p>
+      <p>
+        <code>@/</code> means <code>src/</code> with nothing to declare. Other aliases and{" "}
+        <code>tsconfig.json</code>'s <code>paths</code> are not read: <code>tidy</code> names each
+        import to rewrite with <code>@/</code>.
+      </p>
+      <p data-since="0.6.0">
+        Decorators are TC39's; <code>experimentalDecorators</code> is ignored with a warning. In
+        Lit, write <code>@property() accessor count = 0</code>.
+      </p>
+
       <h2 data-since="0.6.0">With a coding agent</h2>
       <p data-since="0.6.0">
         For what <code>vite.config.*</code> holds beyond these steps, the{" "}
@@ -119,18 +131,6 @@ export default function FromVite() {
         </a>{" "}
         skill tells an agent such as Claude Code how each part moves. Put it in the app's{" "}
         <code>.claude/skills/</code> and ask the agent to move the app.
-      </p>
-
-      <h2>What stays behind</h2>
-      <p>
-        <code>vite.config.*</code> is not read. A <code>server.proxy</code> moves to{" "}
-        <code>udone.proxy</code> in the same form (see <a href="/dev-server">Dev server</a>). A
-        Vite plugin moves only if a <a href="/plugins">udone plugin</a> does its work; see{" "}
-        <a href="/scope">What udone does</a>.
-      </p>
-      <p data-since="0.6.0">
-        Decorators are TC39's; <code>experimentalDecorators</code> is ignored with a warning. In
-        Lit, write <code>@property() accessor count = 0</code>.
       </p>
     </>
   );

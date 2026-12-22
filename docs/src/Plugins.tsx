@@ -1,10 +1,5 @@
 import CodeBlock from "./components/CodeBlock.tsx";
 
-const config = `{
-  "dependencies": { "lodash": "^4.17.21" },
-  "udone": { "plugins": ["commonjs"] }
-}`;
-
 const runtimeConfig = `{
   "udone": { "plugins": ["commonjs", "react", "react-refresh"] }
 }`;
@@ -29,26 +24,69 @@ const pages = import.meta.glob<{ title: string }>("./pages/*.tsx", { eager: true
 export default function Plugins() {
   return (
     <>
-      <p>
-        udone serves packages as they are published. A plugin changes that in a named way: it is
-        built into udone and turned on in the <code>"udone"</code> field of{" "}
+      <p class="lead">
+        Plugins are built into udone and turned on by name in the <code>"udone"</code> field of{" "}
         <code>package.json</code>. udone runs no third-party plugin code, and an unknown name is an
-        error. <code>tidy</code> names every plugin your app needs and prints the field that turns
-        them on.
+        error.
       </p>
-      <CodeBlock code={config} label="package.json" />
 
-      <h2 data-since="0.5.0">Runtimes: react, preact, solid, hono</h2>
-      <p data-since="0.5.0">
-        The runtime says which framework your JSX is for. An app has one at most.
+      <h2>What to enable</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>You need</th>
+            <th>Plugin</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-since="0.5.0">
+            <td>React, Preact, Solid or Hono JSX</td>
+            <td>
+              <code>react</code>, <code>preact</code>, <code>solid</code> or <code>hono</code>
+            </td>
+          </tr>
+          <tr>
+            <td>CommonJS packages, React included</td>
+            <td>
+              <code>commonjs</code>
+            </td>
+          </tr>
+          <tr>
+            <td>Keep React component state across edits</td>
+            <td>
+              <code>react-refresh</code>
+            </td>
+          </tr>
+          <tr>
+            <td>Use Tailwind CSS</td>
+            <td>
+              <code>tailwind</code>
+            </td>
+          </tr>
+          <tr>
+            <td>Run React code on Preact</td>
+            <td>
+              <code>preact-compat</code>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        <code>tidy</code> names every plugin your app needs and prints the field that turns them
+        on. A React app's field looks like this:
       </p>
-      <div data-since="0.5.0">
-        <CodeBlock code={runtimeConfig} label="package.json" />
-      </div>
+      <CodeBlock code={runtimeConfig} label="package.json (React app)" />
+
+      <h2 data-since="0.5.0">Framework runtimes</h2>
+      <p data-since="0.5.0">
+        The runtime says which framework your JSX is for: <code>react</code>, <code>preact</code>,{" "}
+        <code>solid</code> or <code>hono</code> (for <code>hono/jsx/dom</code>). An app has one at
+        most.
+      </p>
       <ul data-since="0.5.0">
         <li>
-          <code>react</code>, <code>preact</code> and <code>hono</code> (for{" "}
-          <code>hono/jsx/dom</code>): esbuild's automatic JSX transform.
+          <code>react</code>, <code>preact</code> and <code>hono</code>: esbuild's automatic JSX
+          transform.
         </li>
         <li>
           <code>solid</code>: the Solid compiler built into udone.
@@ -121,39 +159,39 @@ export default function Plugins() {
         <CodeBlock code={tailwindConfig} label="package.json" />
         <CodeBlock code={tailwindStyles} label="src/app.css" />
       </div>
-      <p>
-        udone runs Tailwind's standalone executable of the locked version, downloaded once into
-        the cache (about 100 MB) and checked against a recorded hash. Tailwind's built-in plugins
-        (forms, typography, aspect-ratio) and your own <code>@plugin</code> or{" "}
-        <code>@config</code> files work; a package's JavaScript plugin does not. Tailwind 3 is not
-        supported.
+      <ul>
+        <li>
+          udone runs Tailwind's standalone executable of the locked version, downloaded once into
+          the cache (about 100 MB) and checked against a recorded hash.
+        </li>
+        <li>
+          Tailwind's built-in plugins (forms, typography, aspect-ratio) and your own{" "}
+          <code>@plugin</code> or <code>@config</code> files work; a package's JavaScript plugin
+          does not. Tailwind 3 is not supported.
+        </li>
+      </ul>
+
+      <h2>Vite features</h2>
+      <p data-since="0.6.1">
+        Every app has these; the old <code>vite-env</code> and <code>vite-glob</code> names in{" "}
+        <code>udone.plugins</code> only warn, to be taken out.
       </p>
 
-      <h2>vite-env</h2>
-      <p data-since="0.6.1">
-        Built in from 0.6.1: every app has it, and the name in <code>udone.plugins</code> only
-        warns, to be taken out.
+      <h3>Environment variables: import.meta.env</h3>
+      <p>
+        Gives your modules <code>import.meta.env</code> as Vite defines it: the <code>VITE_</code>{" "}
+        variables from <code>.env</code>, <code>.env.local</code>, <code>.env.[mode]</code>,{" "}
+        <code>.env.[mode].local</code> and the environment, which wins, plus <code>MODE</code>,{" "}
+        <code>DEV</code>, <code>PROD</code>, <code>SSR</code> and <code>BASE_URL</code>. The mode is{" "}
+        <code>development</code> in <code>dev</code> and <code>production</code> in{" "}
+        <code>build</code>.
       </p>
       <p>
-        Gives your modules <code>import.meta.env</code> as Vite defines it: the{" "}
-        <code>VITE_</code> variables from <code>.env</code>, <code>.env.local</code>,{" "}
-        <code>.env.[mode]</code>, <code>.env.[mode].local</code> and the environment, which wins,
-        plus <code>MODE</code>, <code>DEV</code>, <code>PROD</code>, <code>SSR</code> and{" "}
-        <code>BASE_URL</code>. The mode is <code>development</code> in <code>dev</code> and{" "}
-        <code>production</code> in <code>build</code>.
-      </p>
-      <p>
-        The values end up in code anyone can read: put no secret in them.{" "}
-        <code>build</code> warns of a name with no value; <code>${"{NAME}"}</code> is not
-        expanded. Before 0.6.1, reading <code>import.meta.env</code> without the plugin is an
-        error.
+        The values end up in code anyone can read: put no secret in them. <code>build</code> warns
+        of a name with no value; <code>${"{NAME}"}</code> is not expanded.
       </p>
 
-      <h2 data-since="0.5.1">vite-glob</h2>
-      <p data-since="0.6.1">
-        Built in from 0.6.1: every app has it, and the name in <code>udone.plugins</code> only
-        warns, to be taken out.
-      </p>
+      <h3 data-since="0.5.1">Glob imports: import.meta.glob</h3>
       <p data-since="0.5.1">
         Gives your modules <code>import.meta.glob</code> as Vite defines it, in its eager form: an
         object of the files a pattern matches, keyed by path. Each is the file's module, its text
@@ -163,28 +201,35 @@ export default function Plugins() {
       <div data-since="0.5.1">
         <CodeBlock code={globExample} label="src/lib/posts.ts" />
       </div>
-      <p data-since="0.5.1">
-        A pattern is a literal that starts with <code>./</code>, <code>../</code>,{" "}
-        <code>/</code> (the app's root) or <code>@/</code> (<code>src</code>), and stays in the
-        app. <code>*</code>, <code>**</code>, <code>{"{a,b}"}</code> and <code>[...]</code>{" "}
-        match as in Vite, an array of patterns takes several, and one that starts with{" "}
-        <code>!</code> leaves files out. Keys are relative when the pattern is, else from the
-        app's root. Dot files, <code>node_modules</code> and <code>dist</code> never match.
-      </p>
-      <p data-since="0.5.1">
-        udone rewrites each call into what it already serves: an import for each module, the text
-        as a string, and <code>new URL(..., import.meta.url)</code> for each URL, which{" "}
-        <code>build</code> writes with a hashed name. <code>dev</code> watches what the patterns
-        match, wherever it is in the app, and reloads the page when a file changes, comes or goes.
-        Only <code>eager: true</code> is taken for now, and the queries <code>?raw</code> and{" "}
-        <code>?url</code>. Before 0.6.1, calling <code>import.meta.glob</code> without the plugin
-        is an error.
-      </p>
-      <p data-since="0.5.1">
-        Media a CMS writes, which Markdown names by a fixed URL such as{" "}
-        <code>/uploads/x.jpg</code>, can go through it too: import the folder with{" "}
-        <code>?url</code>, and replace each fixed URL with the hashed one as the Markdown renders.
-      </p>
+      <ul data-since="0.5.1">
+        <li>
+          A pattern is a literal that starts with <code>./</code>, <code>../</code>, <code>/</code>{" "}
+          (the app's root) or <code>@/</code> (<code>src</code>), and stays in the app.{" "}
+          <code>*</code>, <code>**</code>, <code>{"{a,b}"}</code> and <code>[...]</code> match as
+          in Vite, an array of patterns takes several, and one that starts with <code>!</code>{" "}
+          leaves files out.
+        </li>
+        <li>
+          Keys are relative when the pattern is, else from the app's root. Dot files,{" "}
+          <code>node_modules</code> and <code>dist</code> never match.
+        </li>
+        <li>
+          udone rewrites each call into what it already serves: an import for each module, the text
+          as a string, and <code>new URL(..., import.meta.url)</code> for each URL, which{" "}
+          <code>build</code> writes with a hashed name. <code>dev</code> watches what the patterns
+          match, wherever it is in the app, and reloads the page when a file changes, comes or
+          goes.
+        </li>
+        <li>
+          Only <code>eager: true</code> is taken for now, and the queries <code>?raw</code> and{" "}
+          <code>?url</code>.
+        </li>
+        <li>
+          Media a CMS writes, which Markdown names by a fixed URL such as{" "}
+          <code>/uploads/x.jpg</code>, can go through it too: import the folder with{" "}
+          <code>?url</code>, and replace each fixed URL with the hashed one as the Markdown renders.
+        </li>
+      </ul>
     </>
   );
 }

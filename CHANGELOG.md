@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The import map covers the packages a worker imports: `tidy`, `dev` and `build` follow `new URL("./worker.ts", import.meta.url)` from the app's modules, so a package only a worker imports, as Comlink, is no longer missing from `js.importmap.json`
 - `udone/licenses.txt`, which `build` writes, lists the license comments of the package files whose code is in the output, once packages are shaken: no longer those of a module that tree shaking drops, or of a file it leaves out of the module it was joined to. A file whose code the output holds still has its comments listed.
 
+### Changed
+
+- The docs are reorganized for learning: grouped navigation (Start here, Core workflow, Reference, Why udone), task-first guides with shorter steps, an "On this page" index on long pages, a dedicated Changelog page, a read-only file viewer for the package files, tables that wrap their cells, page titles that name the command they are about (as in Testing (udone test)), and fuller git package docs.
+
 ## [v0.6.1] - 2026-12-19
 
 ### Changed
