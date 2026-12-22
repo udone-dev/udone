@@ -14,6 +14,7 @@ import (
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/testrun"
 	"github.com/foalk-inc/udone/internal/wasm"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
@@ -66,6 +67,9 @@ func TestCompilerFor(t *testing.T) {
 	}
 }
 
+// benchDefaults are udone test's flags about benchmarks, not given.
+var benchDefaults = benchConfig{Bench: testrun.Bench{Time: testrun.Benchtime{D: time.Second}, Count: 1, CPUThrottle: 1}}
+
 func TestParse(t *testing.T) {
 	t.Setenv("UDONE_CACHE", "/cache")
 	tests := map[string]struct {
@@ -105,7 +109,17 @@ func TestParse(t *testing.T) {
 		},
 		"test, its own flags and the common ones": {
 			args: []string{"test", "-run", "^adds$", "-timeout", "5s", "-parallel", "2", "-v", "my-app"},
-			want: config{command: "test", app: "my-app", cache: "/cache", minAge: 24 * time.Hour, run: "^adds$", timeout: 5 * time.Second, parallel: 2, verbose: true},
+			want: config{command: "test", app: "my-app", cache: "/cache", minAge: 24 * time.Hour, run: "^adds$", timeout: 5 * time.Second, parallel: 2, verbose: true, bench: benchDefaults},
+		},
+		"test -bench and its flags": {
+			args: []string{"test", "-bench", "-benchtime", "100x", "-count", "6", "-benchmem", "-cpu-throttle", "4", "-cpuprofile", "cpu.cpuprofile", "-trace", "trace.json"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: 10 * time.Minute, bench: benchConfig{on: true, Bench: testrun.Bench{
+				Time: testrun.Benchtime{N: 100}, Count: 6, Mem: true, CPUThrottle: 4, CPUProfile: "cpu.cpuprofile", Trace: "trace.json",
+			}}},
+		},
+		"test -bench, its timeout given": {
+			args: []string{"test", "-bench", "-timeout", "1m"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, bench: benchConfig{on: true, Bench: benchDefaults.Bench}},
 		},
 		"shot of the app here": {
 			args: []string{"shot"},
@@ -225,6 +239,23 @@ func TestParse_TidyUpdate(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, cfg.update)
+}
+
+func TestParse_BenchUsage(t *testing.T) {
+	tests := map[string][]string{
+		"-benchmem needs -bench":          {"test", "-benchmem"},
+		"-cpuprofile needs -bench":        {"test", "-cpuprofile", "cpu.cpuprofile"},
+		"-count must be 1 or more":        {"test", "-bench", "-count", "0"},
+		"-cpu-throttle must be 1 or more": {"test", "-bench", "-cpu-throttle", "0.5"},
+		"invalid count":                   {"test", "-bench", "-benchtime", "0x"},
+	}
+	for want, args := range tests {
+		t.Run(want, func(t *testing.T) {
+			_, err := parse(args, io.Discard)
+
+			assert.ErrorContains(t, err, want)
+		})
+	}
 }
 
 // update may mean udone or the app's packages: it points at both.

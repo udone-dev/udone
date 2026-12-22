@@ -153,6 +153,42 @@ const flags = [
     since: "0.6.0",
   },
   {
+    name: "-bench",
+    value: "",
+    body: "test only: run the benchmarks, not the tests, one file at a time. -timeout is 10m with it.",
+    since: "0.7.0",
+  },
+  {
+    name: "-benchtime",
+    value: "duration",
+    body: "test -bench only: how long each benchmark runs, or how many times, as 100x. Default: 1s.",
+    since: "0.7.0",
+  },
+  {
+    name: "-count",
+    value: "n",
+    body: "test -bench only: run each benchmark n times, a line each, for benchstat. Default: 1.",
+    since: "0.7.0",
+  },
+  {
+    name: "-benchmem",
+    value: "",
+    body: "test -bench only: also print the bytes each call allocates.",
+    since: "0.7.0",
+  },
+  {
+    name: "-cpu-throttle",
+    value: "n",
+    body: "test -bench only: slow the CPU n times. Default: 1.",
+    since: "0.7.0",
+  },
+  {
+    name: "-cpuprofile, -trace",
+    value: "file",
+    body: "test -bench only: write a CPU profile, or a trace, of the benchmarks, for Chrome DevTools' Performance panel.",
+    since: "0.7.0",
+  },
+  {
     name: "-o",
     value: "path",
     body: "shot only: the directory for the shots, or a .png file for one route. Default: DIR.",

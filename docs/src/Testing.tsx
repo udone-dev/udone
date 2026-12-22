@@ -29,6 +29,42 @@ test("fires after 5 s", async (t) => {
   });
 });`;
 
+const benchmark = `import { bench } from "udone:test";
+import { parse } from "./parse.ts";
+
+bench("parse a long message", () => {
+  parse(longMessage);
+});
+
+bench({ name: "parse in place", group: "parse", baseline: true, fn(b) {
+  const text = makeText(500); // setup, not timed
+  b.start();
+  parse(text);
+  b.end();
+} });
+
+bench("parse by regexp", { group: "parse" }, () => {
+  parseByRegExp(longMessage);
+});`;
+
+const benchOutput = `$ udone test -bench -benchmem
+goos: linux
+goarch: amd64
+pkg: src/chat/parse_bench_test.ts
+browser: HeadlessChrome/159.0.8154.59
+Benchmarkparse_a_long_message	  163482	      7342 ns/op	    2311 B/op
+Benchmarkparse_in_place      	  412954	      2896 ns/op	     980 B/op
+Benchmarkparse_by_regexp     	  103117	     11604 ns/op	    4096 B/op
+summary of group parse
+  parse in place
+     4.01x faster than parse by regexp
+ok  	src/chat/parse_bench_test.ts	4.112s`;
+
+const compare = `udone test -bench -count=10 > old.txt
+# change the code
+udone test -bench -count=10 > new.txt
+go run golang.org/x/perf/cmd/benchstat@latest old.txt new.txt`;
+
 const workflow = `steps:
   - uses: actions/checkout@v7
   - run: |
@@ -72,6 +108,58 @@ export default function Testing() {
         without moving it. Other tests stay on real time. CSS animations do not follow the clock.
       </p>
       <CodeBlock code={virtual} label="A test on a virtual clock" />
+
+      <h2 data-since="0.7.0">Benchmarks</h2>
+      <div data-since="0.7.0">
+        <p>
+          <code>bench</code> from <code>"udone:test"</code> takes what <code>Deno.bench</code>{" "}
+          takes: a name, a function, and <code>group</code>, <code>baseline</code>,{" "}
+          <code>ignore</code> and <code>only</code>; <code>b.start()</code> and{" "}
+          <code>b.end()</code> time part of the call. Call it in any test file, as Go has
+          benchmarks in any <code>_test.go</code>; to keep them apart, name the file as{" "}
+          <code>parse_bench_test.ts</code>. <code>udone test</code> runs the tests and not the
+          benchmarks; <code>udone test -bench</code> runs the benchmarks and not the tests, one file
+          at a time, in pages that are cross-origin isolated, where <code>performance.now</code> is
+          precise to 5 µs. <code>-run</code> narrows either by name.
+        </p>
+        <CodeBlock code={benchmark} label="src/chat/parse_bench_test.ts" />
+        <p>
+          Each benchmark runs as <code>go test -bench</code> runs one: once, then more calls at
+          each run until a run lasts <code>-benchtime</code> (<code>1s</code>, or a count such as{" "}
+          <code>100x</code>); the runs before the last warm it up, and garbage is collected before
+          each. The output is Go's benchmark format, with the benchmarks of each group compared as{" "}
+          <code>deno bench</code> does.
+        </p>
+        <CodeBlock code={benchOutput} label="Output" />
+        <p>
+          udone keeps no results. To compare two versions of the code, run each with{" "}
+          <code>-count</code> and give both outputs to{" "}
+          <a href="https://pkg.go.dev/golang.org/x/perf/cmd/benchstat">benchstat</a>, which tells
+          a change from noise.
+        </p>
+        <CodeBlock code={compare} label="Before and after" />
+        <ul>
+          <li>
+            <code>-benchmem</code> adds the bytes each call allocates on the JavaScript heap, as
+            V8's sampling heap profiler estimates them, from one more run. They count the whole
+            call, setup too, and are close once a run allocates some megabytes: with{" "}
+            <code>-benchtime=10x</code>, less so.
+          </li>
+          <li>
+            <code>-cpu-throttle=4</code> slows the CPU four times, as DevTools does, for numbers
+            nearer a slow phone's.
+          </li>
+          <li>
+            <code>-cpuprofile=cpu.cpuprofile</code> writes a CPU profile of the benchmarks, and{" "}
+            <code>-trace=trace.json</code> a trace with layout, style and paint; open either in
+            Chrome DevTools' Performance panel, a trace also in{" "}
+            <a href="https://ui.perfetto.dev">ui.perfetto.dev</a>. Each run is a{" "}
+            <code>performance.measure</code> named after its benchmark, so the trace shows it as a
+            span. When several files have benchmarks, each gets its own file, its path in the name:{" "}
+            <code>cpu.chat-parse_bench_test.cpuprofile</code>.
+          </li>
+        </ul>
+      </div>
 
       <h2>Where the tests run</h2>
       <p>

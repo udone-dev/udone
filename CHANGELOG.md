@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Benchmarks in `udone test`: `bench` from `udone:test` takes what `Deno.bench` takes (`group`, `baseline`, `ignore`, `only`, `b.start()` and `b.end()`), in any test file. `udone test -bench` runs them, and no tests, one file at a time in a cross-origin isolated page; `udone test` alone runs the tests and not them. Each grows its calls until a run lasts `-benchtime` (`1s`, or `100x`), as `go test -bench` does, collecting garbage between runs; `-count` repeats it. The output is Go's benchmark format, for `benchstat old.txt new.txt`, with `deno bench`'s "x faster than" for groups. `-benchmem` adds bytes per call, `-cpu-throttle=4` slows the CPU, and `-cpuprofile` and `-trace` write a CPU profile and a trace for Chrome DevTools' Performance panel, where each run is a span named after its benchmark.
+
 ### Fixed
 
 - With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.

@@ -32,6 +32,9 @@ type Tests struct {
 	Report func(file string, e testapi.Event)
 	// Ready is called once the server answers.
 	Ready func()
+	// Bench makes the pages load the files to run their benchmarks, not
+	// their tests, cross-origin isolated (COOP and COEP).
+	Bench bool
 }
 
 // PagePath is the page that runs the test file named by its query's file,
@@ -67,6 +70,9 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 	mux.HandleFunc("GET /@udone/"+testapi.Path, func(w http.ResponseWriter, _ *http.Request) {
 		module(w, string(testapi.JS))
 	})
+	mux.HandleFunc("GET /@udone/"+testapi.BenchPath, func(w http.ResponseWriter, _ *http.Request) {
+		module(w, string(testapi.BenchJS))
+	})
 	mux.HandleFunc("GET "+PagePath, func(w http.ResponseWriter, r *http.Request) {
 		file := r.URL.Query().Get("file")
 		if !slices.Contains(t.Files, file) {
@@ -80,7 +86,14 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"))) // not actionable: the page has gone
+		if t.Bench {
+			// performance.now is precise to 5 µs here, not 100. credentialless,
+			// not require-corp, lets the page load from other origins what
+			// needs no credentials.
+			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+			w.Header().Set("Cross-Origin-Embedder-Policy", "credentialless")
+		}
+		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"), t.Bench)) // not actionable: the page has gone
 	})
 	mux.HandleFunc("GET /@udone/test/ws", func(w http.ResponseWriter, r *http.Request) {
 		file := r.URL.Query().Get("file")
@@ -109,10 +122,14 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 }
 
 // testPage is the page that runs the test file named file, with head, the
-// import map, in its head.
-func testPage(head, file, run string) string {
+// import map, in its head: its tests, or, for bench, none, only loading it.
+func testPage(head, file, run string, bench bool) string {
+	args := quote(file) + `, ` + quote(run)
+	if bench {
+		args += ", false"
+	}
 	return "<!doctype html>\n<html><head><meta charset=\"utf-8\"><link rel=\"icon\" href=\"data:,\"><title>" + html.EscapeString(file) + "</title>" + head +
-		`<script type="module">import { runFile } from "/@udone/` + testapi.Path + `"; runFile(` + quote(file) + `, ` + quote(run) + `);</script>` +
+		`<script type="module">import { runFile } from "/@udone/` + testapi.Path + `"; runFile(` + args + `);</script>` +
 		"</head><body></body></html>\n"
 }
 

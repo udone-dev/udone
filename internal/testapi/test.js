@@ -1,5 +1,7 @@
 // udone:test, the test API, and the harness that runs one test file in this
 // page and reports to udone test over a WebSocket.
+export { bench } from "./bench.js";
+
 const registered = [];
 
 // test takes what Deno.test takes: (name, fn), (fn), ({ name, fn, ignore,
@@ -161,9 +163,10 @@ function text(args) {
 }
 
 // runFile imports the test file file, runs its tests whose names match the
-// regular expression pattern, if any, and reports each as it ends. udone's
-// harness page calls it; tests do not.
-export async function runFile(file, pattern) {
+// regular expression pattern, if any, and reports each as it ends; unless
+// tests, it runs none, for udone test -bench. udone's harness page calls it;
+// tests do not.
+export async function runFile(file, pattern, tests = true) {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const socket = new WebSocket(`${proto}//${location.host}/@udone/test/ws?file=${encodeURIComponent(file)}`);
   await new Promise((resolve, reject) => {
@@ -198,6 +201,7 @@ export async function runFile(file, pattern) {
     send({ type: "done" });
     return;
   }
+  if (!tests) registered.length = 0;
   const only = registered.filter((d) => d.only);
   for (const d of only.length > 0 ? only : registered) {
     if (match && !match.test(d.name)) continue;
