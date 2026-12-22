@@ -338,9 +338,6 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 				f := &failures{ResponseWriter: w, log: o.Log, path: r.URL.Path}
 				defer f.abandoned(ctx, r, time.Now())
 				w = f
-				if o.Tests.Policy != "" {
-					w.Header().Set("Content-Security-Policy", o.Tests.Policy)
-				}
 			}
 			mux.ServeHTTP(w, r)
 		}),

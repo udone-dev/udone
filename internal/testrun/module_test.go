@@ -3,7 +3,9 @@ package testrun
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -89,12 +91,89 @@ func TestModule_Throws(t *testing.T) {
 
 func TestModule_FileOutsideTheApp(t *testing.T) {
 	app, _, _, err := runModule(t, map[string]string{
-		"src/gen.ts": `export const files = { "in.txt": "in", "../out.txt": "out" };`,
+		"src/gen.ts": `export const files = { "src/in.txt": "in", "../out.txt": "out" };`,
 	}, Net{})
 
-	assert.ErrorContains(t, err, `"../out.txt" is not a path inside the app`)
-	assert.NoFileExists(t, filepath.Join(app, "in.txt"), "nothing written")
+	assert.ErrorContains(t, err, `files: "../out.txt": a module writes only below src or public`)
+	assert.NoFileExists(t, filepath.Join(app, "src", "in.txt"), "nothing written")
 	assert.NoFileExists(t, filepath.Join(filepath.Dir(app), "out.txt"))
+}
+
+// TestModule_DevProxy runs a module of an app whose udone.proxy routes
+// /api to another host: off, so that the module reaches it by no route.
+func TestModule_DevProxy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	host := otherHost(t)
+	app := apptest.App(t, map[string]string{
+		"index.html":  `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/gen.ts":  `export default await fetch("/api/a").then((r) => r.text());`,
+		"src/main.ts": ``,
+	})
+	cache := t.TempDir()
+	var out, log bytes.Buffer
+	declared := npm.Manifest{}
+	declared.Udone.Proxy = map[string]json.RawMessage{"/api": json.RawMessage(`"http://` + host + `"`)}
+
+	err := Module(ctx, ModuleOptions{
+		Dev: dev.Options{
+			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Declared: declared, Log: slog.New(slog.DiscardHandler),
+		},
+		File: "src/gen.ts", Browser: b, Net: Net{Hosts: []string{"example.com"}}, Out: &out, Log: &log,
+	})
+
+	require.NoError(t, err)
+	assert.NotContains(t, out.String(), "from elsewhere", "the page's own route, not the host behind udone.proxy")
+	assert.Contains(t, log.String(), "udone.proxy of package.json is off")
+}
+
+func TestWritable(t *testing.T) {
+	app := apptest.App(t, map[string]string{"src/main.ts": "", "public/logo.svg": ""})
+	linked := os.Symlink(filepath.Join(app, ".git"), filepath.Join(app, "src", "git")) == nil
+	root, err := os.OpenRoot(app)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, root.Close()) }()
+	tests := map[string]struct {
+		name    string
+		wantErr string
+	}{
+		"a source":             {name: "src/tokens.css"},
+		"a new directory":      {name: "src/gen/a/b.ts"},
+		"over a file":          {name: "public/logo.svg"},
+		"at the top":           {name: "Makefile", wantErr: "only below src or public"},
+		"package.json":         {name: "package.json", wantErr: "only below src or public"},
+		"a hook":               {name: ".git/hooks/pre-commit", wantErr: "only below src or public"},
+		"another directory":    {name: "scripts/a.sh", wantErr: "only below src or public"},
+		"src itself":           {name: "src", wantErr: "only below src or public"},
+		"src in another case":  {name: "SRC/a.ts", wantErr: "only below src or public"},
+		"out by dots":          {name: "src/../.git/config", wantErr: "only below src or public"},
+		"a backslash":          {name: `src/..\.git\config`, wantErr: "only below src or public"},
+		"hidden":               {name: "src/.env", wantErr: "no hidden file"},
+		"a trailing dot":       {name: "src./a.ts", wantErr: "only below src or public"},
+		"a trailing dot below": {name: "src/a.ts.", wantErr: "ends in a dot or a space"},
+		"a trailing space":     {name: "src/gen /a.ts", wantErr: "ends in a dot or a space"},
+		"a stream":             {name: "src/main.ts:x", wantErr: "holds a colon"},
+		"below a file":         {name: "src/main.ts/a", wantErr: "src/main.ts is a file"},
+	}
+	if linked {
+		tests["through a link"] = struct {
+			name    string
+			wantErr string
+		}{name: "src/git/hooks/pre-commit", wantErr: "a link is on the way"}
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := writable(root, tt.name)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
 }
 
 // otherHost serves, on another port than udone's, text over HTTP and a
@@ -171,4 +250,54 @@ s.onerror = () => postMessage(reached + ", no socket");`,
 
 	require.NoError(t, err)
 	assert.Equal(t, "no fetch, no socket\n", out)
+}
+
+// TestModule_NetElsewhere tries the ways out of the page that are not its
+// own requests: a page it opens, a shared worker, a frame, and WebRTC,
+// which goes over UDP to a STUN server here. None gets out.
+func TestModule_NetElsewhere(t *testing.T) {
+	host := otherHost(t)
+	stun, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, stun.Close()) }()
+	heard := make(chan struct{}, 1)
+	go func() {
+		buf := make([]byte, 1500)
+		if _, _, err := stun.ReadFrom(buf); err == nil {
+			heard <- struct{}{}
+		}
+	}()
+	rtc := `const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:` + stun.LocalAddr().String() + `' }] });
+pc.createDataChannel('x');
+pc.createOffer().then((o) => pc.setLocalDescription(o));`
+	gen := `const reach = (f) => f("http://` + host + `/a").then(() => "reached", () => "blocked");
+const out = {};
+out.opened = window.open("about:blank") === null ? "none" : "a page";
+const shared = new SharedWorker(URL.createObjectURL(new Blob([
+	"onconnect = (e) => fetch('http://` + host + `/a').then(() => e.ports[0].postMessage('reached'), () => e.ports[0].postMessage('blocked'));",
+], { type: "text/javascript" })));
+out.shared = await new Promise((r) => { shared.port.onmessage = (e) => r(e.data); });
+const frame = document.createElement("iframe");
+document.body.append(frame);
+out.frame = await reach(frame.contentWindow.fetch.bind(frame.contentWindow));
+out.rtc = typeof RTCPeerConnection + ", in a frame " + typeof frame.contentWindow.RTCPeerConnection;
+// A page that a link opens, with WebRTC of its own.
+const link = document.createElement("a");
+link.href = URL.createObjectURL(new Blob(["<script>` + strings.ReplaceAll(rtc, "\n", " ") + `<\/script>"], { type: "text/html" }));
+link.target = "_blank";
+document.body.append(link);
+link.click();
+await new Promise((r) => setTimeout(r, 1000));
+export default out;
+`
+
+	_, out, _, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"opened": "none", "shared": "blocked", "frame": "blocked", "rtc": "undefined, in a frame undefined"}`, out)
+	select {
+	case <-heard:
+		assert.Fail(t, "a page the module opened reached the STUN server")
+	case <-time.After(time.Second):
+	}
 }

@@ -33,10 +33,8 @@ type Tests struct {
 	// Ready is called once the server answers.
 	Ready func()
 	// Run makes it the server of udone run: Files are modules the page
-	// runs, not tests.
+	// runs, not tests, in a sandbox that opens no other page.
 	Run bool
-	// Policy, unless empty, is the Content-Security-Policy of every answer.
-	Policy string
 }
 
 // PagePath is the page that runs the test file named by its query's file,
@@ -88,6 +86,11 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		if t.Run {
+			// No popups, from the page or its frames: a page opened would run
+			// outside udone run's hold on it.
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-same-origin")
+		}
 		_, _ = io.WriteString(w, testPage(head, file, r.URL.Query().Get("run"), t.Run)) // not actionable: the page has gone
 	})
 	mux.HandleFunc("GET /@udone/test/ws", func(w http.ResponseWriter, r *http.Request) {

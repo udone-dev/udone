@@ -40,9 +40,6 @@ export async function runModule(file) {
   });
   const send = (m) => socket.send(JSON.stringify(m));
   addEventListener("error", (event) => send({ type: "uncaught", error: describe(event.error ?? event.message) }));
-  // A WebSocket to a host the module may not reach, which udone's
-  // Content-Security-Policy stops.
-  addEventListener("securitypolicyviolation", (event) => send({ type: "blocked", text: event.blockedURI }));
   addEventListener("unhandledrejection", (event) => send({ type: "uncaught", error: describe(event.reason) }));
   for (const level of ["log", "info", "warn", "error", "debug"]) {
     const original = console[level];

@@ -83,7 +83,8 @@ const commands: readonly Command[] = [
         default export, awaited, prints to stdout, a string as it is and anything else as JSON.
         The module writes files only by exporting them, as{" "}
         <code>export const files = {"{"} "src/tokens.css": css {"}"}</code>: udone lists them,
-        then writes them, inside the app. A module that throws writes nothing and exits with 1.
+        then writes them, only below src or public. A module that throws writes nothing and
+        exits with 1. The page opens no other page and has no WebRTC.
         udone has no scripts: <code>udone run build</code> is an error that names udone build.
       </>
     ),
@@ -203,7 +204,7 @@ const flags = [
     name: "-allow-net",
     value: "[=host,…]",
     body:
-      "run only: let the module reach the network, as Deno's flag does: alone, every host; with hosts, as api.example.com or localhost:8080, only those. Without it, a request to another host fails, and udone names the host and the flag.",
+      "run only: let the module reach the network, as Deno's flag does: alone, every host, and udone.proxy's routes; with hosts, as api.example.com or localhost:8080, only those. Without it, a request to another host fails, and udone names the host and the flag.",
     since: "0.7.0",
   },
   {
