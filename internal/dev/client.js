@@ -96,17 +96,23 @@ socket.onclose = async () => {
 // saves where the page was as it goes, and after a reload puts it back once
 // the page can scroll that far, checking each frame: content that renders,
 // and a sheet, a font or an image that loads, all change that. With a
-// #fragment, where the page was is how far its element was from the top of
-// the window, so that an edit above it, which moves it, keeps the reader by
-// it. After a while it scrolls as far as the page now goes, as when the edit
-// made it shorter. Once the reader scrolls or types, it stops.
+// #fragment whose element is shown, where the page was is how far that
+// element was from the top of the window, so that an edit above it, which
+// moves it, keeps the reader by it; if it is gone or hidden, as when the edit
+// renamed it, the page goes back to where it was. It keeps the page there
+// while what renders moves it, until that has not changed for a moment, and
+// after a while scrolls as far as the page goes, as when the edit made it
+// shorter. Once the reader scrolls or types, it stops.
 const scrollKey = "udone:scroll";
+// fragment is the shown element the URL's #fragment names, or null.
 const fragment = () => {
+  let at;
   try {
-    return document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    at = document.getElementById(decodeURIComponent(location.hash.slice(1)));
   } catch {
     return null; // not a fragment decodeURIComponent reads
   }
+  return at && at.getClientRects().length > 0 ? at : null;
 };
 addEventListener("pagehide", () => {
   const at = fragment();
@@ -133,28 +139,31 @@ addEventListener("pagehide", () => {
     const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
     const until = performance.now() + 5000;
     let frame;
+    let placed = null; // the y the page was last put at, and when
+    let placedAt = 0;
     const stop = () => {
       cancelAnimationFrame(frame);
       for (const type of inputs) removeEventListener(type, stop, true);
     };
-    // The y to put the page at, or null while the #fragment's element has
-    // not rendered.
     const y = () => {
-      if (saved.fragmentTop == null) return saved.y;
-      const at = fragment();
-      return at ? scrollY + at.getBoundingClientRect().top - saved.fragmentTop : null;
+      const at = saved.fragmentTop == null ? null : fragment();
+      return at ? scrollY + at.getBoundingClientRect().top - saved.fragmentTop : saved.y;
     };
     // A pixel short counts as far enough: a position may be fractional when
     // zoomed, while the page's size is in whole pixels.
     const check = () => {
+      const now = performance.now();
       const to = y();
-      const far = to !== null && root.scrollHeight - root.clientHeight >= to - 1 && root.scrollWidth - root.clientWidth >= saved.x - 1;
-      if (!far && performance.now() < until) {
-        frame = requestAnimationFrame(check);
-        return;
+      const far = root.scrollHeight - root.clientHeight >= to - 1 && root.scrollWidth - root.clientWidth >= saved.x - 1;
+      if (far || now >= until) {
+        if (placed === null || Math.abs(to - placed) > 1) {
+          scrollTo({ left: saved.x, top: to, behavior: "instant" });
+          placed = to;
+          placedAt = now;
+        }
+        if (now >= until || now - placedAt >= 500) return stop();
       }
-      scrollTo(saved.x, to ?? saved.y);
-      stop();
+      frame = requestAnimationFrame(check);
     };
     for (const type of inputs) addEventListener(type, stop, { capture: true, passive: true });
     check();
