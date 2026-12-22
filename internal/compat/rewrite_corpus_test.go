@@ -83,7 +83,7 @@ var extension = regexp.MustCompile(`((?:from|import)\s*\(?\s*["']\.\.?/[^"'\n]*)
 func TestRewrite_InPlaceAsEsbuild_Corpus(t *testing.T) {
 	ctx := t.Context()
 	var modules, inPlace, changed int
-	for _, app := range []string{"docs", "site", "play", "examples/solid", "examples/react", "examples/preact", "demos/solid", "demos/react", "demos/preact"} {
+	for _, app := range []string{"web", "examples/solid", "examples/react", "examples/preact", "demos/solid", "demos/react", "demos/preact"} {
 		appDir, err := filepath.Abs(filepath.Join("..", "..", filepath.FromSlash(app)))
 		require.NoError(t, err)
 		c := compilerOf(t, appDir)

@@ -70,7 +70,7 @@ var number = regexp.MustCompile(`^[0-9]+$`)
 // FuzzLockAnswer_AsResolver checks that a lock lockAnswer answers is one the
 // resolver answers the same way. reqs are separated by newlines.
 func FuzzLockAnswer_AsResolver(f *testing.F) {
-	for _, dir := range []string{"demos/react", "examples/preact", "examples/solid", "site"} {
+	for _, dir := range []string{"demos/react", "examples/preact", "examples/solid", "web"} {
 		manifest, err := os.ReadFile(filepath.Join("..", "..", dir, "package.json"))
 		require.NoError(f, err)
 		declared, err := ParseManifest(manifest)
