@@ -12,6 +12,23 @@ const output = `$ udone test
 ok  	src/math_test.ts	0.369s
 ok  	src/ui/dom.test.ts	0.406s`;
 
+const virtual = `// package.json
+"github.com/udone-dev/synctest": "git:^0.4.0"
+
+// src/timer_test.ts
+import { test } from "udone:test";
+import { assertEquals } from "@std/assert";
+import * as synctest from "github.com/udone-dev/synctest";
+
+test("fires after 5 s", async (t) => {
+  await synctest.test(t, async () => {
+    let fired = 0;
+    setTimeout(() => fired++, 5_000);
+    await synctest.sleep(5_000); // no real 5 s
+    assertEquals(fired, 1);
+  });
+});`;
+
 const workflow = `steps:
   - uses: actions/checkout@v7
   - run: |
@@ -41,6 +58,20 @@ export default function Testing() {
         in <code>deno test</code>: it throws, leaves a step unawaited, or a timer it started throws
         after it ended. Tests cannot read the file system yet.
       </p>
+
+      <h2>Timers, workers and audio</h2>
+      <p>
+        To test code that waits, put the test on a virtual clock with the{" "}
+        <a href="https://github.com/udone-dev/synctest">synctest</a> package, as Go's{" "}
+        <code>testing/synctest</code> does. Inside <code>synctest.test(t, fn)</code>, timers,{" "}
+        <code>Date</code>, <code>performance.now</code>, <code>requestAnimationFrame</code>,{" "}
+        <code>AudioContext</code> and <code>OfflineAudioContext</code> share one clock across the
+        page and every worker it starts, without changing the app's code.{" "}
+        <code>synctest.sleep(ms)</code> moves the clock and fires the timers due, in order;{" "}
+        <code>synctest.wait()</code> waits until the workers' messages and the promises settle,
+        without moving it. Other tests stay on real time. CSS animations do not follow the clock.
+      </p>
+      <CodeBlock code={virtual} label="A test on a virtual clock" />
 
       <h2>Where the tests run</h2>
       <p>
