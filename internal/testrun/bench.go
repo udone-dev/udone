@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -63,6 +61,39 @@ func (t *Benchtime) Set(s string) error {
 	return nil
 }
 
+// oneFile is an error if a CPU profile or a trace is asked for and more than
+// one of files may run benchmarks: those whose pages the server has not
+// ended at once, as it ends those that cannot.
+func (b *Bench) oneFile(files []string, pages map[string]*page) error {
+	var flags, given []string
+	if b.CPUProfile != "" {
+		flags, given = append(flags, "-cpuprofile"), append(given, "-cpuprofile="+b.CPUProfile)
+	}
+	if b.Trace != "" {
+		flags, given = append(flags, "-trace"), append(given, "-trace="+b.Trace)
+	}
+	if len(flags) == 0 {
+		return nil
+	}
+	var may []string
+	for _, file := range files {
+		select {
+		case <-pages[file].ended:
+		default:
+			may = append(may, file)
+		}
+	}
+	if len(may) < 2 {
+		return nil
+	}
+	verb := "covers"
+	if len(flags) > 1 {
+		verb = "cover"
+	}
+	return fmt.Errorf("%s %s one test file, and these may run benchmarks: %s; name one, as in udone test -bench %s %s",
+		strings.Join(flags, " and "), verb, strings.Join(may, ", "), strings.Join(given, " "), may[0])
+}
+
 // benchModule is where the page has bench.js.
 const benchModule = "/@udone/" + testapi.BenchPath
 
@@ -114,7 +145,7 @@ func (o Options) runBenches(ctx context.Context, b *browser.Browser, pg *browser
 		return "" // the report says why
 	}
 	s := &benchSession{Bench: *o.Bench, pg: pg, file: file, p: p}
-	if err := s.run(ctx, b, o.Run, len(o.Files) > 1, trace); err != nil {
+	if err := s.run(ctx, b, o.Run, trace); err != nil {
 		if ctx.Err() != nil {
 			return stopped()
 		}
@@ -131,10 +162,8 @@ type benchSession struct {
 	p    *page
 }
 
-// run runs the benchmarks of the page whose names match pattern. several
-// says there are other files, whose profiles and traces need names of
-// their own.
-func (s *benchSession) run(ctx context.Context, b *browser.Browser, pattern string, several bool, trace *traceRecorder) error {
+// run runs the benchmarks of the page whose names match pattern.
+func (s *benchSession) run(ctx context.Context, b *browser.Browser, pattern string, trace *traceRecorder) error {
 	var listed struct {
 		Only    bool       `json:"only"`
 		Benches []benchDef `json:"benches"`
@@ -214,7 +243,7 @@ func (s *benchSession) run(ctx context.Context, b *browser.Browser, pattern stri
 		if err := s.pg.Call(ctx, "Profiler.stop", nil, &stopped); err != nil {
 			return err
 		}
-		if err := os.WriteFile(outputName(s.CPUProfile, s.file, several), stopped.Profile, 0o644); err != nil {
+		if err := os.WriteFile(s.CPUProfile, stopped.Profile, 0o644); err != nil {
 			return err
 		}
 	}
@@ -227,7 +256,7 @@ func (s *benchSession) run(ctx context.Context, b *browser.Browser, pattern stri
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-		if err := os.WriteFile(outputName(s.Trace, s.file, several), trace.json(), 0o644); err != nil {
+		if err := os.WriteFile(s.Trace, trace.json(), 0o644); err != nil {
 			return err
 		}
 	}
@@ -498,19 +527,6 @@ func median(values []float64) float64 {
 		return sorted[len(sorted)/2]
 	}
 	return (sorted[len(sorted)/2-1] + sorted[len(sorted)/2]) / 2
-}
-
-// outputName is where -cpuprofile or -trace, name, puts the file of the
-// test file named file: name, or, if several files have benchmarks, name
-// with the file's path in it, as cpu.chat-parse_test.cpuprofile for
-// src/chat/parse_test.ts.
-func outputName(name, file string, several bool) string {
-	if !several {
-		return name
-	}
-	stem := strings.TrimSuffix(strings.TrimPrefix(file, "src/"), path.Ext(file))
-	ext := filepath.Ext(name)
-	return strings.TrimSuffix(name, ext) + "." + strings.ReplaceAll(stem, "/", "-") + ext
 }
 
 // jsString is s as a JavaScript string literal.

@@ -286,6 +286,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	if o.Bench != nil {
+		if err := o.Bench.oneFile(o.Files, pages); err != nil {
+			return err
+		}
+	}
 
 	unreached := make(chan error, 1)
 	go func() {

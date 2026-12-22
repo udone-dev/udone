@@ -141,12 +141,6 @@ summary of group h
      3.00x faster than x`, got)
 }
 
-func TestOutputName(t *testing.T) {
-	assert.Equal(t, "cpu.cpuprofile", outputName("cpu.cpuprofile", "src/chat/parse_test.ts", false))
-	assert.Equal(t, filepath.Join("out", "cpu.chat-parse_test.cpuprofile"), outputName(filepath.Join("out", "cpu.cpuprofile"), "src/chat/parse_test.ts", true))
-	assert.Equal(t, "trace.a_test", outputName("trace", "src/a_test.tsx", true))
-}
-
 // runBench runs the test files of app with bench, and returns what it
 // printed.
 func runBench(t *testing.T, app map[string]string, files []string, run string, bench *Bench) (string, error) {
@@ -299,8 +293,9 @@ bench("sums", () => { for (let i = 0; i < 10000; i++) kept += i; });
 	assert.Greater(t, slow, 2*fast)
 }
 
-// TestRun_BenchProfileTrace writes a CPU profile and a trace of each file's
-// benchmarks, as DevTools reads them, the runs named spans in the trace.
+// TestRun_BenchProfileTrace writes a CPU profile and a trace of the one
+// file's benchmarks to the paths given, as DevTools reads them, the runs
+// named spans in the trace. A file that cannot have benchmarks is not one.
 func TestRun_BenchProfileTrace(t *testing.T) {
 	dir := t.TempDir()
 	profile, trace := filepath.Join(dir, "cpu.cpuprofile"), filepath.Join(dir, "trace.json")
@@ -322,12 +317,11 @@ bench("spins", () => { const end = performance.now() + 1; while (performance.now
 		Samples    []int   `json:"samples"`
 		TimeDeltas []int   `json:"timeDeltas"`
 	}
-	readJSON(t, filepath.Join(dir, "cpu.a_test.cpuprofile"), &p)
+	readJSON(t, profile, &p)
 	assert.NotEmpty(t, p.Nodes)
 	assert.NotEmpty(t, p.Samples)
 	assert.Len(t, p.TimeDeltas, len(p.Samples))
 	assert.Greater(t, p.EndTime, p.StartTime)
-	assert.NoFileExists(t, filepath.Join(dir, "cpu.b_test.cpuprofile"), "nothing ran to profile")
 	var tr struct {
 		TraceEvents []struct {
 			Cat  string `json:"cat"`
@@ -335,7 +329,7 @@ bench("spins", () => { const end = performance.now() + 1; while (performance.now
 			Ph   string `json:"ph"`
 		} `json:"traceEvents"`
 	}
-	readJSON(t, filepath.Join(dir, "trace.a_test.json"), &tr)
+	readJSON(t, trace, &tr)
 	spans, started := 0, false
 	for _, e := range tr.TraceEvents {
 		if e.Cat == "blink.user_timing" && e.Name == "spins" && e.Ph == "b" {
@@ -345,6 +339,32 @@ bench("spins", () => { const end = performance.now() + 1; while (performance.now
 	}
 	assert.Equal(t, 2, spans, "a span for each run: of 1 call, then of 50")
 	assert.True(t, started, "DevTools finds the page by it")
+}
+
+// TestRun_BenchProfileSeveral fails, before it measures anything, a profile
+// or a trace of more than one file that may run benchmarks.
+func TestRun_BenchProfileSeveral(t *testing.T) {
+	for name, bench := range map[string]Bench{"-cpuprofile": {CPUProfile: "cpu.cpuprofile"}, "-trace": {Trace: "trace.json"}} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			bench.CPUProfile, bench.Trace = strings.ReplaceAll(bench.CPUProfile, "cpu", filepath.Join(dir, "cpu")), strings.ReplaceAll(bench.Trace, "trace", filepath.Join(dir, "trace"))
+			bench.Time = Benchtime{N: 10}
+			out, err := runBench(t, map[string]string{
+				"src/a_test.ts":     `import { bench } from "udone:test"; bench("a", () => {});`,
+				"src/b_test.ts":     `import { suite } from "./suite.ts"; suite();`,
+				"src/suite.ts":      `import { bench } from "udone:test"; export const suite = () => bench("b", () => {});`,
+				"src/plain_test.ts": `import { test } from "udone:test"; test("t", () => {});`,
+			}, []string{"src/a_test.ts", "src/b_test.ts", "src/plain_test.ts"}, "", &bench)
+
+			require.Error(t, err)
+			given := bench.CPUProfile + bench.Trace
+			assert.Equal(t, name+" covers one test file, and these may run benchmarks: src/a_test.ts, src/b_test.ts; name one, as in udone test -bench "+name+"="+given+" src/a_test.ts", err.Error())
+			assert.NotContains(t, out, "Benchmark", "nothing was measured")
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
 }
 
 func readJSON(t *testing.T, name string, v any) {
