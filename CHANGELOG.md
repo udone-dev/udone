@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `udone test [DIR] FILE...` runs only the named test files, given as a shell completes them, as `go test ./pkg` and `deno test file.ts` do; a glob covers a directory. udone reads and serves no other test file, so one that does not load fails nothing. `-run` still narrows by name within them, and `-inspect` pauses only on them. A name that is not one of the app's test files is an error that names it, before the browser starts.
 - Workers and worklets in TypeScript, and with packages: `dev`, `test` and `build` bundle the script named by `new Worker(new URL("./w.ts", import.meta.url), { type: "module" })`, or `addModule(new URL(…))`, with the packages it imports, since a browser gives a worker no import map. `build` writes it as `src/w.1a2b3c4d.js`; it wrote no TypeScript worker before, and a worker that imported a package did not start. A `.js` worker with `type: "module"` is bundled too, rather than copied. A worker that imports a style sheet is an error
 - `udone test -inspect` runs the tests in a window of the installed Chrome, Chromium or Edge with DevTools open, as `node --inspect-brk` does: each file's page waits before its tests, once its modules have loaded, so breakpoints set in the app's TypeScript hit through the source maps udone serves. Files run one at a time, with no timeout, and udone prints each page's DevTools URL, the way in with `UDONE_BROWSER`. On a machine with no display it fails, saying so.
 

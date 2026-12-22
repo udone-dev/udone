@@ -50,6 +50,34 @@ type Options struct {
 // ErrFailed is what Run returns when a test failed, once it has said so.
 var ErrFailed = errors.New("tests failed")
 
+// Named are the test files names name, of those found of the app at
+// appDir: each path relative to the current directory, or absolute, as a
+// shell completes it. They come relative to appDir and slash-separated, as
+// Find gives them, in the order named, each once. A name that is not one of
+// them is an error that says so.
+func Named(appDir string, found, names []string) ([]string, error) {
+	app, err := filepath.Abs(appDir)
+	if err != nil {
+		return nil, err
+	}
+	var named []string
+	for _, name := range names {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(app, abs)
+		file := filepath.ToSlash(rel)
+		if err != nil || !slices.Contains(found, file) {
+			return nil, fmt.Errorf("%s is not a test file of the app at %s: tests are the files below its src named as a_test.ts, a.test.tsx or a.spec.ts", name, appDir)
+		}
+		if !slices.Contains(named, file) {
+			named = append(named, file)
+		}
+	}
+	return named, nil
+}
+
 // Find lists the test files of the app at appDir, relative to it and
 // slash-separated, in order.
 func Find(appDir string) ([]string, error) {
