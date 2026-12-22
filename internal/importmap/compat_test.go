@@ -96,7 +96,7 @@ func TestMake_PackageStyleSheet(t *testing.T) {
 	}
 	assert.NotContains(t, made.Integrity, "greet@1.0.0/missing.png", "the browser does not find it either")
 	assert.NotContains(t, made.Production.Preload, "greet@1.0.0/style.css", "a style sheet is not a module")
-	head, err := made.Head(func(file string) string { return "/npm/" + file }, func(path string) string { return "/@udone/" + path }, "development")
+	head, err := made.Head(func(file string) string { return "/npm/" + file }, func(path string) string { return "/@udone/" + path })
 	require.NoError(t, err)
 	assert.Contains(t, head, `"greet/style.css":"/@udone/css/greet/style.css.js"`)
 	file, integrity, ok := made.Style("greet/style.css")

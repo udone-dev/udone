@@ -396,7 +396,8 @@ func TestServer_WarnLinks(t *testing.T) {
 }
 
 // With the packages on disk, a strict CommonJS file is an ES module the
-// browser may keep for good, at a URL of this run of dev.
+// browser may keep for good, at a URL of this run of dev; the process shim
+// the plugin's packages read is development's.
 func TestServe_CommonJSModule(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
@@ -446,6 +447,10 @@ func TestServe_CommonJSModule(t *testing.T) {
 	assert.Equal(t, "public, max-age=31536000, immutable", res.Header.Get("Cache-Control"))
 	assert.Contains(t, string(body), `exports.hello = () => "hi";`)
 	assert.Contains(t, string(body), "export function r() {")
+
+	status, _, shim := testGet(t, ctx, base+"/@udone/"+importmap.ProcessPath)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Equal(t, importmap.ProcessShim("development"), shim, "dev's packages see a development NODE_ENV")
 }
 
 // aliasFS is an app on a file system that also takes other names for a file,

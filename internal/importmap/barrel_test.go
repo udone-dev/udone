@@ -59,7 +59,7 @@ func TestMake_Barrel(t *testing.T) {
 	assert.NotContains(t, made.Integrity, "icons@1.0.0/index.js", "the wrapper replaces the entry")
 	assert.ElementsMatch(t, []string{"icons@1.0.0/a.js", "icons@1.0.0/helper.js"}, made.Production.Preload)
 
-	head, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"), "development")
+	head, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"))
 	require.NoError(t, err)
 	assert.Contains(t, head, `"icons":"/@udone/barrel/icons.js"`)
 	assert.Contains(t, head, `"udone:icons/a.js":"https://cdn.test/npm/icons@1.0.0/a.js"`)
