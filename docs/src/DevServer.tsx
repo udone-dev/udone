@@ -14,6 +14,28 @@ const hot = `if (import.meta.hot) {
 const worker = `new Worker(new URL("./mix.ts", import.meta.url), { type: "module" });
 await context.audioWorklet.addModule(new URL("./meter.ts", import.meta.url));`;
 
+const calls = `// package.json
+"github.com/udone-dev/worker": "git:^0.1.0"
+
+// src/mixer.worker.ts
+import { expose } from "github.com/udone-dev/worker";
+
+const mixer = expose({
+  mix(a: Float32Array, b: Float32Array): Float32Array {
+    return a.map((x, i) => x + b[i]);
+  },
+});
+export type Mixer = typeof mixer;
+
+// src/main.ts
+import { wrap } from "github.com/udone-dev/worker";
+import type { Mixer } from "./mixer.worker.ts";
+
+const mixer = wrap<Mixer>(
+  new Worker(new URL("./mixer.worker.ts", import.meta.url), { type: "module" }),
+);
+await mixer.mix(new Float32Array([1, 2]), new Float32Array([3, 4]));`;
+
 const proxyConfig = `{
   "udone": {
     "proxy": {
@@ -83,6 +105,12 @@ export default function DevServer() {
         <code>.js</code> file is bundled only for a worker with <code>type: "module"</code> or a
         worklet; a service worker is served as it is.
       </p>
+      <p>
+        A worker and its page can only send each other messages. The{" "}
+        <a href="https://github.com/udone-dev/worker">worker</a> package turns them into calls with
+        types, whose errors, cancelling and streams work as those of any async function:
+      </p>
+      <CodeBlock code={calls} label="Call a worker's functions" />
 
       <h2 data-since="0.5.0">Proxy to a backend</h2>
       <p data-since="0.5.0">

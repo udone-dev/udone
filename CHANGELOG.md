@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `udone shot -build` on Windows serves `.mjs` and `.js` files as `text/javascript`, as `dev` does. It took the type from Windows' registry, which may say `text/plain` for `.mjs`, so an app with a package such as Comlink gave a blank page. shot also says what a page logged as an error, as a module the browser refused or an exception no script caught, which may leave the shot blank.
+- `udone check` on a git package no longer takes text in a string that ends with `from`, as `"only to receive from"`, for an import of the code up to the next quote, and the compiling of a git package no longer rewrites such text when a relative path follows it in the string: both read the module's imports by its tokens.
 - With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.
 - The import map covers the packages a worker imports: `tidy`, `dev` and `build` follow `new URL("./worker.ts", import.meta.url)` from the app's modules, so a package only a worker imports, as Comlink, is no longer missing from `js.importmap.json`
 - `udone/licenses.txt`, which `build` writes, lists the license comments of the packages the output holds code of, once packages are shaken: no longer those of a package that tree shaking leaves out. A package that ships in part keeps all its comments, as its license covers all of it.
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The logo and favicon of udone.dev, docs.udone.dev and play.udone.dev use the new noodle mascot, without the blush cheek; the favicon is redrawn with a larger face, thicker outline and three bigger noodle ends so it stays legible at 16px.
+- The roadmap on udone.dev/milestones shows the whole road to 1.0: 0.7.0 with benchmarks, the fixes from a production app and speed for large apps; 0.8.0, the freeze; 0.9.0, the promise made one udone can keep, with nothing breaking after the freeze; and 1.0, with its release candidates and no date. Each item links its issue, and the road takes a column for each stop, however many there are.
 - The docs are reorganized for learning: grouped navigation (Start here, Core workflow, Reference, Why udone), task-first guides with shorter steps, an "On this page" index on long pages, a dedicated Changelog page, a read-only file viewer for the package files, tables that wrap their cells, page titles that name the command they are about (as in Testing (udone test)), and fuller git package docs.
 
 ## [v0.6.1] - 2026-12-19
