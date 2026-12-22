@@ -130,7 +130,7 @@ func TestModule_DevProxy(t *testing.T) {
 }
 
 func TestWritable(t *testing.T) {
-	app := apptest.App(t, map[string]string{"src/main.ts": "", "public/logo.svg": ""})
+	app := apptest.App(t, map[string]string{"src/main.ts": "", "src/gen/x.ts": "", "public/logo.svg": ""})
 	linked := os.Symlink(filepath.Join(app, ".git"), filepath.Join(app, "src", "git")) == nil
 	root, err := os.OpenRoot(app)
 	require.NoError(t, err)
@@ -156,12 +156,23 @@ func TestWritable(t *testing.T) {
 		"a trailing space":     {name: "src/gen /a.ts", wantErr: "ends in a dot or a space"},
 		"a stream":             {name: "src/main.ts:x", wantErr: "holds a colon"},
 		"below a file":         {name: "src/main.ts/a", wantErr: "src/main.ts is a file"},
+		"a short name":         {name: "src/GIT~1/hooks/pre-commit", wantErr: "has ~ and a digit"},
 	}
 	if linked {
 		tests["through a link"] = struct {
 			name    string
 			wantErr string
 		}{name: "src/git/hooks/pre-commit", wantErr: "a link is on the way"}
+	}
+	if _, err := os.Stat(filepath.Join(app, "SRC")); err == nil { // a file system that ignores case
+		tests["another case of a dir"] = struct {
+			name    string
+			wantErr string
+		}{name: "src/Gen/a.ts", wantErr: "src/Gen is another name of a file of the app"}
+		tests["another case of a file"] = struct {
+			name    string
+			wantErr string
+		}{name: "public/Logo.svg", wantErr: "public/Logo.svg is another name"}
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -254,7 +265,8 @@ s.onerror = () => postMessage(reached + ", no socket");`,
 
 // TestModule_NetElsewhere tries the ways out of the page that are not its
 // own requests: a page it opens, a shared worker, a frame, and WebRTC,
-// which goes over UDP to a STUN server here. None gets out.
+// which goes over UDP to a STUN server here, from the page, a sandboxed
+// frame and a page a link opens. None gets out.
 func TestModule_NetElsewhere(t *testing.T) {
 	host := otherHost(t)
 	stun, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -281,13 +293,18 @@ const frame = document.createElement("iframe");
 document.body.append(frame);
 out.frame = await reach(frame.contentWindow.fetch.bind(frame.contentWindow));
 out.rtc = typeof RTCPeerConnection + ", in a frame " + typeof frame.contentWindow.RTCPeerConnection;
+// A sandboxed frame, which may run in a process of its own, with WebRTC.
+const sandboxed = document.createElement("iframe");
+sandboxed.sandbox = "allow-scripts";
+sandboxed.srcdoc = "<script>` + strings.ReplaceAll(rtc, "\n", " ") + `<\/script>";
+document.body.append(sandboxed);
 // A page that a link opens, with WebRTC of its own.
 const link = document.createElement("a");
 link.href = URL.createObjectURL(new Blob(["<script>` + strings.ReplaceAll(rtc, "\n", " ") + `<\/script>"], { type: "text/html" }));
 link.target = "_blank";
 document.body.append(link);
 link.click();
-await new Promise((r) => setTimeout(r, 1000));
+await new Promise((r) => setTimeout(r, 1500)); // for ICE to gather
 export default out;
 `
 
@@ -297,7 +314,7 @@ export default out;
 	assert.JSONEq(t, `{"opened": "none", "shared": "blocked", "frame": "blocked", "rtc": "undefined, in a frame undefined"}`, out)
 	select {
 	case <-heard:
-		assert.Fail(t, "a page the module opened reached the STUN server")
+		assert.Fail(t, "WebRTC reached the STUN server")
 	case <-time.After(time.Second):
 	}
 }

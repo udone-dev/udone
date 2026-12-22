@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -82,6 +83,13 @@ func Module(ctx context.Context, o ModuleOptions) (err error) {
 		}
 	}()
 
+	if !o.Net.All {
+		// WebRTC only by a proxy, which is the gate's: no UDP of its own.
+		o.Browser.Args = append(o.Browser.Args, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+		if o.Browser.Endpoint != nil {
+			r.write(o.Log, "udone run: the browser UDONE_BROWSER names takes no flags from udone: unless it was started with --force-webrtc-ip-handling-policy=disable_non_proxied_udp, WebRTC in a frame of another process may reach the network\n")
+		}
+	}
 	b, err := browser.Launch(ctx, o.Browser)
 	if err != nil {
 		return err
@@ -178,10 +186,11 @@ func (r *moduleRun) write(w io.Writer, s string) {
 	}
 }
 
-// noRTC takes WebRTC, which no proxy holds, out of every document of the
-// page and its frames, and WebTransport, over QUIC, which the browser
-// should not send by a proxy at all; the page may open no other
-// (dev.Tests.Run).
+// noRTC takes WebRTC out of every document of the page and its frames in
+// its process, for a browser that UDONE_BROWSER names, which udone cannot
+// start with the policy that keeps WebRTC to the gate, and WebTransport,
+// over QUIC, which the browser should not send by a proxy at all; the page
+// may open no other (dev.Tests.Run).
 const noRTC = `for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport"]) delete globalThis[name];`
 
 // serveGate serves the gate that holds the module to own, udone's server,
@@ -229,19 +238,24 @@ func (r *moduleRun) block(host string) {
 // .git does.
 var writableDirs = []string{"src", "public"}
 
+// shortName matches a name such as GIT~1, which Windows may take for
+// another, longer one.
+var shortName = regexp.MustCompile(`~[0-9]`)
+
 // writable fails unless name, slash-separated, is a file below one of
 // writableDirs of the app in root, by a path no other names: no part is
-// hidden, ends in a dot or a space, which Windows drops, or holds a colon,
-// which names a stream there, and none that exists is a link, which could
-// lead to another directory of the app.
+// hidden, ends in a dot or a space, which Windows drops, holds a colon,
+// which names a stream there, or looks like a short name, as GIT~1; each
+// that exists is listed by its directory as it is written, and none is a
+// link, which could lead to another directory of the app.
 func writable(root *os.Root, name string) error {
 	parts := strings.Split(name, "/")
 	if len(parts) < 2 || !slices.Contains(writableDirs, parts[0]) || strings.Contains(name, `\`) || path.Clean(name) != name {
 		return fmt.Errorf("a module writes only below %s, as src/tokens.css", strings.Join(writableDirs, " or "))
 	}
 	for i, part := range parts {
-		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || strings.Contains(part, ":") {
-			return errors.New("a module writes no hidden file, and no name that ends in a dot or a space or holds a colon")
+		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || strings.Contains(part, ":") || shortName.MatchString(part) {
+			return errors.New("a module writes no hidden file, and no name that ends in a dot or a space, holds a colon, or has ~ and a digit, as a short name of Windows")
 		}
 		info, err := root.Lstat(filepath.FromSlash(strings.Join(parts[:i+1], "/")))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -249,6 +263,9 @@ func writable(root *os.Root, name string) error {
 		}
 		if err != nil {
 			return err
+		}
+		if !dev.Listed(root.FS(), path.Join(append([]string{"."}, parts[:i]...)...), part) {
+			return fmt.Errorf("%s is another name of a file of the app: write it as its directory lists it", strings.Join(parts[:i+1], "/"))
 		}
 		if info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
 			return errors.New("a link is on the way; a module writes through none")

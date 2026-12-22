@@ -20,6 +20,9 @@ type Options struct {
 	// Notef, unless nil, is told what the user should know: that the
 	// browser is being downloaded, or runs without its sandbox.
 	Notef func(format string, args ...any)
+	// Args are more arguments for chrome-headless-shell. A browser at
+	// Endpoint was started by someone else, and takes none.
+	Args []string
 }
 
 // Launch connects to the browser at o.Endpoint, or, if it is nil, starts
@@ -44,7 +47,7 @@ func Launch(ctx context.Context, o Options) (*Browser, error) {
 	if why != "" {
 		o.notef("the browser runs without its sandbox: %s", why)
 	}
-	return startBrowser(ctx, exe, extra)
+	return startBrowser(ctx, exe, append(extra, o.Args...))
 }
 
 func (o Options) notef(format string, args ...any) {
