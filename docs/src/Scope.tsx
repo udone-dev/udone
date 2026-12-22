@@ -12,87 +12,6 @@ const rules = [
   "What does not fit these rules is an error that says why, not a workaround.",
 ] as const;
 
-interface Handled {
-  readonly name: string;
-  readonly body: JSX.Element;
-  readonly since?: string;
-}
-
-const handled: readonly Handled[] = [
-  {
-    name: "TypeScript and JSX",
-    body: "Compiled for the runtime plugin the app turns on: on request in dev, ahead of time by build.",
-  },
-  {
-    name: "Imports as TypeScript resolves them",
-    body: "Without extensions, @/ for src, or from the app root. Only your app's imports are rewritten.",
-    since: "0.5.0",
-  },
-  {
-    name: "Style sheets, CSS modules, images",
-    body: 'import "./index.css", import styles from "./card.module.css", and import logo from "./logo.svg" work with no plugin.',
-    since: "0.5.0",
-  },
-  {
-    name: "Imports of packages",
-    body: "An import map points each name at a file of the locked version, with its hash.",
-  },
-  {
-    name: "Imports inside a package without the extension",
-    body: "The import map redirects ./util to ./util.js, or a folder to its index.js.",
-  },
-  {
-    name: 'Barrel entries, in packages marked "sideEffects": false',
-    body: "The name points at a small module that re-exports just what your app imports.",
-  },
-  {
-    name: "Packages that read process.env",
-    body: "The page defines process.env.NODE_ENV, and nothing else of Node.",
-  },
-  {
-    name: "JSR packages",
-    body: (
-      <>
-        Declared as "@scope/name": "jsr:^1.0.0" and fetched from JSR's npm registry. See{" "}
-        <a href="/packages">Package management</a>.
-      </>
-    ),
-    since: "0.6.0",
-  },
-  {
-    name: "Local packages",
-    body: (
-      <>
-        A package of your repository, declared as "@acme/client": "file:../packages/client" and imported
-        by its name only: its modules are bundled with your app's, and an app sheet's @import of its style
-        sheet by name is joined in. Nothing of it is written to the output of its own. See{" "}
-        <a href="/packages">Package management</a>.
-      </>
-    ),
-    since: "0.6.0",
-  },
-  {
-    name: "Packages in a build",
-    body:
-      "Written into the output, minified, apart from the app's code, so the page loads them from its own host. CommonJS files become ES modules, and files only one entry reaches are joined into it.",
-  },
-  {
-    name: "Tree shaking in a build",
-    body:
-      'For packages that declare "sideEffects", each module keeps only the code the imported names need: an app that only calls z.string() loads 22 kB of zod, not 92. shaken.json in the output says what each module kept and why.',
-    since: "0.6.0",
-  },
-  {
-    name: "Plugins",
-    body: (
-      <>
-        CommonJS, React code on Preact, React Fast Refresh, Tailwind CSS and import.meta.env. See{" "}
-        <a href="/plugins">Plugins</a>.
-      </>
-    ),
-  },
-];
-
 interface NotHandled {
   readonly name: string;
   readonly body: string;
@@ -128,32 +47,138 @@ const notHandled: readonly NotHandled[] = [
   },
 ];
 
+interface HandledItem {
+  readonly body: JSX.Element;
+  readonly since?: string;
+}
+
+interface HandledGroup {
+  readonly title: string;
+  readonly items: readonly HandledItem[];
+}
+
+const handledGroups: readonly HandledGroup[] = [
+  {
+    title: "Your code",
+    items: [
+      {
+        body: (
+          <>
+            <strong>TypeScript and JSX</strong>, compiled for the runtime plugin the app turns on:
+            on request in <code>dev</code>, ahead of time by <code>build</code>.
+          </>
+        ),
+      },
+      {
+        since: "0.5.0",
+        body: (
+          <>
+            <strong>Imports as TypeScript resolves them</strong>: without extensions,{" "}
+            <code>@/</code> for <code>src</code>, or from the app root. Only your app's imports are
+            rewritten.
+          </>
+        ),
+      },
+      {
+        since: "0.5.0",
+        body: (
+          <>
+            <strong>Style sheets, CSS modules, images</strong>:{" "}
+            <code>import "./index.css"</code>,{" "}
+            <code>import styles from "./card.module.css"</code> and{" "}
+            <code>import logo from "./logo.svg"</code> work with no plugin.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: "Packages",
+    items: [
+      {
+        body: (
+          <>
+            <strong>Package imports</strong>: an import map points each name at a file of the
+            locked version, with its hash, and redirects a missing extension or folder index. It
+            also defines <code>process.env.NODE_ENV</code>, and nothing else of Node.
+          </>
+        ),
+      },
+      {
+        body: (
+          <>
+            <strong>
+              Barrel entries, in packages marked <code>"sideEffects": false</code>
+            </strong>
+            : the name points at a small module that re-exports just what your app imports. When a
+            package still means 100 files or more, <code>tidy</code>, <code>dev</code> and{" "}
+            <code>build</code> warn and say why.
+          </>
+        ),
+      },
+      {
+        since: "0.6.0",
+        body: (
+          <>
+            <strong>JSR, git and local packages</strong>, declared in <code>package.json</code>;
+            local packages are bundled with the app's modules and their style sheets joined in. See{" "}
+            <a href="/packages">Package management (udone tidy)</a>.
+          </>
+        ),
+      },
+      {
+        body: (
+          <>
+            <strong>Packages in a build</strong>: written into the output, minified, apart from the
+            app's code, so the page loads them from its own host. CommonJS files become ES modules,
+            and files only one entry reaches are joined into it.
+          </>
+        ),
+      },
+      {
+        since: "0.6.0",
+        body: (
+          <>
+            <strong>Tree shaking in a build</strong>: for packages that declare{" "}
+            <code>"sideEffects"</code>, each module keeps only the code the imported names need: an
+            app that only calls <code>z.string()</code> loads 22 kB of zod, not 92.{" "}
+            <code>shaken.json</code> in the output says what each module kept and why.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    title: "Plugins and more",
+    items: [
+      {
+        body: (
+          <>
+            <strong>Plugins</strong>: CommonJS, React on Preact, React Fast Refresh, Tailwind CSS
+            <span data-since="0.6.1"> and built-in Vite features</span>. See{" "}
+            <a href="/plugins">Plugins</a>.
+          </>
+        ),
+      },
+    ],
+  },
+];
+
 export default function Scope() {
   return (
     <>
+      <p class="lead">
+        udone runs your app's source directly in the browser and serves packages through an import
+        map; it bundles only when you build. Here is what it changes on the way, and what it leaves
+        to your server or another tool.
+      </p>
       <p>
-        udone serves packages without bundling them. This page lists what it changes on the way to
-        the browser, and what it leaves alone on purpose.
+        Moving a Vite app? Start with <a href="/from-vite">Moving from Vite</a>; the parts that stay
+        behind are listed below.
       </p>
 
-      <h2>Rules</h2>
-      <ol>
-        <For each={rules}>{(rule) => <li>{rule}</li>}</For>
-      </ol>
-
-      <h2>What udone does</h2>
-      <dl class="def-list">
-        <For each={handled}>
-          {(item) => (
-            <>
-              <dt data-since={item.since}>{item.name}</dt>
-              <dd data-since={item.since}>{item.body}</dd>
-            </>
-          )}
-        </For>
-      </dl>
-
-      <h2>What udone does not do</h2>
+      <h2>Check whether your app fits</h2>
+      <p>These are the things udone does not do:</p>
       <dl class="def-list">
         <For each={notHandled}>
           {(item) => (
@@ -169,6 +194,25 @@ export default function Scope() {
           )}
         </For>
       </dl>
+
+      <h2>What udone does</h2>
+      <For each={handledGroups}>
+        {(group) => (
+          <>
+            <h3>{group.title}</h3>
+            <ul>
+              <For each={group.items}>
+                {(item) => <li data-since={item.since}>{item.body}</li>}
+              </For>
+            </ul>
+          </>
+        )}
+      </For>
+
+      <h2>How udone draws the line</h2>
+      <ol>
+        <For each={rules}>{(rule) => <li>{rule}</li>}</For>
+      </ol>
     </>
   );
 }
