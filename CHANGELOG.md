@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `udone/licenses.txt`, which `build` writes, lists the license comments of the package files whose code is in the output, once packages are shaken: no longer those of a module that tree shaking drops, or of a file it leaves out of the module it was joined to. A file whose code the output holds still has its comments listed.
+
 ## [v0.6.1] - 2026-12-19
 
 ### Changed

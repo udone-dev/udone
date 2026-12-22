@@ -3,7 +3,9 @@ package build
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
@@ -31,7 +33,8 @@ type esImport struct {
 // CommonJS: the page then requests a module per package entry rather than per
 // file. codes holds each file's minified code, and gets each joined module in
 // place of the module's file, without the files joined to it, which it
-// returns. made, which it changes, gets each wrapper's joined module.
+// returns. made, which it changes, gets each wrapper's joined module, and
+// held, by each module it joins, the files whose code esbuild kept in it.
 //
 // A file keeps a module of its own if the import map names it, if a
 // CommonJS module or a file of another package imports it, if an import()
@@ -58,7 +61,7 @@ type esImport struct {
 // With a shaker, the modules of packages that declare their side effects
 // are left for its run to write, which shakes them to hold only what the
 // modules that import them take: see shaker.run.
-func joinESModules(ctx context.Context, codes map[string][]byte, made *importmap.Map, shake *shaker) ([]string, error) {
+func joinESModules(ctx context.Context, codes map[string][]byte, held map[string][]string, made *importmap.Map, shake *shaker) ([]string, error) {
 	var files []string
 	for file := range codes {
 		if _, commonJS := made.Requires[file]; !commonJS && isScript(file) {
@@ -154,7 +157,7 @@ func joinESModules(ctx context.Context, codes map[string][]byte, made *importmap
 		for dir := range patterned {
 			delete(declared, dir)
 		}
-		shaken = shakeables(modules, wrappers, isES, codes, published, recorded, made, declared)
+		shaken = shakeables(modules, wrappers, isES, codes, held, published, recorded, made, declared)
 	}
 	// The modules that join files, but for those a shaker writes: they are
 	// joined only once, shaken or not. Each ES module is bundled apart from
@@ -163,6 +166,7 @@ func joinESModules(ctx context.Context, codes map[string][]byte, made *importmap
 	type join struct {
 		module string
 		code   []byte
+		held   []string
 		err    error
 	}
 	var joins []*join
@@ -188,13 +192,13 @@ func joinESModules(ctx context.Context, codes map[string][]byte, made *importmap
 		for _, j := range joins {
 			if specifier, ok := wrappers[j.module]; ok {
 				b := made.Barrels[specifier]
-				j.code, j.err = wrapperModule(specifier, b, wrapperFiles(b, made), modules[j.module], published, made, nil)
+				j.code, j.held, j.err = wrapperModule(specifier, b, wrapperFiles(b, made), modules[j.module], published, made, nil)
 			}
 		}
 	})
 	for _, j := range joins {
 		if _, ok := wrappers[j.module]; !ok {
-			wg.Go(func() { j.code, j.err = esModule(j.module, modules[j.module], published, made, nil) })
+			wg.Go(func() { j.code, j.held, j.err = esModule(j.module, modules[j.module], published, made, nil) })
 		}
 	}
 	wg.Wait()
@@ -202,6 +206,7 @@ func joinESModules(ctx context.Context, codes map[string][]byte, made *importmap
 		if j.err != nil {
 			return nil, j.err
 		}
+		held[j.module] = j.held
 		if specifier, ok := wrappers[j.module]; ok {
 			b := made.Barrels[specifier]
 			b.Module = string(j.code)
@@ -363,7 +368,7 @@ func wrapperFiles(b importmap.Barrel, made *importmap.Map) map[string]string {
 // esModule bundles the ES module file module with the files joined to it,
 // from their code in codes. It leaves every other import as it is, but for
 // one of a file of the record, which it makes relative to the module.
-func esModule(module string, joined []string, codes map[string][]byte, made *importmap.Map, sh *shape) ([]byte, error) {
+func esModule(module string, joined []string, codes map[string][]byte, made *importmap.Map, sh *shape) ([]byte, []string, error) {
 	return joinModule(module, codes[module], nil, joined, codes, made, sh, func(target string) (string, error) {
 		return relativeURL(path.Dir(hostedPath(module)), hostedPath(target)), nil
 	})
@@ -374,7 +379,7 @@ func esModule(module string, joined []string, codes map[string][]byte, made *imp
 // wrapperFiles gives them before the map names the joined ones no more. The
 // wrapper is not below the package files, so it imports any other file of
 // the record by a specifier, which it adds to the map.
-func wrapperModule(specifier string, b importmap.Barrel, files map[string]string, joined []string, codes map[string][]byte, made *importmap.Map, sh *shape) ([]byte, error) {
+func wrapperModule(specifier string, b importmap.Barrel, files map[string]string, joined []string, codes map[string][]byte, made *importmap.Map, sh *shape) ([]byte, []string, error) {
 	var mu sync.Mutex
 	return joinModule(importmap.BarrelPath(specifier), []byte(b.Module), files, joined, codes, made, sh, func(target string) (string, error) {
 		specifier, err := importmap.FileSpecifier(target)
@@ -395,8 +400,10 @@ func wrapperModule(specifier string, b importmap.Barrel, files map[string]string
 // The code has no legal comments: minify took them out. With a shape, the
 // module exports only what the shape's entry does, and esbuild leaves out
 // the code that needs none of it, and the files of the record the shape
-// says are free of side effects whose exports it does not use.
-func joinModule(module string, code []byte, files map[string]string, joined []string, codes map[string][]byte, made *importmap.Map, sh *shape, outside func(target string) (string, error)) ([]byte, error) {
+// says are free of side effects whose exports it does not use. It returns
+// the module's files whose code esbuild kept, the module's own among them,
+// sorted.
+func joinModule(module string, code []byte, files map[string]string, joined []string, codes map[string][]byte, made *importmap.Map, sh *shape, outside func(target string) (string, error)) ([]byte, []string, error) {
 	member := map[string]bool{module: true}
 	for _, f := range joined {
 		member[f] = true
@@ -421,6 +428,7 @@ func joinModule(module string, code []byte, files map[string]string, joined []st
 		MinifyIdentifiers: true,
 		MinifySyntax:      true,
 		LegalComments:     api.LegalCommentsNone,
+		Metafile:          true,
 		LogLevel:          api.LogLevelSilent,
 		Plugins: []api.Plugin{{Name: "udone-join", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -467,7 +475,26 @@ func joinModule(module string, code []byte, files map[string]string, joined []st
 		}}},
 	})
 	if len(result.Errors) > 0 {
-		return nil, errors.New(module + ": " + result.Errors[0].Text)
+		return nil, nil, errors.New(module + ": " + result.Errors[0].Text)
 	}
-	return result.OutputFiles[0].Contents, nil
+	// The metafile lists, as the inputs of the output, the files esbuild
+	// kept code of.
+	var meta struct {
+		Outputs map[string]struct {
+			Inputs map[string]json.RawMessage `json:"inputs"`
+		} `json:"outputs"`
+	}
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return nil, nil, fmt.Errorf("%s: esbuild's metafile: %w", module, err)
+	}
+	var held []string
+	for _, output := range meta.Outputs {
+		for input := range output.Inputs {
+			if file, ok := strings.CutPrefix(input, packageNamespace+":"); ok {
+				held = append(held, file)
+			}
+		}
+	}
+	slices.Sort(held)
+	return result.OutputFiles[0].Contents, held, nil
 }
