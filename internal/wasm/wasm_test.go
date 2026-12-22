@@ -94,7 +94,7 @@ func TestHelper_Compile_Concurrent(t *testing.T) {
 	defer cancel()
 	h := wasmtest.Helper(t)
 	var paths []string
-	for _, dir := range []string{"../../docs/src", "../../examples/solid/src"} {
+	for _, dir := range []string{"../../web/src/docs", "../../examples/solid/src"} {
 		matches, err := filepath.Glob(filepath.Join(dir, "*.tsx"))
 		require.NoError(t, err)
 		paths = append(paths, matches...)
