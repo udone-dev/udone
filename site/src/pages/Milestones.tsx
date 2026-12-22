@@ -116,15 +116,6 @@ const milestones: readonly Milestone[] = [
     summary: "Tests you can trust.",
     items: [
       {
-        name: "udone run",
-        body:
-          "Code generators run in a browser, write only the files you approve, and stay offline unless you allow the network.",
-        links: [
-          { href: `${repo}/issues/381`, label: "Issue" },
-          { href: `${repo}/discussions/376`, label: "Discussion" },
-        ],
-      },
-      {
         name: "Deterministic tests for workers and audio",
         body:
           "One virtual clock across the page, its workers and its audio: no flaky timers, no waiting.",
