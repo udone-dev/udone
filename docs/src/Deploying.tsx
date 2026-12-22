@@ -24,6 +24,19 @@ cloudflared tunnel --url http://127.0.0.1:8000`;
 
 const netlify = `netlify deploy --dir=dist --prod`;
 
+const cspOutput = `built /home/me/my-app/dist
+Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…=' (in udone/csp.json)`;
+
+const cspJSON = `{
+  "script-src": [
+    "'self'",
+    "'sha256-3Z0gN…='"
+  ]
+}`;
+
+const cspHeaders = `/*
+  Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…='`;
+
 export default function Deploying() {
   return (
     <>
@@ -110,6 +123,45 @@ export default function Deploying() {
         run, <code>@font-face</code> rules with <code>font-display: swap</code> move to a sheet linked
         at the end of the body, so they do not hold up the first paint.
       </p>
+
+      <section data-since="0.7.0">
+        <h2 id="content-security-policy">Content Security Policy</h2>
+        <p>
+          A strict policy, such as <code>script-src 'self'</code> with no{" "}
+          <code>'unsafe-inline'</code>, allows the scripts <code>dist/</code> holds. The one script
+          that cannot be a file is the import map, which browsers load only inline: list its hash.{" "}
+          <code>build</code> prints the <code>script-src</code> sources the pages need and writes
+          them to <code>udone/csp.json</code>:
+        </p>
+        <CodeBlock code={cspOutput} label="udone build" />
+        <CodeBlock code={cspJSON} label="dist/udone/csp.json" />
+        <ul>
+          <li>
+            The hash is of the import map as written, so it changes when the packages do. Take it
+            from <code>udone/csp.json</code> at every deploy rather than copying it once.
+          </li>
+          <li>
+            Every inline script of the pages is listed, yours too, as one in{" "}
+            <code>index.html</code>; a page the <code>prerender</code> experiment writes below the
+            top has an import map of its own, and its hash is listed as well.
+          </li>
+          <li>
+            With the <code>commonjs</code> plugin, the <code>process.env.NODE_ENV</code> that
+            packages read is set by <code>udone/process.1a2b3c4d.js</code>, a file the page loads
+            before its modules, so <code>'self'</code> covers it.
+          </li>
+          <li>
+            Add the sources your app needs besides, such as <code>blob:</code> or a payment
+            provider's origin.
+          </li>
+        </ul>
+        <p>
+          A server that writes its headers in code can read <code>udone/csp.json</code> at start.
+          A static host takes them from its own rules, as <code>_headers</code> on Cloudflare and
+          Netlify, which a deploy step can write from the file:
+        </p>
+        <CodeBlock code={cspHeaders} label="_headers" />
+      </section>
 
       <h2>Your own server</h2>
       <p>

@@ -157,7 +157,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		return nil, nil, err
 	}
 	packageURL := func(file string) string { return href(dir + file) }
-	head, err := withoutPreloadedHashes(packages).Head(packageURL, own.url, "production")
+	head, err := withoutPreloadedHashes(packages).Head(packageURL, own.url)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -298,8 +298,8 @@ func href(name string) string {
 }
 
 // writeModules writes udone's own modules: a module per style sheet a
-// specifier names, which adds the sheet below dir to the page, and a wrapper
-// per barrel. Like the app's scripts, each is named by its content,
+// specifier names, which adds the sheet below dir to the page, a wrapper per
+// barrel, and the process shim if a package needs it. Like the app's scripts, each is named by its content,
 // so that a host can keep it for good: a returning visit then revalidates
 // index.html alone.
 func writeModules(outDir, dir string, made *importmap.Map) (ownModules, error) {
@@ -317,6 +317,11 @@ func writeModules(outDir, dir string, made *importmap.Map) (ownModules, error) {
 	}
 	for specifier, b := range made.Barrels {
 		if err := write(importmap.BarrelPath(specifier), b.Module); err != nil {
+			return nil, err
+		}
+	}
+	if made.Process {
+		if err := write(importmap.ProcessPath, importmap.ProcessShim("production")); err != nil {
 			return nil, err
 		}
 	}

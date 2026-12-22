@@ -778,12 +778,17 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				return err
 			}
 		}
+		sources, err := build.WriteCSP(outDir)
+		if err != nil {
+			return err
+		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 		if err != nil {
 			return err
 		}
 		warn(record.Production.Slow)
 		fmt.Printf("built %s\n", outDir)
+		fmt.Printf("Content-Security-Policy: script-src %s (in udone/csp.json)\n", strings.Join(sources, " "))
 		if len(leftOut) > 0 {
 			fmt.Println(leftOutNote(leftOut))
 		}

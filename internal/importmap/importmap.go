@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io/fs"
 	"maps"
 	"os"
@@ -174,13 +175,19 @@ func Write(name string, r *Record) (bool, error) {
 	return files.Replace(name, append(content, '\n'))
 }
 
-// processShim gives packages written for bundlers the process.env.NODE_ENV
-// a bundler would have put in its place, and nothing else of Node: NODE_ENV
-// is the de facto flag for development checks, while Buffer, global and the
-// rest belong to Node itself. A classic script runs before any module, so it
-// is in place before the packages load.
-func processShim(nodeEnv string) string {
-	return `<script>globalThis.process = { env: { NODE_ENV: "` + nodeEnv + `" } };</script>`
+// ProcessPath is where the process shim is, below udone's own files.
+const ProcessPath = "process.js"
+
+// ProcessShim is the script at ProcessPath. It gives packages written for
+// bundlers the process.env.NODE_ENV a bundler would have put in its place,
+// with nodeEnv as its value, and nothing else of Node: NODE_ENV is the de
+// facto flag for development checks, while Buffer, global and the rest
+// belong to Node itself. Head loads it as a classic script, which runs
+// before any module, so it is in place before the packages load. It is a
+// file, not an inline script, so that a Content Security Policy that allows
+// the page's own scripts allows it too.
+func ProcessShim(nodeEnv string) string {
+	return `globalThis.process = { env: { NODE_ENV: "` + nodeEnv + `" } };` + "\n"
 }
 
 // Head is what index.html gets in place of <!-- importmap -->: the import map,
@@ -188,7 +195,7 @@ func processShim(nodeEnv string) string {
 // needs it, with nodeEnv as its NODE_ENV. The CommonJS specifiers point at
 // their Wrapper, and the barrels at theirs: udone gives the URL of each of
 // udone's own files from its path below them, such as WrapperPath.
-func (r *Map) Head(url func(file string) string, udone func(path string) string, nodeEnv string) (string, error) {
+func (r *Map) Head(url func(file string) string, udone func(path string) string) (string, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = url(file)
@@ -238,7 +245,7 @@ func (r *Map) Head(url func(file string) string, udone func(path string) string,
 	}
 	head := `<script type="importmap">` + string(mapJSON) + `</script>`
 	if r.Process {
-		head += processShim(nodeEnv)
+		head += `<script src="` + html.EscapeString(udone(ProcessPath)) + `"></script>`
 	}
 	return head, nil
 }

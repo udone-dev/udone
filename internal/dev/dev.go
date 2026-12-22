@@ -230,6 +230,9 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		}
 		module(w, code)
 	})
+	mux.HandleFunc("GET /@udone/"+importmap.ProcessPath, func(w http.ResponseWriter, _ *http.Request) {
+		module(w, importmap.ProcessShim("development")) // a classic script, but served alike
+	})
 	mux.HandleFunc("GET /@udone/barrel/", func(w http.ResponseWriter, r *http.Request) {
 		specifier := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/@udone/barrel/"), ".js")
 		code, ok := imports.barrel(specifier)

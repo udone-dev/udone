@@ -46,7 +46,7 @@ func TestMap_Head(t *testing.T) {
 		CommonJS: []string{"old", "old/client"},
 	}
 
-	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"), "development")
+	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"))
 
 	require.NoError(t, err)
 	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
@@ -71,11 +71,11 @@ func TestMap_Head(t *testing.T) {
 func TestMap_Head_Process(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"), "development")
+	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"))
 
 	require.NoError(t, err)
 	assert.Equal(t, `<script type="importmap">{"imports":{}}</script>`+
-		`<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`, got)
+		`<script src="/@udone/process.js"></script>`, got, "a file, which a Content Security Policy of 'self' allows, after the map")
 }
 
 func TestWrite(t *testing.T) {
@@ -224,7 +224,7 @@ func TestMap_Head_Redirects(t *testing.T) {
 		Redirects: map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js"},
 	}
 
-	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"), "development")
+	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"))
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util":"https://cdn.test/npm/bare@1.0.0/util.js"`)
@@ -419,7 +419,7 @@ func TestMake_CommonJSRelative(t *testing.T) {
 		assert.Equal(t, []string{"ee@1.0.0/index.js"}, made.Production.Relative)
 		assert.Contains(t, made.Production.Fetch, "ee@1.0.0/index.js", "the page needs it from the start")
 
-		head, err := made.Head(below("/npm/"), below("/@udone/"), "development")
+		head, err := made.Head(below("/npm/"), below("/@udone/"))
 		require.NoError(t, err)
 		assert.Contains(t, head, `"/npm/ee@1.0.0/index.js":"/@udone/cjs/ee@1.0.0/index.js.js"`, "the file's URL goes to its wrapper")
 
@@ -735,13 +735,8 @@ func TestMake_CommonJSProduction(t *testing.T) {
 	assert.Contains(t, made.Production.Integrity, "picky@1.0.0/prod.js")
 }
 
-func TestMap_Head_ProcessEnv(t *testing.T) {
-	made := importmap.Map{Imports: map[string]string{}, Process: true}
-
-	got, err := made.Head(below("https://cdn.test/npm/"), below("./@udone/"), "production")
-
-	require.NoError(t, err)
-	assert.Contains(t, got, `NODE_ENV: "production"`)
+func TestProcessShim(t *testing.T) {
+	assert.Equal(t, `globalThis.process = { env: { NODE_ENV: "production" } };`+"\n", importmap.ProcessShim("production"))
 }
 
 func TestMake_Preload(t *testing.T) {
@@ -1170,7 +1165,7 @@ func TestMake_NodeModulesBeside(t *testing.T) {
 func TestMap_Head_Tests(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Tests: true}
 
-	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"), "development")
+	got, err := made.Head(below("https://cdn.test/npm/"), below("/@udone/"))
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"udone:test":"/@udone/test.js"`)
