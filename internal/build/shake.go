@@ -943,7 +943,9 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 // specifier or relative URL quoted, so a mere mention keeps a module.
 // published is each file's code before joinESModules joined any.
 func unloadedEntries(made *importmap.Map, codes, published map[string][]byte, scripts [][]byte) []string {
-	kept := map[string]bool{} // what loads a file but an import: a wrapper, or a require
+	// What a wrapper or a require loads stays: a wrapper imports each file
+	// by a specifier Files gives, and the loader reads Requires.
+	kept := map[string]bool{}
 	for _, b := range made.Barrels {
 		for _, specifier := range b.Files() {
 			kept[made.Imports[specifier]] = true
@@ -1002,11 +1004,6 @@ func unloadedEntries(made *importmap.Map, codes, published map[string][]byte, sc
 		candidates = slices.DeleteFunc(candidates, func(module string) bool {
 			for file, code := range codes {
 				if file != module && isScript(file) && imports(file, code, module) {
-					return false
-				}
-			}
-			for specifier, b := range made.Barrels {
-				if imports(importmap.BarrelPath(specifier), []byte(b.Module), module) {
 					return false
 				}
 			}
