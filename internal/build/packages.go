@@ -155,7 +155,11 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 	if err != nil {
 		return nil, err
 	}
-	return &hostedPackages{made: hosted, codes: codes, legal: legal, removed: removed, shaker: shake}, nil
+	var inline [][]byte
+	for _, code := range importmap.InlineModules(page) {
+		inline = append(inline, []byte(code))
+	}
+	return &hostedPackages{made: hosted, codes: codes, legal: legal, removed: removed, shaker: shake, inline: inline}, nil
 }
 
 // hostedPackages is what hostPackages made.
@@ -179,6 +183,10 @@ type hostedPackages struct {
 
 	removed []string // the files written into others' modules
 	shaker  *shaker
+
+	// inline are the module scripts index.html holds itself, which import
+	// packages as the app's scripts do.
+	inline [][]byte
 }
 
 // shake shakes the modules of h with what app, the app's scripts, takes of
@@ -189,6 +197,7 @@ func (h *hostedPackages) shake(app [][]byte) error {
 	if err != nil {
 		return err
 	}
+	dropped = append(dropped, unloadedEntries(hosted, codes, h.shaker.published, slices.Concat(app, h.inline))...)
 	removed := append(h.removed, dropped...)
 	// A wrapper may have imported a dropped module by a specifier before it
 	// was shaken.

@@ -20,13 +20,17 @@ type fileResult struct {
 	// requests are those of the page that failed in the browser, as
 	// "url: net::ERR_…".
 	requests []string
+	// quiet says to print nothing of the file if it passed and nothing ran:
+	// it has benchmarks, which udone test without -bench does not run, or,
+	// with -bench, none of its benchmarks ran.
+	quiet bool
 }
 
 // report prints r as go test prints a package: in verbose, each test as
 // it runs and ends, otherwise only the tests that failed, with what they
 // logged; then ok or FAIL with the file. origin, the server's URL, is cut
 // from the stacks, which leaves the file's path. It reports whether the
-// file passed.
+// file passed, or nothing, if r.quiet says to.
 func report(r fileResult, origin string, verbose bool) (string, bool) {
 	var out strings.Builder
 	failed := r.ended != ""
@@ -102,6 +106,11 @@ func report(r fileResult, origin string, verbose bool) (string, bool) {
 		case "only":
 			failed = true
 			line(0, `a test has "only", so the others did not run; remove it before committing`)
+		case "bench":
+			if e.Name != "" {
+				ran++
+			}
+			line(0, "%s", e.Text)
 		case "done":
 			done = true
 		case "closed":
@@ -130,6 +139,9 @@ func report(r fileResult, origin string, verbose bool) (string, bool) {
 			line(1, "%s", strings.ReplaceAll(request, origin+"/", ""))
 		}
 	}
+	if !failed && ran == 0 && r.quiet {
+		return "", true
+	}
 	status, note := "ok  ", ""
 	if failed {
 		status = "FAIL"
@@ -156,7 +168,7 @@ func errorText(e testapi.Error, origin string) string {
 func clean(stack, origin string) string {
 	var lines []string
 	for l := range strings.SplitSeq(stack, "\n") {
-		if strings.Contains(l, origin+"/@udone/"+testapi.Path) {
+		if strings.Contains(l, origin+"/@udone/"+testapi.Path) || strings.Contains(l, origin+"/@udone/"+testapi.BenchPath) {
 			continue
 		}
 		lines = append(lines, strings.ReplaceAll(l, origin+"/", ""))

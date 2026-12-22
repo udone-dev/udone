@@ -5,6 +5,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/importmap"
@@ -337,6 +339,81 @@ func TestHostedPackages_Shake_Dropped(t *testing.T) {
 	assert.Equal(t, []string{"p/1.0.0/a.js", "p/1.0.0/b.js"}, hosted.made.Preload)
 	assert.Empty(t, hosted.made.Redirects)
 	assert.Equal(t, map[string]string{"p/a": "p/1.0.0/a.js", "p/b": "p/1.0.0/b.js"}, hosted.made.Imports)
+}
+
+// A package an import map entry names, which only a module shaking leaves
+// out imported, is no file of the output either, nor of the record; one
+// that the app, index.html or a module written still imports stays.
+func TestHostedPackages_Shake_UnloadedEntry(t *testing.T) {
+	tests := map[string]struct {
+		q      string // q's package.json
+		b      string // p/b.js
+		app    string
+		page   string
+		loaded bool
+	}{
+		"only a module left out imports it": {
+			q: `{"name":"q"}`, b: `import{c}from"./inner.js";export const b="b-mark";export const d=()=>c;`,
+			app: `import{b}from"p/b";console.log(b);`,
+		},
+		"it is free of side effects too": {
+			q: `{"name":"q","sideEffects":false}`, b: `import{c}from"./inner.js";export const b="b-mark";export const d=()=>c;`,
+			app: `import{b}from"p/b";console.log(b);`,
+		},
+		"the app imports it": {
+			q: `{"name":"q"}`, b: `import{c}from"./inner.js";export const b="b-mark";export const d=()=>c;`,
+			app:    `import{b}from"p/b";import{q}from"q";console.log(b,q);`,
+			loaded: true,
+		},
+		"index.html imports it": {
+			q: `{"name":"q"}`, b: `import{c}from"./inner.js";export const b="b-mark";export const d=()=>c;`,
+			app:    `import{b}from"p/b";console.log(b);`,
+			page:   `<script type="module">import { q } from 'q'; console.log(q);</script>`,
+			loaded: true,
+		},
+		"a module written imports it": {
+			q: `{"name":"q"}`, b: `import{c}from"./inner.js";export const b="b-mark"+c();`,
+			app:    `import{b}from"p/b";console.log(b);`,
+			loaded: true,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{
+				"p/package.json": `{"name":"p","sideEffects":false}`,
+				"p/b.js":         tt.b,
+				"p/inner.js":     `import{q}from"q";export const c=()=>q;`,
+				"q/package.json": tt.q,
+				"q/index.js":     `console.log("q-ran");export const q="q-mark";`,
+			}
+			tree := t.TempDir()
+			made := &importmap.Map{
+				Imports:   map[string]string{"p/b": "p@1.0.0/b.js", "q": "q@1.0.0/index.js"},
+				Integrity: map[string]string{},
+				Preload:   []string{"p@1.0.0/b.js", "p@1.0.0/inner.js", "q@1.0.0/index.js"},
+			}
+			for name, code := range files {
+				dir, file, _ := strings.Cut(name, "/")
+				require.NoError(t, os.MkdirAll(filepath.Join(tree, dir), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(tree, dir, file), []byte(code), 0o644))
+				if file != "package.json" {
+					made.Integrity[dir+"@1.0.0/"+file] = importmap.Integrity([]byte(code))
+				}
+			}
+			hosted, err := hostPackages(t.Context(), tree, &minifier{}, made, []byte(tt.page))
+			require.NoError(t, err)
+
+			err = hosted.shake([][]byte{[]byte(tt.app)})
+
+			require.NoError(t, err)
+			_, mapped := hosted.made.Imports["q"]
+			assert.Equal(t, tt.loaded, mapped)
+			assert.Equal(t, tt.loaded, hosted.codes["q/1.0.0/index.js"] != nil)
+			assert.Equal(t, tt.loaded, slices.Contains(hosted.made.Preload, "q/1.0.0/index.js"))
+			_, hashed := hosted.made.Integrity["q/1.0.0/index.js"]
+			assert.Equal(t, tt.loaded, hashed)
+		})
+	}
 }
 
 // The file of licenses holds every legal comment of each package the output

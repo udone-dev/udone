@@ -336,6 +336,9 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 				http.Error(w, "udone dev answers only to localhost or an IP address, not "+r.Host, http.StatusForbidden)
 				return
 			}
+			if o.Tests != nil && o.Tests.Bench {
+				isolate(w)
+			}
 			if route, ok := proxy.match(r.URL.Path); ok {
 				route.proxy.ServeHTTP(w, r)
 				return

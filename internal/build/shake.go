@@ -935,6 +935,87 @@ func (s *shaker) run(app [][]byte) ([]string, error) {
 	return dropped, nil
 }
 
+// unloadedEntries takes out of codes the ES modules the import map names
+// that a package file imported before shaking, and that no script of the
+// app and no module written imports once shaken: shaking left out each
+// import of them, so the page loads them no more, nor what only they
+// imported. It returns them. It finds an import as text, the module's
+// specifier or relative URL quoted, so a mere mention keeps a module.
+// published is each file's code before joinESModules joined any.
+func unloadedEntries(made *importmap.Map, codes, published map[string][]byte, scripts [][]byte) []string {
+	// What a wrapper or a require loads stays: a wrapper imports each file
+	// by a specifier Files gives, and the loader reads Requires.
+	kept := map[string]bool{}
+	for _, b := range made.Barrels {
+		for _, specifier := range b.Files() {
+			kept[made.Imports[specifier]] = true
+		}
+	}
+	for _, targets := range made.Requires {
+		for _, target := range targets {
+			kept[target] = true
+		}
+	}
+	specifiers := map[string][]string{}
+	for specifier, file := range made.Imports {
+		_, written := codes[file]
+		_, commonJS := made.Requires[file]
+		if written && !commonJS && !kept[file] && isScript(file) {
+			specifiers[file] = append(specifiers[file], specifier)
+		}
+	}
+	urls := map[string][]string{} // the files whose URL loads each, as a redirect's does
+	for file := range specifiers {
+		urls[file] = []string{file}
+	}
+	for from, to := range made.Redirects {
+		if urls[to] != nil {
+			urls[to] = append(urls[to], from)
+		}
+	}
+	imports := func(importer string, code []byte, module string) bool {
+		for _, file := range urls[module] {
+			if bytes.Contains(code, []byte(importmap.Quote(relativeURL(path.Dir(hostedPath(importer)), hostedPath(file))))) {
+				return true
+			}
+		}
+		return slices.ContainsFunc(specifiers[module], func(specifier string) bool {
+			return bytes.Contains(code, []byte(importmap.Quote(specifier)))
+		})
+	}
+	var candidates []string
+	for _, module := range slices.Sorted(maps.Keys(specifiers)) {
+		if slices.ContainsFunc(scripts, func(code []byte) bool {
+			// A script of index.html quotes as it likes.
+			return slices.ContainsFunc(specifiers[module], func(specifier string) bool { return bytes.Contains(code, []byte(specifier)) })
+		}) {
+			continue
+		}
+		for file, code := range published {
+			if file != module && imports(file, code, module) {
+				candidates = append(candidates, module)
+				break
+			}
+		}
+	}
+	var unloaded []string
+	for dropping := true; dropping; {
+		dropping = false
+		candidates = slices.DeleteFunc(candidates, func(module string) bool {
+			for file, code := range codes {
+				if file != module && isScript(file) && imports(file, code, module) {
+					return false
+				}
+			}
+			delete(codes, module)
+			unloaded, dropping = append(unloaded, module), true
+			return true
+		})
+	}
+	slices.Sort(unloaded)
+	return unloaded
+}
+
 // keep is the module with all it has, minified, or nil if it is already.
 func (s *shaker) keep(m *shakeable) ([]byte, error) {
 	if !m.unwritten {
