@@ -10,6 +10,7 @@ package tailwind
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"debug/elf"
@@ -336,7 +337,8 @@ type Options struct {
 	Releases string
 	AppDir   string
 	CacheDir string
-	PkgDir   string // the unpacked packages of the lock
+	PkgDir   string        // the unpacked packages of the lock
+	Packages []npm.Package // the packages of the lock, in PkgDir by name
 	LockID   string
 	// Downloading is told the version before the executable is downloaded,
 	// which takes a while.
@@ -371,8 +373,9 @@ func Open(ctx context.Context, o Options) (*Compiler, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	modules := filepath.Join(o.CacheDir, "tailwind", "styles", o.LockID)
-	if err := styles(o.PkgDir, modules); err != nil {
+	// v2: the copies name the files their url()s name by packageScheme.
+	modules := filepath.Join(o.CacheDir, "tailwind", "styles", "v2", o.LockID)
+	if err := styles(o.PkgDir, o.Packages, modules); err != nil {
 		return nil, err
 	}
 	return &Compiler{executable: executable, appDir: o.AppDir, modules: modules}, nil
@@ -438,7 +441,13 @@ func get(ctx context.Context, url string) (io.ReadCloser, error) {
 // package.json files that say where they are. It is done once for a lock.
 // Tailwind runs a .js file that @plugin names, but not a .css file that holds
 // JavaScript, so what is copied cannot be run.
-func styles(pkgDir, dir string) (err error) {
+//
+// Tailwind inlines a package's sheet that an app's sheet @imports, and
+// leaves its url()s as written, relative to a file that is not in the
+// output. So each sheet is copied with the url()s that name a file of the
+// packages by a relative URL, such as a font, naming it by packageScheme
+// instead, for PackageURLs to point at the file where dev or build serves it.
+func styles(pkgDir string, packages []npm.Package, dir string) (err error) {
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -450,14 +459,17 @@ func styles(pkgDir, dir string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(temp)) }() // gone already when renamed
-	packages := os.DirFS(pkgDir)
-	err = fs.WalkDir(packages, ".", func(name string, entry fs.DirEntry, err error) error {
+	tree := os.DirFS(pkgDir)
+	err = fs.WalkDir(tree, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() || (entry.Name() != "package.json" && !strings.HasSuffix(name, ".css")) {
 			return err
 		}
-		content, err := fs.ReadFile(packages, name)
+		content, err := fs.ReadFile(tree, name)
 		if err != nil {
 			return err
+		}
+		if strings.HasSuffix(name, ".css") {
+			content = schemeURLs(tree, packages, name, content)
 		}
 		target := filepath.Join(temp, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -475,6 +487,104 @@ func styles(pkgDir, dir string) (err error) {
 		}
 	}
 	return nil
+}
+
+// packageScheme starts the URL by which a package's sheet that styles copied
+// names a file of the packages: the file as js.importmap.json names it,
+// name@version/path.
+const packageScheme = "udone-package:"
+
+// urlToken finds each url() in a style sheet, its URL in one of the groups:
+// url("a"), url('a') or url(a).
+var urlToken = regexp.MustCompile(`url\(\s*(?:"([^"]*)"|'([^']*)'|([^"'\s)]+))\s*\)`)
+
+// schemeURLs is css, the sheet name of the package tree, with each url()
+// that names a file of a package in tree by a relative URL, but in an
+// @import, naming it by packageScheme. A URL whose file is not there stays as
+// it is, for the browser not to find either.
+func schemeURLs(tree fs.FS, packages []npm.Package, name string, css []byte) []byte {
+	blank := comments.ReplaceAllFunc(css, func(c []byte) []byte {
+		return bytes.Repeat([]byte(" "), len(c))
+	})
+	imports := map[int]bool{} // where the URL of each @import starts
+	for _, at := range ImportURLs(css) {
+		imports[at[0]] = true
+	}
+	var out []byte
+	last := 0
+	for _, m := range urlToken.FindAllSubmatchIndex(blank, -1) {
+		start, end := -1, -1
+		for g := 2; g < len(m); g += 2 {
+			if m[g] >= 0 {
+				start, end = m[g], m[g+1]
+				break
+			}
+		}
+		if start < 0 || imports[start] {
+			continue
+		}
+		url := string(css[start:end])
+		file, suffix := url, ""
+		if i := strings.IndexAny(url, "?#"); i >= 0 {
+			file, suffix = url[:i], url[i:] // a font's query, as in font.eot?#iefix
+		}
+		if file == "" || strings.HasPrefix(file, "/") || strings.Contains(file, ":") || strings.ContainsAny(url, `"'\`) {
+			continue
+		}
+		target := path.Join(path.Dir(name), file)
+		if !fs.ValidPath(target) {
+			continue
+		}
+		if info, err := fs.Stat(tree, target); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		versioned, ok := recorded(packages, target)
+		if !ok {
+			continue
+		}
+		out = append(append(out, css[last:m[0]]...), `url("`+packageScheme+versioned+suffix+`")`...)
+		last = m[1]
+	}
+	if out == nil {
+		return css
+	}
+	return append(out, css[last:]...)
+}
+
+// recorded is file, a path of the package tree, as js.importmap.json names
+// it: name@version/path, of the package of the longest name that holds it.
+func recorded(packages []npm.Package, file string) (string, bool) {
+	var best npm.Package
+	for _, p := range packages {
+		if strings.HasPrefix(file, p.Name+"/") && len(p.Name) > len(best.Name) {
+			best = p
+		}
+	}
+	if best.Name == "" {
+		return "", false
+	}
+	return best.Name + "@" + best.Version + "/" + strings.TrimPrefix(file, best.Name+"/"), true
+}
+
+// schemeURL finds what styles named by packageScheme in what Tailwind made,
+// the file in its group: up to a query, a fragment or the URL's end.
+var schemeURL = regexp.MustCompile(regexp.QuoteMeta(packageScheme) + `([^"'\s)?#]+)`)
+
+// PackageURLs is css, as Tailwind made it, with each URL of a package's file
+// that a package's sheet it inlined names, such as a font, the URL that url
+// gives the file, named as js.importmap.json names it. The error is url's
+// first.
+func PackageURLs(css []byte, url func(file string) (string, error)) ([]byte, error) {
+	var err error
+	out := schemeURL.ReplaceAllFunc(css, func(m []byte) []byte {
+		to, e := url(string(m[len(packageScheme):]))
+		if e != nil {
+			err = cmp.Or(err, e)
+			return m
+		}
+		return []byte(to)
+	})
+	return out, err
 }
 
 // command runs Tailwind on the app.

@@ -830,12 +830,16 @@ func (s *server) env() (viteenv.Env, error) {
 	return s.envCached, nil
 }
 
-// stylesheet serves what Tailwind makes of a style sheet.
+// stylesheet serves what Tailwind makes of a style sheet, with the files that
+// the packages' sheets it inlined name, such as fonts, where dev serves them.
 func (s *server) stylesheet(w http.ResponseWriter, r *http.Request, name string) {
 	var css []byte
 	err := tailwind.NotEnabled(name)
 	if s.sheets != nil {
 		css, err = s.sheets.css(r.Context(), name)
+	}
+	if err == nil {
+		css, err = tailwind.PackageURLs(css, func(file string) (string, error) { return s.prefix + file, nil })
 	}
 	if r.Context().Err() != nil {
 		return // the page was left

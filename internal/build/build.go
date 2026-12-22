@@ -687,7 +687,11 @@ func (c *copier) sheet(name string, content []byte) ([]byte, error) {
 		if c.styles == nil {
 			return nil, tailwind.NotEnabled(name)
 		}
-		return c.styles.Compile(c.ctx, name, true)
+		css, err := c.styles.Compile(c.ctx, name, true)
+		if err != nil {
+			return nil, err
+		}
+		return c.joiner.packageURLs(name, css)
 	}
 	return c.joinSheet(name, content)
 }

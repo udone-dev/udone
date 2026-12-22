@@ -674,7 +674,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	tailwindOptions := func(pkgDir string) tailwind.Options {
 		return tailwind.Options{
-			Pin: pin, Releases: tailwind.Releases, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir, LockID: lockID,
+			Pin: pin, Releases: tailwind.Releases, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir, Packages: packages, LockID: lockID,
 			Downloading: func(version string) {
 				fmt.Fprintf(os.Stderr, "downloading Tailwind %s (about 100 MB, once)\n", version)
 			},

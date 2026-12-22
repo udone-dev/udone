@@ -3,6 +3,7 @@ package tailwind
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +158,48 @@ func TestOpen(t *testing.T) {
 	assert.FileExists(t, filepath.Join(c.modules, "@scope", "animate", "package.json"))
 	assert.FileExists(t, filepath.Join(c.modules, "@scope", "animate", "dist", "animate.css"))
 	assert.NoFileExists(t, filepath.Join(c.modules, "@scope", "animate", "plugin.js"), "no package code can be run")
+}
+
+// A package's sheet is copied with the files it names by a relative url()
+// named by packageScheme, as js.importmap.json names them, for PackageURLs.
+func TestOpen_PackageURLs(t *testing.T) {
+	url, pin := release(t, "the executable")
+	pkgDir := t.TempDir()
+	write(t, filepath.Join(pkgDir, "@scope", "font", "package.json"), "{}")
+	write(t, filepath.Join(pkgDir, "@scope", "font", "files", "a.woff2"), "font")
+	write(t, filepath.Join(pkgDir, "@scope", "font", "index.css"), `@import "./more.css";
+@import url(./more.css) layer(base);
+/* url(./files/a.woff2) */
+@font-face { src: url(./files/a.woff2) format("woff2"), url('./files/a.woff2?#iefix'), url("./files/missing.woff2"), url(data:font/woff2;base64,AA), url(/abs.woff2), url(https://cdn.example/a.woff2) }`)
+	packages := []npm.Package{{Name: "@scope/font", Version: "5.0.0"}}
+
+	c, err := Open(t.Context(), Options{Pin: pin, Releases: url, CacheDir: t.TempDir(), PkgDir: pkgDir, Packages: packages, LockID: "lock"})
+
+	require.NoError(t, err)
+	got, err := os.ReadFile(filepath.Join(c.modules, "@scope", "font", "index.css"))
+	require.NoError(t, err)
+	assert.Equal(t, `@import "./more.css";
+@import url(./more.css) layer(base);
+/* url(./files/a.woff2) */
+@font-face { src: url("udone-package:@scope/font@5.0.0/files/a.woff2") format("woff2"), url("udone-package:@scope/font@5.0.0/files/a.woff2?#iefix"), url("./files/missing.woff2"), url(data:font/woff2;base64,AA), url(/abs.woff2), url(https://cdn.example/a.woff2) }`, string(got))
+}
+
+func TestPackageURLs(t *testing.T) {
+	css := []byte(`@font-face{src:url(udone-package:@scope/font@5.0.0/files/a.woff2)format("woff2"),url("udone-package:@scope/font@5.0.0/files/a.woff2?#iefix")}`)
+
+	got, err := PackageURLs(css, func(file string) (string, error) { return "/npm/" + file, nil })
+
+	require.NoError(t, err)
+	assert.Equal(t, `@font-face{src:url(/npm/@scope/font@5.0.0/files/a.woff2)format("woff2"),url("/npm/@scope/font@5.0.0/files/a.woff2?#iefix")}`, string(got))
+}
+
+func TestPackageURLs_Error(t *testing.T) {
+	css := []byte(`a{background:url(udone-package:x@1.0.0/a.png)}b{background:url(udone-package:x@1.0.0/b.png)}`)
+
+	got, err := PackageURLs(css, func(file string) (string, error) { return "", errors.New("no " + file) })
+
+	assert.EqualError(t, err, "no x@1.0.0/a.png", "the first")
+	assert.Equal(t, string(css), string(got))
 }
 
 func TestOpen_WrongHash(t *testing.T) {

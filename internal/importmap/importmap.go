@@ -599,6 +599,37 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		made.Integrity[name] = Integrity(body)
 		return name, body, nil
 	}
+	// hashReferenced hashes the file that url, in the package's sheet file,
+	// names, such as a font, for it to be served as the sheet names it.
+	hashReferenced := func(file, url string) error {
+		target, ok := referenced(file, url)
+		if !ok {
+			return nil
+		}
+		if info, err := os.Stat(filepath.Join(pkgDir, filepath.FromSlash(target))); err != nil || info.IsDir() {
+			return nil // the browser does not find it either
+		}
+		if _, err := versioned(target); err != nil {
+			return nil // outside the locked packages
+		}
+		_, _, err := hash(target)
+		return err
+	}
+	if slices.Contains(plugins, tailwind.Plugin) {
+		// The sheets Tailwind inlines are not served, but what they refer
+		// to is: see tailwind.PackageURLs.
+		inlined, err := inlinedSheets(appDir, pkgDir)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range slices.Sorted(maps.Keys(inlined)) {
+			for _, url := range inlined[file] {
+				if err := hashReferenced(file, url); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	for specifier, f := range barrels {
 		if f.barrel == nil {
 			continue
@@ -707,17 +738,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				if imp.Kind != "url-token" {
 					continue // a sheet it imports is an input of its own
 				}
-				target, ok := referenced(file, imp.Path)
-				if !ok {
-					continue
-				}
-				if info, err := os.Stat(filepath.Join(pkgDir, filepath.FromSlash(target))); err != nil || info.IsDir() {
-					continue // the browser does not find it either
-				}
-				if _, err := versioned(target); err != nil {
-					continue // outside the locked packages
-				}
-				if _, _, err := hash(target); err != nil {
+				if err := hashReferenced(file, imp.Path); err != nil {
 					return nil, err
 				}
 			}

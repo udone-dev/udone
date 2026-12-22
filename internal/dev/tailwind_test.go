@@ -51,6 +51,28 @@ func TestServer_Source_Tailwind(t *testing.T) {
 	}
 }
 
+// A font of a package's sheet that Tailwind inlined is pointed at where dev
+// serves the package's files (#499).
+func TestServer_Source_TailwindPackageURLs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		app := fstest.MapFS{
+			"index.html":    {Data: []byte(`<link rel="stylesheet" href="/src/index.css">`)},
+			"src/index.css": {Data: []byte(`@import "greet"; @import "tailwindcss";`)},
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		styles := &fakeStyles{steps: make(chan step, 1)}
+		styles.steps <- step{css: `@font-face{src:url("udone-package:greet@1.0.0/files/font.woff2")}`}
+		s := &server{app: app, imports: &mapping{}, prefix: "/@udone/npm/", log: slog.New(slog.DiscardHandler), sheets: testSheets(ctx, styles, nil)}
+		defer func() { cancel(); s.sheets.wait() }()
+		w := httptest.NewRecorder()
+
+		s.source(w, httptest.NewRequest(http.MethodGet, "/src/index.css", nil))
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, `@font-face{src:url("/@udone/npm/greet@1.0.0/files/font.woff2")}`, w.Body.String())
+	})
+}
+
 func TestSheets_CSS(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

@@ -16,6 +16,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/localpkg"
+	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 // hostedSheetNamespace holds, in a join, the style sheets of packages, by
@@ -242,6 +243,20 @@ func (j sheetJoiner) packageSheet(file string) ([]byte, error) {
 		return nil, fmt.Errorf("%s in the cache does not match js.importmap.json; delete %s and build again", file, j.pkgDir)
 	}
 	return css, nil
+}
+
+// packageURLs is css, as Tailwind compiled the sheet written at name, with
+// each file of a package that a package's sheet it inlined names by url(),
+// such as a font, named where the output has it, as join rebases a url() of
+// a package's sheet it joins. The record must have the file, as tidy records
+// the files of the packages' sheets that a sheet Tailwind compiles @imports.
+func (j sheetJoiner) packageURLs(name string, css []byte) ([]byte, error) {
+	return tailwind.PackageURLs(css, func(file string) (string, error) {
+		if _, ok := j.made.Integrity[file]; !ok {
+			return "", fmt.Errorf("%s: Tailwind inlined a package's sheet that refers to %s, which js.importmap.json does not have; run udone tidy", name, file)
+		}
+		return relativeURL(path.Dir(name), j.dir+hostedPath(file)), nil
+	})
 }
 
 // absoluteURL reports whether a style sheet's url names what it names from
