@@ -89,6 +89,7 @@ type server struct {
 	app     fs.FS              // the same app, with its local packages, as appFS has them
 	plugins []string           // as package.json turns them on
 	imports *mapping
+	workers *importmap.WorkerBundler
 	prefix  string // where the package files are, as the import map has them
 	clients *hub
 	tests   *Tests        // nil but for udone test
@@ -99,7 +100,7 @@ type server struct {
 	// the page.
 	cssClasses sync.Map
 	// named holds, by each module served, the files it names relative to
-	// itself and the patterns of files it names (compat.ModuleFiles), as served
+	// itself and the patterns of files it names (reach.Module), as served
 	// last.
 	named sync.Map
 	globs sync.Map // module name to the patterns of its import.meta.glob calls
@@ -208,6 +209,12 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
 	}
+	s.workers = &importmap.WorkerBundler{
+		Compiler: c, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
+	}
+	if local {
+		s.workers.PkgDir = o.PkgDir
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
 	mux.HandleFunc("GET /@udone/client", func(w http.ResponseWriter, _ *http.Request) {
@@ -300,6 +307,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		page(w, r)
 	})
 	mux.HandleFunc("GET /src/", s.source)
+	mux.HandleFunc("GET "+workerPrefix, s.worker)
 	mux.HandleFunc("GET /"+localpkg.Prefix, s.source)
 	if o.Tests != nil {
 		s.handleTests(mux, o.Tests, prefix)
@@ -328,11 +336,14 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 				http.Error(w, "udone dev answers only to localhost or an IP address, not "+r.Host, http.StatusForbidden)
 				return
 			}
+			if o.Tests != nil && o.Tests.Bench {
+				isolate(w)
+			}
 			if route, ok := proxy.match(r.URL.Path); ok {
 				route.proxy.ServeHTTP(w, r)
 				return
 			}
-			if o.Tests != nil {
+			if o.Tests != nil && r.URL.Path != devToolsProbe {
 				// A module that fails fails its test file with no more said
 				// in the page than that it did not load.
 				f := &failures{ResponseWriter: w, log: o.Log, path: r.URL.Path}
@@ -655,6 +666,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.note(name, code)
+	code = s.pointWorkers(name, code)
 	if s.tests == nil { // a test is not hot
 		code = hot.WithContext("/@udone/client", "/"+name, code)
 	} else {
@@ -688,7 +700,7 @@ func (s *server) globPatterns() []string {
 	return all
 }
 
-// named is what a module names, as compat.ModuleFiles finds it.
+// named is what a module names, as reach.Module finds it.
 type named struct {
 	files, patterns []string
 }
@@ -696,7 +708,7 @@ type named struct {
 // note notes what the module at name, served as code, names relative to
 // itself, which referred then finds.
 func (s *server) note(name, code string) {
-	files, patterns := compat.ModuleFiles(name, code)
+	files, patterns := reach.Module(name, code)
 	s.named.Store(name, named{files: files, patterns: patterns})
 }
 
