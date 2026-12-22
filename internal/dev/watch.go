@@ -13,6 +13,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/localpkg"
+	"github.com/foalk-inc/udone/internal/site"
 	"github.com/foalk-inc/udone/internal/viteenv"
 	"github.com/foalk-inc/udone/internal/viteglob"
 	"github.com/fsnotify/fsnotify"
@@ -213,12 +214,18 @@ func (s *sources) name(file string) string {
 	return name
 }
 
-// tracked tells whether the file named name is index.html, an env file or a
+// tracked tells whether the file named name is a site's page, an env file or a
 // source under src or of a local package. The app's directory is watched for those beside src, so
 // it reports the other files there too, such as js.importmap.json, which dev
 // writes itself.
 func tracked(name string) bool {
-	return name == "index.html" || envFile(name) || (strings.HasPrefix(name, "src/") || isLocal(name)) && source(name)
+	return isPage(name) || envFile(name) || (strings.HasPrefix(name, "src/") || isLocal(name)) && source(name)
+}
+
+// isPage tells whether name is the page of a site, as index.html.
+func isPage(name string) bool {
+	_, ok := site.Name(name)
+	return ok
 }
 
 // envFile tells whether name is one of the env files dev reads.
@@ -270,13 +277,19 @@ func (s *sources) record(name string, info fs.FileInfo, changed func(name string
 }
 
 // scan walks src/, watches any directory not yet watched, and calls changed,
-// if not nil, for index.html, each env file and each source whose stamp
+// if not nil, for each site's page, each env file and each source whose stamp
 // differs from the last, and for each env file and source that went.
 func (s *sources) scan(changed func(name string)) {
 	s.failed = false
 	s.watch(".")
-	if info, err := fs.Stat(s.fsys, "index.html"); err == nil && !info.IsDir() {
-		s.record("index.html", info, changed)
+	names, err := site.Names(s.fsys)
+	if err != nil {
+		s.log.Debug("watch", "err", err)
+	}
+	for _, name := range names {
+		if info, err := fs.Stat(s.fsys, site.Page(name)); err == nil && !info.IsDir() {
+			s.record(site.Page(name), info, changed)
+		}
 	}
 	for _, name := range viteenv.Files("development") {
 		if info, err := fs.Stat(s.fsys, name); err == nil && !info.IsDir() {

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/foalk-inc/udone/internal/baseline"
+	"github.com/foalk-inc/udone/internal/site"
 
 	"github.com/foalk-inc/udone/internal/tsgo/lsp/lsproto"
 )
@@ -66,7 +67,7 @@ func (d *documents) handle(ctx context.Context, req *lsproto.RequestMessage) (an
 		}
 		return d.hover(ctx, uri, params.Position), true
 	case lsproto.MethodTextDocumentCodeLens:
-		if d.features == nil || relAppPath(d.app, uri.FileName()) != "index.html" {
+		if _, page := site.Name(relAppPath(d.app, uri.FileName())); d.features == nil || !page {
 			return []*lsproto.CodeLens{}, true
 		}
 		// Apart from the server's loop: it reads the whole app.

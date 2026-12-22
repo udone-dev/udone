@@ -16,6 +16,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/localpkg"
+	"github.com/foalk-inc/udone/internal/site"
 )
 
 // walkCache keeps the walk of the app at the start of dev in a file, so that
@@ -80,6 +81,9 @@ func (c walkCache) leftOut(appDir, root, path string) bool {
 		if root == appDir {
 			return true
 		}
+	}
+	if root == appDir && site.Reserved(rel) {
+		return true
 	}
 	return path == c.cacheDir || slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
 		return part == "node_modules" || strings.HasPrefix(part, ".") && part != "."

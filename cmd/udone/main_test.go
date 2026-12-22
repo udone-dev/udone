@@ -147,6 +147,14 @@ func TestParse(t *testing.T) {
 				shot: shotConfig{routes: []string{"/", "/milestones"}, out: "shots", width: 375, height: 800, scale: 2, dark: true, build: true},
 			},
 		},
+		"build of one page": {
+			args: []string{"build", filepath.Join("my-app", "docs.index.html")},
+			want: config{command: "build", app: "my-app", page: "docs.index.html", base: "/", cache: "/cache", minAge: 24 * time.Hour},
+		},
+		"shot of one page": {
+			args: []string{"shot", "docs.index.html", "/guide"},
+			want: config{command: "shot", app: ".", page: "docs.index.html", cache: "/cache", minAge: 24 * time.Hour, shot: shotConfig{routes: []string{"/guide"}, width: 1280, height: 800, scale: 2}},
+		},
 		"shot, not a route":         {args: []string{"shot", "/", "milestones"}, wantErr: `"milestones" is not a route`},
 		"shot at no width":          {args: []string{"shot", "-width", "0", "/"}, wantErr: "-width and -height must be above 0"},
 		"shot at no scale":          {args: []string{"shot", "-scale", "0", "/"}, wantErr: "-scale must be above 0"},
@@ -170,6 +178,24 @@ func TestParse(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestConfig_Sites(t *testing.T) {
+	app := t.TempDir()
+	for _, page := range []string{"index.html", "docs.index.html"} {
+		require.NoError(t, os.WriteFile(filepath.Join(app, page), nil, 0o644))
+	}
+
+	all, err := config{}.sites(app)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", "docs"}, all)
+
+	one, err := config{page: "docs.index.html", out: "x"}.sites(app)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs"}, one)
+
+	_, err = config{out: "x"}.sites(app)
+	assert.ErrorContains(t, err, "udone build -out DIR docs.index.html", "one directory cannot hold two sites")
 }
 
 // The help lists the commands in their groups, the app's steps first and env

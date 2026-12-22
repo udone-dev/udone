@@ -81,6 +81,7 @@ import (
 	"github.com/foalk-inc/udone/internal/offline"
 	"github.com/foalk-inc/udone/internal/prerender"
 	"github.com/foalk-inc/udone/internal/scaffold"
+	"github.com/foalk-inc/udone/internal/site"
 	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/testrun"
 	"github.com/foalk-inc/udone/internal/tidy"
@@ -155,6 +156,9 @@ Environment:
                  for developing udone
 
 DIR is the app, the current directory by default. Flags come before it.
+An app has a page for each subdomain: index.html, and docs.index.html for
+docs.example.com. dev, build and shot take one page, as DIR/docs.index.html,
+in place of DIR.
 Run "udone <command> -h" for a command's own flags. Docs: https://docs.udone.dev
 `
 }
@@ -172,6 +176,7 @@ var commands = []string{"new", "dev", "build", "check", "test", "shot", "env", "
 type config struct {
 	command, app, cache, cdn, addr, out, template          string
 	baseline, run, base                                    string
+	page                                                   string // the page of one site, as docs.index.html; "" for every site's
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
@@ -387,7 +392,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "env":
 		own.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
-		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
+		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist, and DIR/docs.dist for docs.index.html)")
 		own.StringVar(&cfg.base, "base", "/", "the path the output is served at, as /app/; ./ writes URLs relative to index.html")
 	case "new":
 		own.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
@@ -438,6 +443,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		}
 		cfg.app = "."
 	}
+	if cfg.command == "dev" || cfg.command == "build" {
+		cfg.app, cfg.page = site.Split(cfg.app)
+	}
 	if cfg.cache == "" {
 		return config{}, errors.New("no cache directory: set -cache or UDONE_CACHE")
 	}
@@ -486,7 +494,7 @@ func shoot(ctx context.Context, cfg config, appDir, cacheDir string, d *dev.Opti
 		return err
 	}
 	return testrun.Shot(ctx, testrun.ShotOptions{
-		Dev: d, Built: filepath.Join(appDir, "dist"), Routes: cfg.shot.routes, Out: out,
+		Dev: d, Built: filepath.Join(appDir, site.Out(cfg.site())), Routes: cfg.shot.routes, Out: out,
 		Width: cfg.shot.width, Height: cfg.shot.height, Scale: cfg.shot.scale, Dark: cfg.shot.dark,
 		Browser: b, Verbose: cfg.verbose, Log: os.Stderr,
 	})
@@ -542,7 +550,8 @@ func parseTest(cfg config, args []string) (config, error) {
 func parseShot(cfg config, args []string) (config, error) {
 	cfg.app = "."
 	if len(args) > 0 && !strings.HasPrefix(args[0], "/") {
-		cfg.app, args = args[0], args[1:]
+		cfg.app, cfg.page = site.Split(args[0])
+		args = args[1:]
 	}
 	for _, route := range args {
 		if !strings.HasPrefix(route, "/") {
@@ -562,6 +571,31 @@ func parseShot(cfg config, args []string) (config, error) {
 		return config{}, errors.New("no cache directory: set -cache or UDONE_CACHE")
 	}
 	return cfg, nil
+}
+
+// site is the name of the site of cfg.page, the apex if no page is given.
+func (cfg config) site() string {
+	name, _ := site.Name(cfg.page)
+	return name
+}
+
+// sites are the names of the sites build writes: that of cfg.page, or those
+// of every page the app at appDir has.
+func (cfg config) sites(appDir string) ([]string, error) {
+	if cfg.page != "" {
+		return []string{cfg.site()}, nil
+	}
+	names, err := site.Names(os.DirFS(appDir))
+	if err != nil {
+		return nil, err
+	}
+	if len(names) > 1 && cfg.out != "" {
+		return nil, fmt.Errorf("-out takes the output of one page, and the app has %d: name one, as udone build -out DIR %s", len(names), site.Page(names[1]))
+	}
+	if len(names) == 0 {
+		names = []string{""} // Build says that index.html is missing
+	}
+	return names, nil
 }
 
 // dirArg is how the usage of command names the app's directory.
@@ -837,11 +871,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		return nil
 	case "build":
-		out := cfg.out
-		if out == "" {
-			out = filepath.Join(appDir, "dist")
-		}
-		outDir, err := filepath.Abs(out)
+		sites, err := cfg.sites(appDir)
 		if err != nil {
 			return err
 		}
@@ -860,30 +890,47 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
-		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, experiments.On(experiment.Prerender), packages, declared.JSR())
-		if err != nil {
-			return err
-		}
-		for _, w := range warnings {
-			fmt.Fprintf(os.Stderr, "warning: %s\n", w)
-		}
-		if experiments.On(experiment.Prerender) {
-			if err := prerenderPages(ctx, outDir, cfg.base, cacheDir, runtime, declared.Udone.Prerender); err != nil {
+		var leftOut []string // of every site
+		for i, name := range sites {
+			out := cfg.out
+			if out == "" {
+				out = filepath.Join(appDir, site.Out(name))
+			}
+			outDir, err := filepath.Abs(out)
+			if err != nil {
 				return err
 			}
-		}
-		sources, err := build.WriteCSP(outDir)
-		if err != nil {
-			return err
+			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, experiments.On(experiment.Prerender), packages, declared.JSR())
+			if err != nil {
+				return err
+			}
+			for _, w := range warnings {
+				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+			}
+			if experiments.On(experiment.Prerender) {
+				if err := prerenderPages(ctx, outDir, cfg.base, cacheDir, runtime, declared.Udone.Prerender); err != nil {
+					return err
+				}
+			}
+			sources, err := build.WriteCSP(outDir)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("built %s\n", outDir)
+			fmt.Printf("Content-Security-Policy: script-src %s (in udone/csp.json)\n", strings.Join(sources, " "))
+			if i == 0 {
+				leftOut = left
+			} else {
+				leftOut = slices.DeleteFunc(leftOut, func(file string) bool { return !slices.Contains(left, file) })
+			}
 		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 		if err != nil {
 			return err
 		}
 		warn(record.Production.Slow)
-		fmt.Printf("built %s\n", outDir)
-		fmt.Printf("Content-Security-Policy: script-src %s (in udone/csp.json)\n", strings.Join(sources, " "))
-		if len(leftOut) > 0 {
+		// One page of several does not tell what the others refer to.
+		if len(leftOut) > 0 && cfg.page == "" {
 			fmt.Println(leftOutNote(leftOut))
 		}
 		return nil
@@ -923,7 +970,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			watched = opening
 		}
 		served := dev.Options{
-			Compiler: development, Production: production, Styles: watched, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir,
+			Compiler: development, Production: production, Styles: watched, Tailwind: pin, Fetcher: client, AppDir: appDir, Site: cfg.site(), CacheDir: cacheDir,
 			PkgDir: pkgDir, LockID: lockID, Packages: packages, Declared: declared,
 			// The server's own log: only what goes wrong, such as a module
 			// that does not compile.
@@ -1002,7 +1049,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: development, Production: production, Styles: watched, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			Compiler: development, Production: production, Styles: watched, Tailwind: pin, Fetcher: client, AppDir: appDir, Site: cfg.site(), CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 			Check: checkApp, Out: os.Stdout, WalkCache: filepath.Join(cacheDir, "walks", appKey+".json"), WalkKey: walkKey(h),
 		})

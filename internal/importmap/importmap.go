@@ -300,15 +300,45 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 			return nil, unknownPlugin(plugin)
 		}
 	}
-	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, jsr, plugins, nil, false, nil)
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, jsr, plugins, nil, false, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, jsr, plugins, nil, true, nil)
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, jsr, plugins, nil, true, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	return &Record{Plugins: plugins, Map: *developed, Production: *produced}, nil
+}
+
+// onlySite is one site of an app that has several, and the style sheets its
+// page links, relative to the app.
+type onlySite struct {
+	name   string
+	sheets []string
+}
+
+// MakeSite is r's production map for the site named name alone, whose page
+// links sheets: r is the record of the whole app, of which the site reaches a
+// part, and a page must not load what only another site needs. The rest is as
+// for Make. What the site needs and r does not have, or has with another
+// hash, is an error that says to run tidy.
+func (r *Record) MakeSite(ctx context.Context, production compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, name string, sheets []string) (*Map, error) {
+	made, err := makeMap(ctx, production, compat.Real(appDir), compat.Real(pkgDir), packages, jsr, r.Plugins, nil, true, nil, &onlySite{name, sheets})
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for file, hash := range made.Integrity {
+		if r.Production.Integrity[file] != hash {
+			missing = append(missing, file)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return nil, fmt.Errorf("js.importmap.json does not cover %s; run udone tidy", strings.Join(missing, ", "))
+	}
+	return made, nil
 }
 
 // MakeTests is the development map of Make for the app with its tests, the
@@ -322,7 +352,7 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, plugins, tests []string) (made *Map, skipped map[string]error, err error) {
 	tests = slices.Clone(tests)
 	for {
-		made, err = makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, nil, false, tests)
+		made, err = makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, nil, false, tests, nil)
 		var at *FileError
 		if errors.As(err, &at) && slices.Contains(tests, at.File) {
 			if skipped == nil {
@@ -373,7 +403,8 @@ func buildError(appDir, dir string, msg api.Message) error {
 // "production" or not. Only the production map lists what to preload, since
 // only build declares it. An app import of a barrel walks through its
 // wrapper, unless published names the specifier: those load as published.
-func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, plugins, published []string, production bool, tests []string) (*Map, error) {
+// of, if not nil, is the site to walk alone.
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, jsr map[string]string, plugins, published []string, production bool, tests []string, of *onlySite) (*Map, error) {
 	// The alias applies to every importer, packages too.
 	if err := npm.CheckJSRNames(jsr, packages); err != nil {
 		return nil, err
@@ -383,6 +414,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		conditions, define = nil, map[string]string{"process.env.NODE_ENV": `"production"`}
 	}
 	starts, err := Entries(appDir)
+	if of != nil {
+		starts, err = SiteEntries(appDir, of.name)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -401,6 +435,12 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	sheets, err := sheetEntries(appDir)
 	if err != nil {
 		return nil, err
+	}
+	if of != nil {
+		sheets = slices.DeleteFunc(sheets, func(e api.EntryPoint) bool {
+			rel, err := filepath.Rel(appDir, e.InputPath)
+			return err != nil || !slices.Contains(of.sheets, filepath.ToSlash(rel))
+		})
 	}
 	type found struct {
 		barrel *Barrel
@@ -513,7 +553,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	if len(shared) > 0 {
-		return makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, append(shared, published...), production, tests)
+		return makeMap(ctx, c, appDir, pkgDir, packages, jsr, plugins, append(shared, published...), production, tests, of)
 	}
 	var meta metafile
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {

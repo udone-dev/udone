@@ -385,8 +385,8 @@ func TestServer_WarnLinks(t *testing.T) {
 	}
 	page := []byte(`<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/styles.css">`)
 
-	s.warnLinks(page)
-	s.warnLinks(page)
+	s.warnLinks(s.app, page)
+	s.warnLinks(s.app, page)
 
 	assert.Equal(t, 2, strings.Count(logged.String(), "level=WARN"), logged.String())
 	assert.Equal(t, 1, strings.Count(logged.String(), "index.html links /manifest.webmanifest, which is at public/manifest.webmanifest"), logged.String())

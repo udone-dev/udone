@@ -38,7 +38,7 @@ console.log(posts, logos, pages);`,
 		_, err = importmap.Write(recordPath, &made)
 		require.NoError(t, err)
 		out := filepath.Join(app, "dist")
-		_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, packageTree(t, app, nil), "", made.Lock, plugins, "/", false, nil, nil)
+		_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", made.Lock, plugins, "/", false, nil, nil)
 		return out, err
 	}
 

@@ -30,12 +30,13 @@ import (
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/localpkg"
+	"github.com/foalk-inc/udone/internal/site"
 )
 
 // HiddenAppPath reports whether a slash-separated path relative to the app
 // directory stays out of built output and the dev server's static files: what
 // udone and the tools before it, such as Vite and the package managers, read
-// to build the app.
+// to build the app, and the pages and outputs of its other sites.
 func HiddenAppPath(slashRel string) bool {
 	lower := strings.ToLower(slashRel)
 	switch lower {
@@ -48,6 +49,9 @@ func HiddenAppPath(slashRel string) bool {
 	}
 	if strings.HasPrefix(lower, "vite.config.") && !strings.Contains(lower, "/") {
 		return true // vite.config.ts and the like
+	}
+	if top, _, _ := strings.Cut(slashRel, "/"); site.Reserved(top) {
+		return true
 	}
 	for _, part := range strings.Split(slashRel, "/") {
 		if strings.HasPrefix(part, ".") && part != "." {
