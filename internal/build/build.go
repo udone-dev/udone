@@ -40,8 +40,11 @@ type styleCompiler interface {
 	Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 }
 
-// Build writes the app as static files into outDir, for any static host and
-// any base path: every URL it writes is relative. The packages are written
+// Build writes the app as static files into outDir, for a static host that
+// serves them below base (see Base): the URLs index.html has of the files
+// build writes start with base, so that they name the same files whatever
+// page of the app a host answers with index.html, as a host with a
+// single-page-application fallback does for /blog/a-post. The packages are written
 // into outDir too, minified, from the unpacked tree in pkgDir, and load
 // through the production import map recorded in js.importmap.json, which
 // Build only reads; it must have been made from the js.lock named lockID and
@@ -61,7 +64,7 @@ type styleCompiler interface {
 //
 // It returns what the user should know of the build that did not stop it,
 // and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string, prerender bool) (warnings, leftOut []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, prerender bool) (warnings, leftOut []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -112,7 +115,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	// fails: then the walk's error comes first, as it would without the
 	// bundle, and nothing is written before the record is checked.
 	files := compat.NewResolver(appDir) // the bundle's, the walk's and the copy's
-	viteEnv, envErr := viteenv.New(appDir, "production")
+	viteEnv, envErr := viteenv.New(appDir, "production", base)
 	env := rewriter{env: viteEnv, app: os.DirFS(appDir)}
 	var scripts *bundled
 	bundleErr := envErr
@@ -156,12 +159,13 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err != nil {
 		return nil, nil, err
 	}
-	packageURL := func(file string) string { return href(dir + file) }
-	head, err := withoutPreloadedHashes(packages).Head(packageURL, own.url, "production")
+	packageURL := func(file string) string { return href(base, dir+file) }
+	ownURL := func(path string) string { return own.url(base, path) }
+	head, err := withoutPreloadedHashes(packages).Head(packageURL, ownURL, "production")
 	if err != nil {
 		return nil, nil, err
 	}
-	head += preloads(packageURL, scripts, packages, own)
+	head += preloads(base, packageURL, scripts, packages, own)
 	sheetOf := func(specifier string) (url, integrity string, ok bool) {
 		file, integrity, ok := packages.Style(specifier)
 		return packageURL(file), integrity, ok
@@ -194,7 +198,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		}
 		return minifiedSheet(name, css)
 	}
-	leftOut, err = copyApp(ctx, styles, env, files, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, prerender)
+	leftOut, err = copyApp(ctx, styles, env, files, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base, prerender)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -229,9 +233,9 @@ func pageLinks(appDir string) (warnings []string, err error) {
 // which the record lists with their hashes, so that the browser need not find
 // them one import at a time. That includes udone's own modules, the wrappers
 // of barrels, and the CommonJS files, which hostPackages made modules; those
-// the record lists to fetch. packageURL gives the URL of a package file. The
-// page's own scripts need no preload.
-func preloads(packageURL func(file string) string, scripts *bundled, made *importmap.Map, own ownModules) string {
+// the record lists to fetch. packageURL gives the URL of a package file, and
+// the others start with base. The page's own scripts need no preload.
+func preloads(base string, packageURL func(file string) string, scripts *bundled, made *importmap.Map, own ownModules) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
 		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(href) + `"`)
@@ -241,10 +245,10 @@ func preloads(packageURL func(file string) string, scripts *bundled, made *impor
 		b.WriteString(">")
 	}
 	if !slices.Contains(slices.Collect(maps.Values(scripts.entries)), scripts.script) {
-		link(href(scripts.script), "")
+		link(href(base, scripts.script), "")
 	}
 	for _, specifier := range slices.Sorted(maps.Keys(made.Barrels)) {
-		link(own.url(importmap.BarrelPath(specifier)), "")
+		link(own.url(base, importmap.BarrelPath(specifier)), "")
 	}
 	for _, file := range made.Preload {
 		link(packageURL(file), made.Integrity[file])
@@ -283,18 +287,43 @@ func builtName(name string) string {
 // files, such as importmap.BarrelPath, to the name it is written as.
 type ownModules map[string]string
 
-// url is the URL of the module at path, relative to the page.
-func (o ownModules) url(path string) string {
-	return href(udone + "/" + o[path])
+// url is the URL the page has of the module at path (see href).
+func (o ownModules) url(base, path string) string {
+	return href(base, udone+"/"+o[path])
 }
 
-// href is the URL, relative to the page, of the file at name, relative to
-// the output. It is name as it is: the paths udone chooses have no @ (see
-// hostedPath), and a package's own file keeps its name, as logo@2x.png, so
-// that the URL is the one the package's own imports ask for. Written another
-// way, as %40, the browser would hold the module twice and run it twice.
-func href(name string) string {
-	return "./" + name
+// href is the URL the page has of the file at name, relative to the output:
+// base, as Base gives it, then name as it is. The paths udone chooses have
+// no @ (see hostedPath), and a package's own file keeps its name, as
+// logo@2x.png, so that the URL is the one the package's own imports ask for.
+// Written another way, as %40, the browser would hold the module twice and
+// run it twice.
+func href(base, name string) string {
+	return base + name
+}
+
+// windowsPath matches the start of a Windows path, as C:/.
+var windowsPath = regexp.MustCompile(`^[A-Za-z]:[/\\]`)
+
+// Base is where a host serves the output, as udone build -base gives it,
+// made what Build takes: "/" for the root of the host, a path below it with
+// a trailing slash, as "/app/", or "./" for URLs relative to index.html,
+// which name the files only from a page at the top of the output.
+func Base(given string) (string, error) {
+	switch {
+	case given == "." || given == "./":
+		return "./", nil
+	case windowsPath.MatchString(given):
+		return "", fmt.Errorf("-base %q is a path of this computer, not of the host: Git Bash makes /app/ one; set MSYS_NO_PATHCONV=1 for the command", given)
+	case !strings.HasPrefix(given, "/") || strings.HasPrefix(given, "//"):
+		return "", fmt.Errorf("-base %q: give the path the output is served at, starting with /, as /app/, or ./ for URLs relative to the page", given)
+	case strings.ContainsAny(given, "?#%\"<>' \t") || slices.Contains(strings.Split(given, "/"), "..") || slices.Contains(strings.Split(given, "/"), "."):
+		return "", fmt.Errorf("-base %q is not a plain URL path: leave out a query, a fragment, escapes, . and .., spaces and quotes", given)
+	}
+	if !strings.HasSuffix(given, "/") {
+		given += "/"
+	}
+	return given, nil
 }
 
 // writeModules writes udone's own modules: a module per style sheet a
@@ -364,9 +393,9 @@ func ownPath(path string) string {
 // It returns what it left out at the top of the app, a directory with a
 // trailing /, but for what udone and the tools before it read
 // (compat.HiddenAppPath): the user may have meant the page to have it.
-func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, prerender bool) ([]string, error) {
+func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string, prerender bool) ([]string, error) {
 	c := &copier{
-		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: os.DirFS(appDir),
+		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: os.DirFS(appDir), base: base,
 		written: map[string]string{}, reserved: map[string]string{}, done: map[string]copied{},
 	}
 	for name := range scripts.files {
@@ -418,6 +447,8 @@ type copier struct {
 	joiner         sheetJoiner
 	appDir, outDir string
 	app            fs.FS
+	// base starts the URLs the page has of the files build writes (see href).
+	base string
 	// written holds each file written, relative to the output, with the app
 	// file it came from, or "" for one udone made.
 	written map[string]string
@@ -503,7 +534,7 @@ func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifie
 				}
 				if moved.file != "" {
 					faces[sheet] = moved
-					href, integrity = rest.href(), rest.integrity
+					href, integrity = rest.href(c.base), rest.integrity
 				}
 			}
 			if href != "" {
@@ -516,7 +547,7 @@ func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifie
 			if !ok {
 				built = sheet
 			}
-			head += `<link rel="stylesheet" href="` + html.EscapeString(href(built)) + `">`
+			head += `<link rel="stylesheet" href="` + html.EscapeString(href(c.base, built)) + `">`
 		}
 	}
 	var faceSheets []writtenSheet // the @font-face rules of the sheets the page loads, in its order
@@ -524,14 +555,14 @@ func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifie
 		if face, ok := faces[sheet]; ok {
 			delete(faces, sheet) // linked once, at its first place
 			faceSheets = append(faceSheets, face)
-			head += `<link rel="preload" as="style"` + face.attributes() + `>`
+			head += `<link rel="preload" as="style"` + face.attributes(c.base) + `>`
 		}
 	}
-	built, err := builtPage(page, head, hashed)
+	built, err := builtPage(page, head, hashed, c.base)
 	if err != nil {
 		return nil, err
 	}
-	built = faceLinks(built, faceSheets)
+	built = faceLinks(built, faceSheets, c.base)
 	c.done["index.html"] = copied{content: []byte(built)}
 	return wrote, c.write("index.html", "index.html", c.done["index.html"])
 }
@@ -782,12 +813,13 @@ func clearOut(appDir, outDir string) error {
 	return os.MkdirAll(outDir, 0o755)
 }
 
-// builtPage inserts head and makes the page's own root-relative URLs
-// relative, pointing those of hashed, the entries and style sheets, at the
-// files named by their content, however the page writes them. It rewrites the
-// src and href of the page's tags, as importmap.PageEntries reads them, not
-// text that looks like one, as in a script.
-func builtPage(page, head string, hashed map[string]string) (string, error) {
+// builtPage inserts head and starts the page's own root-relative URLs with
+// base (see href), pointing those of hashed, the entries and style sheets, at
+// the files named by their content, however the page writes them; its other
+// relative URLs it leaves as they are. It rewrites the src and href of the
+// page's tags, as importmap.PageEntries reads them, not text that looks like
+// one, as in a script.
+func builtPage(page, head string, hashed map[string]string, base string) (string, error) {
 	if !strings.Contains(page, "<!-- importmap -->") {
 		return "", errors.New(`index.html has no <!-- importmap --> marker; add <!-- importmap --> inside <head>, before any <script type="module">`)
 	}
@@ -801,9 +833,9 @@ func builtPage(page, head string, hashed map[string]string) (string, error) {
 		}
 		var to string
 		if file, ok := compat.ResolveURL("index.html", html.UnescapeString(url)); ok && hashed[file] != "" {
-			to = href(hashed[file])
+			to = href(base, hashed[file])
 		} else if root, ok := strings.CutPrefix(url, "/"); ok && root != "" && root[0] != '/' {
-			to = href(builtName(root))
+			to = href(base, builtName(root))
 		} else {
 			continue // relative already, or another origin's
 		}
@@ -912,18 +944,19 @@ type writtenSheet struct {
 	integrity string
 }
 
-// href is the URL of the sheet, relative to the page, or "" if there is none.
-func (f writtenSheet) href() string {
+// href is the URL the page has of the sheet (see href), or "" if there is
+// none.
+func (f writtenSheet) href(base string) string {
 	if f.file == "" {
 		return ""
 	}
-	return href(f.file)
+	return href(base, f.file)
 }
 
 // attributes are the href of the sheet's link and, with an integrity, the
 // attributes that make the browser check it.
-func (f writtenSheet) attributes() string {
-	a := ` href="` + html.EscapeString(f.href()) + `"`
+func (f writtenSheet) attributes(base string) string {
+	a := ` href="` + html.EscapeString(f.href(base)) + `"`
 	if f.integrity != "" {
 		a += ` integrity="` + html.EscapeString(f.integrity) + `" crossorigin="anonymous"`
 	}
@@ -975,10 +1008,10 @@ var bodyEnd = regexp.MustCompile(`(?i)</body\s*>`)
 // the head's sheets would have, and each face is ready to load as early as
 // it was in them. The links need no script, so a Content-Security-Policy that
 // allows no inline script or style lets them through.
-func faceLinks(page string, sheets []writtenSheet) string {
+func faceLinks(page string, sheets []writtenSheet, base string) string {
 	var links strings.Builder
 	for _, face := range sheets {
-		links.WriteString(`<link rel="stylesheet"` + face.attributes() + `>`)
+		links.WriteString(`<link rel="stylesheet"` + face.attributes(base) + `>`)
 	}
 	// Each comment is blanked, keeping the page's length, so that an end tag
 	// in one is not taken for the body's.

@@ -33,6 +33,10 @@ import (
 // Options say what to prerender and with which browser.
 type Options struct {
 	OutDir string // the built app
+	// Base is the path the app is built to be served at, as udone build
+	// -base gives it: "/", or "" for it, a path such as "/app/", or "./"
+	// for URLs relative to the page. The app is served there to render.
+	Base string
 	// Paths are pages to render though no link may reach them, as "/404".
 	Paths []string
 	// RendersInPlace says that the app draws in place of what its element
@@ -103,8 +107,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if err != nil {
 		return rep, err
 	}
-	origin := "http://" + ln.Addr().String()
-	srv := &http.Server{Handler: site{dir: o.OutDir, shell: string(content)}, ReadHeaderTimeout: 10 * time.Second}
+	// The pages are rendered at the app's path, which the links are read
+	// against.
+	root := o.root()
+	at := "http://" + ln.Addr().String() + root
+	srv := &http.Server{Handler: below(root, site{dir: o.OutDir, shell: string(content)}), ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	defer func() {
@@ -121,8 +128,8 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, nil
 	}
 	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
-		return render(ctx, b, origin+p, s.mounts)
-	}, origin, o.OutDir)
+		return render(ctx, b, at+p, s.mounts)
+	}, at, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
 	// a warning, not a failed build.
 	if err := b.Stop(); err != nil {
@@ -214,13 +221,46 @@ func isFile(dir, p string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// root is the path the app is served at, without its trailing slash: "" for
+// the root of the host, and for URLs relative to the page.
+func (o Options) root() string {
+	if !strings.HasPrefix(o.Base, "/") {
+		return ""
+	}
+	return strings.TrimSuffix(o.Base, "/")
+}
+
+// below serves h at the path root, as "/app", to which the paths h is given
+// are relative; elsewhere, nothing.
+func below(root string, h http.Handler) http.Handler {
+	if root == "" {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := strings.CutPrefix(r.URL.Path, root)
+		if !ok || (p != "" && p[0] != '/') {
+			http.NotFound(w, r)
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL.Path, r2.URL.RawPath = "/"+strings.TrimPrefix(p, "/"), ""
+		h.ServeHTTP(w, r2)
+	})
+}
+
 // write writes each page that rendered into its file, and each that did not
 // as it was built, with a warning.
 func write(o Options, s shell, results []crawled, rep *Report) error {
-	takeOver := ""
+	takeOver, takeOverURL := "", ""
 	if !o.RendersInPlace {
 		sum := sha256.Sum256([]byte(takeOverScript))
 		takeOver = "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
+		// From a path, as the build's URLs: a host may answer with the
+		// page at / for a page deeper down.
+		takeOverURL = takeOver
+		if strings.HasPrefix(o.Base, "/") {
+			takeOverURL = o.Base + takeOver
+		}
 	}
 	for _, c := range results {
 		file, depth, err := outputFile(c.path)
@@ -242,7 +282,7 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(s.write(depth, r, takeOver)), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(s.write(depth, r, takeOverURL)), 0o644); err != nil {
 			return err
 		}
 	}

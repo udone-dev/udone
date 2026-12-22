@@ -469,7 +469,7 @@ export const number = /* @__PURE__ */ make("number-mark");`,
 	apptest.Write(t, filepath.Join(tree, "z", "package.json"), `{"name":"z","sideEffects":false}`)
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, tree, "", made.Lock, made.Plugins, false)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, tree, "", made.Lock, made.Plugins, "/", false)
 
 	require.NoError(t, err)
 	found, err := filepath.Glob(filepath.Join(out, udone, "npm", "????????", "z", "1.0.0", "index.js"))
@@ -505,7 +505,7 @@ func TestBuild_TreeShakingInlineScript(t *testing.T) {
 	tree := packageTree(t, app, map[string]string{"z@1.0.0/index.js": `export const z = { string() {}, number() {} };`})
 	apptest.Write(t, filepath.Join(tree, "z", "package.json"), `{"name":"z","sideEffects":false}`)
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), tree, "", made.Lock, made.Plugins, false)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), tree, "", made.Lock, made.Plugins, "/", false)
 
 	assert.ErrorContains(t, err, `index.html imports "z" in a <script type="module"> of its own, which build does not read`)
 }

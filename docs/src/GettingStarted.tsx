@@ -74,7 +74,8 @@ export default function GettingStarted() {
       <CodeBlock code={app} label="Directory layout" />
       <p>
         The entry point is the module <code>index.html</code> loads. Refer to files from the app
-        root, as <code>/src/main.tsx</code>; <code>build</code> makes these URLs relative.
+        root, as <code>/src/main.tsx</code>; <code>build</code> points these URLs at the files it
+        writes.
       </p>
 
       <h2>4. Imports and styles</h2>

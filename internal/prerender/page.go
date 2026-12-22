@@ -10,17 +10,26 @@ import (
 	"strings"
 )
 
-// pageLink is the path of the page a link of the page at origin points at,
-// as the browser resolved it, such as "/about": a link to another origin, or
-// to a file of a kind that is not a page, such as /logo.svg, is none. The
-// path is escaped as in a URL; its query and fragment are left out, so a
-// link to a part of a page is a link to the page.
-func pageLink(href, origin string) (string, bool) {
+// pageLink is the path of the page a link of the app at the URL at, an
+// origin and the path the app is served at, if any, points at, as the
+// browser resolved it, such as "/about", relative to the app's path: a link
+// to another origin or out of that path, or to a file of a kind that is not
+// a page, such as /logo.svg, is none. The path is escaped as in a URL; its
+// query and fragment are left out, so a link to a part of a page is a link
+// to the page.
+func pageLink(href, at string) (string, bool) {
 	u, err := url.Parse(href)
-	if err != nil || u.Scheme+"://"+u.Host != origin {
+	if err != nil {
 		return "", false
 	}
-	return pagePath(u.EscapedPath())
+	p, ok := strings.CutPrefix(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+	if !ok || (p != "" && p[0] != '/') {
+		return "", false
+	}
+	if p == "" {
+		p = "/"
+	}
+	return pagePath(p)
 }
 
 // pagePath is p as udone renders it: absolute, cleaned, without a trailing
@@ -117,8 +126,9 @@ type rendered struct {
 // write is the HTML of the page depth directories below the output: the
 // shell, with its own URLs pointed at the same files from there, and with
 // r's content in its elements. takeOver, unless it is "", is the URL of
-// the script, from the output, that removes the content once the app draws
-// its own; it is for frameworks that add to what an element holds.
+// the script, from the output or from the root of the host, that removes the
+// content once the app draws its own; it is for frameworks that add to what
+// an element holds.
 func (s shell) write(depth int, r rendered, takeOver string) string {
 	page := relocate(s.page, depth)
 	for _, id := range s.mounts {
@@ -130,7 +140,7 @@ func (s shell) write(depth int, r rendered, takeOver string) string {
 	}
 	if takeOver != "" && len(r.Mounts) > 0 {
 		if i := moduleScript.FindStringIndex(page); i != nil {
-			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(relativeTo(depth, takeOver)) + `"></script>` + page[i[0]:]
+			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
 	}
 	if titles := titleElement.FindAllStringIndex(page, -1); len(titles) == 1 && r.Title != "" {
@@ -164,7 +174,9 @@ func fill(page, id, content string, marked bool) string {
 // relocate points the relative URLs of page, those of its src and href
 // attributes and of its import map, at the same files from depth
 // directories below: ./src/main.js becomes ../src/main.js one directory
-// down. A page with a <base> keeps its URLs, which resolve against that.
+// down, as build writes them with -base ./. A page with a <base> keeps its
+// URLs, which resolve against that, and a URL from the root of the host, as
+// build writes them by default, needs no change.
 func relocate(page string, depth int) string {
 	if depth == 0 || baseTag.MatchString(page) {
 		return page
@@ -180,6 +192,16 @@ func relocate(page string, depth int) string {
 		}
 		return m[1] + m[2] + relativeTo(depth, m[3]) + m[4]
 	})
+}
+
+// fromPage is the URL, from depth directories below the output, of the file
+// at u: a path from the root of the host as it is, else relative to the
+// output.
+func fromPage(depth int, u string) string {
+	if strings.HasPrefix(u, "/") {
+		return u
+	}
+	return relativeTo(depth, u)
 }
 
 // relativeTo is the URL, from depth directories below, of the file at the

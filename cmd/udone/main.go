@@ -166,7 +166,7 @@ var commands = []string{"new", "dev", "build", "check", "test", "shot", "env", "
 
 type config struct {
 	command, app, cache, cdn, addr, out, template          string
-	baseline, run                                          string
+	baseline, run, base                                    string
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
@@ -365,6 +365,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
 		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
+		own.StringVar(&cfg.base, "base", "/", "the path the output is served at, as /app/; ./ writes URLs relative to index.html")
 	case "new":
 		own.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
 	}
@@ -390,6 +391,13 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	}
 	if cfg.command == "shot" {
 		return parseShot(cfg, set.Args())
+	}
+	if cfg.command == "build" {
+		base, err := build.Base(cfg.base)
+		if err != nil {
+			return config{}, fmt.Errorf("udone build: %w", err)
+		}
+		cfg.base = base
 	}
 	if set.NArg() > 1 {
 		return config{}, fmt.Errorf("udone %s: one directory at most, and flags before it", cfg.command)
@@ -766,7 +774,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
-		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, experiments.On(experiment.Prerender))
+		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, experiments.On(experiment.Prerender))
 		if err != nil {
 			return err
 		}
@@ -774,7 +782,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 		}
 		if experiments.On(experiment.Prerender) {
-			if err := prerenderPages(ctx, outDir, cacheDir, runtime, declared.Udone.Prerender); err != nil {
+			if err := prerenderPages(ctx, outDir, cfg.base, cacheDir, runtime, declared.Udone.Prerender); err != nil {
 				return err
 			}
 		}
@@ -965,14 +973,14 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 	return o, nil
 }
 
-// prerenderPages renders the pages of the app built into outDir into their
-// HTML: the prerender experiment.
-func prerenderPages(ctx context.Context, outDir, cacheDir, runtime string, paths []string) error {
+// prerenderPages renders the pages of the app built into outDir, to be
+// served at base, into their HTML: the prerender experiment.
+func prerenderPages(ctx context.Context, outDir, base, cacheDir, runtime string, paths []string) error {
 	b, err := browserOptions("build", cacheDir)
 	if err != nil {
 		return err
 	}
-	o := prerender.Options{OutDir: outDir, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), Browser: b}
+	o := prerender.Options{OutDir: outDir, Base: base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	if err != nil {
