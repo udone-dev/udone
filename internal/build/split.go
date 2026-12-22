@@ -1,6 +1,7 @@
 package build
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -354,9 +355,10 @@ func jsString(s string) string {
 
 // split writes made's files as plan has them: the page's, as script, and a
 // chunk for each of plan.chunks, which the import map maps chunkSpecifier
-// and its name to. options are those of the one-file bundle, and plugin
-// makes the app's plugin for a build with a placer.
-func (made *bundled) split(plan *splitPlan, options api.BuildOptions, plugin func(placer) api.Plugin, appDir, script string) error {
+// and its name to, and the workers they start. options are those of the
+// one-file bundle, and plugin makes the app's plugin for a build with a
+// placer.
+func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.BuildOptions, plugin func(placer) api.Plugin, workers *workerBuilds, appDir, script string) error {
 	codes := make([]string, len(plan.chunks)+1)
 	for file := range codes {
 		out := script
@@ -394,7 +396,7 @@ func (made *bundled) split(plan *splitPlan, options api.BuildOptions, plugin fun
 		})
 		code = mainImport.ReplaceAllString(code, jsString(relativeURL(path.Dir(out), made.script)))
 		code, made.refs = relativePaths(code, path.Dir(out), made.refs)
-		return code, nil
+		return workers.finish(ctx, code)
 	}
 	// The page's file first: the chunks name it by its hash.
 	code, err := finish(codes[0], script)
@@ -413,6 +415,8 @@ func (made *bundled) split(plan *splitPlan, options api.BuildOptions, plugin fun
 		made.files[file] = code
 		made.chunks[chunkSpecifier+name] = href(file)
 	}
+	maps.Copy(made.files, workers.out)
+	made.refs = append(made.refs, workers.refs...)
 	slices.Sort(made.refs)
 	made.refs = slices.Compact(made.refs)
 	return nil

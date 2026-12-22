@@ -7,7 +7,8 @@
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
 //	udone check [flags] [DIR]  check types and web features with udonels
-//	udone test [flags] [DIR]   run the app's tests in a headless browser
+//	udone test [flags] [DIR] [FILE...]
+//	                           run the app's tests in a headless browser
 //	udone shot [flags] [DIR] [ROUTE...]  write a PNG of each route, as a headless browser shows it
 //	udone env [flags] [DIR]    print the app as appenv JSON for udonels and tools
 //	udone upgrade              replace udone with the latest release
@@ -120,7 +121,9 @@ The app:
   build [flags] [DIR]  write static files for production
   check [flags] [DIR]  report the app's type errors (-baseline widely: and
                        web features beyond it; -browsers: the browsers it needs)
-  test [flags] [DIR]   run the app's tests in a headless browser
+  test [flags] [DIR] [FILE...]
+                       run the app's tests, or those of each FILE, in a
+                       headless browser
                        (-run: only the tests whose names match;
                        -inspect: in a window with DevTools, to debug them)
 
@@ -172,6 +175,7 @@ type config struct {
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
 	inspect                                                bool
+	tests                                                  []string // the test files udone test names, if any
 	shot                                                   shotConfig
 }
 
@@ -394,6 +398,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	if cfg.command == "shot" {
 		return parseShot(cfg, set.Args())
 	}
+	if cfg.command == "test" {
+		return parseTest(cfg, set.Args())
+	}
 	if set.NArg() > 1 {
 		return config{}, fmt.Errorf("udone %s: one directory at most, and flags before it", cfg.command)
 	}
@@ -448,6 +455,31 @@ func otherTemplates(chosen string) string {
 	return strings.Join(others[:len(others)-1], ", ") + " or " + others[len(others)-1]
 }
 
+// parseTest takes test's arguments, [DIR] [FILE...], where a file is named
+// as a test module is and DIR is not. A file in DIR's place, as src/main.ts,
+// is not taken for it.
+func parseTest(cfg config, args []string) (config, error) {
+	cfg.app = "."
+	if len(args) > 0 && !compat.IsTestName(args[0]) {
+		if info, err := os.Stat(args[0]); err == nil && !info.IsDir() {
+			return config{}, fmt.Errorf("udone test: %q is not a test file, named as a_test.ts, a.test.tsx or a.spec.ts", args[0])
+		}
+		cfg.app, args = args[0], args[1:]
+	}
+	for _, file := range args {
+		if !compat.IsTestName(file) {
+			return config{}, fmt.Errorf("udone test: %q is not a test file, named as a_test.ts, a.test.tsx or a.spec.ts; DIR comes first, and only once", file)
+		}
+	}
+	if len(args) > 0 {
+		cfg.tests = args
+	}
+	if cfg.cache == "" {
+		return config{}, errors.New("no cache directory: set -cache or UDONE_CACHE")
+	}
+	return cfg, nil
+}
+
 // parseShot takes shot's arguments, [DIR] ROUTE..., where a route starts
 // with / and DIR does not, and checks its flags.
 func parseShot(cfg config, args []string) (config, error) {
@@ -482,6 +514,8 @@ func dirArg(command string) string {
 		return "DIR"
 	case "shot":
 		return "[DIR] [ROUTE...]"
+	case "test":
+		return "[DIR] [FILE...]"
 	}
 	return "[DIR]"
 }
@@ -769,7 +803,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
-		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, experiments.On(experiment.Prerender))
+		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, experiments.On(experiment.Prerender), packages, declared.JSR())
 		if err != nil {
 			return err
 		}
@@ -796,6 +830,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if cfg.command == "test" {
 			if files, err = testrun.Find(appDir); err != nil {
 				return err
+			}
+			if len(cfg.tests) > 0 {
+				if files, err = testrun.Named(appDir, files, cfg.tests); err != nil {
+					return err
+				}
 			}
 			if len(files) == 0 {
 				fmt.Println("no test files: tests are the files below src named as a_test.ts, a.test.tsx or a.spec.ts")

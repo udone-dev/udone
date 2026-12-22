@@ -51,7 +51,9 @@ import { big } from "./big.ts";
 import { file } from "greet";
 state.runs.push("large");
 bump();
-export const large = () => [count, big.length, file];`,
+export const large = () => [count, big.length, file];
+export const work = () => new Worker(new URL("./work.ts", import.meta.url), { type: "module" });`,
+		"src/work.ts": `postMessage("working");`,
 		"src/Small.ts": `import { runs } from "./state.ts";
 import { bump, count } from "./shared.ts";
 runs.push("small");
@@ -82,6 +84,8 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.Contains(t, large, `from"./main.`, "the chunk takes the page's modules from its file")
 	assert.Contains(t, large, `from"greet"`, "the chunk imports its packages itself")
 	assert.NoFileExists(t, filepath.Join(out, "src", "Small.js"))
+	workFile, _ := readHashed(t, out, "src/work.js")
+	assert.Contains(t, large, `"./`+path.Base(workFile)+`"`, "the chunk names the bundle of the worker it starts")
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(page), `"@udone/chunk/src/Large.js":"./`+largeFile+`"`, "the import map maps the chunk")
@@ -137,7 +141,7 @@ func TestBuild_KeepsSmallLazyCode(t *testing.T) {
 	assert.Contains(t, main, `"small"`)
 	written, err := filepath.Glob(filepath.Join(out, "src", "*.js"))
 	require.NoError(t, err)
-	assert.Len(t, written, 1, "one file")
+	assert.Len(t, written, 2, "the app's file and its worker's")
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.NotContains(t, string(page), chunkSpecifier)
