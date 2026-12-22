@@ -67,10 +67,10 @@ func (t *Benchtime) Set(s string) error {
 func (b *Bench) oneFile(files []string, pages map[string]*page) error {
 	var flags, given []string
 	if b.CPUProfile != "" {
-		flags, given = append(flags, "-cpuprofile"), append(given, "-cpuprofile="+b.CPUProfile)
+		flags, given = append(flags, "-cpuprofile"), append(given, shellArg("-cpuprofile="+b.CPUProfile))
 	}
 	if b.Trace != "" {
-		flags, given = append(flags, "-trace"), append(given, "-trace="+b.Trace)
+		flags, given = append(flags, "-trace"), append(given, shellArg("-trace="+b.Trace))
 	}
 	if len(flags) == 0 {
 		return nil
@@ -91,7 +91,16 @@ func (b *Bench) oneFile(files []string, pages map[string]*page) error {
 		verb = "cover"
 	}
 	return fmt.Errorf("%s %s one test file, and these may run benchmarks: %s; name one, as in udone test -bench %s %s",
-		strings.Join(flags, " and "), verb, strings.Join(may, ", "), strings.Join(given, " "), may[0])
+		strings.Join(flags, " and "), verb, strings.Join(may, ", "), strings.Join(given, " "), shellArg(may[0]))
+}
+
+// shellArg is s as a POSIX shell, PowerShell or Git Bash reads it as one
+// argument: in single quotes if it holds what any of them would read apart.
+func shellArg(s string) string {
+	if !strings.ContainsAny(s, " \t'\"$&;|<>()*?[]{}`#~!\\") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // benchModule is where the page has bench.js.

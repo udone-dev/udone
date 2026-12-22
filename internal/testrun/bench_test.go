@@ -204,15 +204,21 @@ bench("setup not timed", (b) => { const a = Array.from({ length: 1000 }, (_, i) 
 // page for a file that cannot have benchmarks.
 func TestRun_BenchHelper(t *testing.T) {
 	out, err := runBench(t, map[string]string{
-		"src/suite.ts":      `import { bench } from "udone:test"; export function suite(name: string) { bench(name, () => {}); }`,
-		"src/parse_test.ts": `import { suite } from "./suite.ts"; suite("from a helper");`,
-		"src/plain_test.ts": `import { test } from "udone:test"; test("t", () => {}); throw new Error("a page loaded it");`,
-	}, []string{"src/parse_test.ts", "src/plain_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
+		"src/suite.ts":                  `import { bench } from "udone:test"; export function suite(name: string) { bench(name, () => {}); }`,
+		"src/parse_test.ts":             `import { suite } from "./suite.ts"; suite("from a helper");`,
+		"src/plain_test.ts":             `import { test } from "udone:test"; test("t", () => {}); throw new Error("a page loaded it");`,
+		"src/my feature/パース_test.ts":    `import { suite } from "../suite.ts"; suite("名前 付き");`,
+		"src/my feature/テスト だけ_test.ts": `import { test } from "udone:test"; test("t", () => {}); throw new Error("a page loaded it");`,
+	}, []string{"src/my feature/テスト だけ_test.ts", "src/my feature/パース_test.ts", "src/parse_test.ts", "src/plain_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
 
 	require.NoError(t, err, out)
-	assert.Contains(t, benchResults(t, out), "from_a_helper", out)
+	results := benchResults(t, out)
+	assert.Contains(t, results, "from_a_helper", out)
+	assert.Contains(t, results, "名前_付き", out)
 	assert.Contains(t, out, "ok  \tsrc/parse_test.ts\t")
+	assert.Contains(t, out, "pkg: src/my feature/パース_test.ts\n")
 	assert.NotContains(t, out, "plain_test.ts", "no page loaded it")
+	assert.NotContains(t, out, "テスト だけ", "no page loaded it")
 }
 
 // TestRun_BenchMem estimates the bytes a call allocates on the JavaScript
@@ -239,18 +245,18 @@ bench("allocates nothing", () => { kept = 1; });
 // leaves the others to run.
 func TestRun_BenchFails(t *testing.T) {
 	out, err := runBench(t, map[string]string{
-		"src/a_test.ts": `import { bench } from "udone:test";
+		"src/my feature/パース_test.ts": `import { bench } from "udone:test";
 bench("throws", () => { throw new Error("on purpose"); });
 bench("runs", () => {});
 `,
-	}, []string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
+	}, []string{"src/my feature/パース_test.ts"}, "", &Bench{Time: Benchtime{N: 10}})
 
 	assert.ErrorIs(t, err, ErrFailed)
 	assert.Contains(t, out, "--- FAIL: Benchmarkthrows (")
-	assert.Contains(t, out, "    Error: on purpose\n        at Object.fn (src/a_test.ts:3:")
+	assert.Contains(t, out, "    Error: on purpose\n        at Object.fn (src/my%20feature/%E3%83%91%E3%83%BC%E3%82%B9_test.ts:3:", "as the browser writes the URL, as for a test")
 	assert.NotContains(t, out, "<anonymous>", "nor the frame of udone's call")
 	assert.Contains(t, benchResults(t, out), "runs")
-	assert.Contains(t, out, "FAIL\tsrc/a_test.ts\t")
+	assert.Contains(t, out, "FAIL\tsrc/my feature/パース_test.ts\t")
 }
 
 // TestRun_Benchtime grows the calls of a run until it lasts -benchtime.
@@ -350,19 +356,34 @@ func TestRun_BenchProfileSeveral(t *testing.T) {
 			bench.CPUProfile, bench.Trace = strings.ReplaceAll(bench.CPUProfile, "cpu", filepath.Join(dir, "cpu")), strings.ReplaceAll(bench.Trace, "trace", filepath.Join(dir, "trace"))
 			bench.Time = Benchtime{N: 10}
 			out, err := runBench(t, map[string]string{
-				"src/a_test.ts":     `import { bench } from "udone:test"; bench("a", () => {});`,
-				"src/b_test.ts":     `import { suite } from "./suite.ts"; suite();`,
-				"src/suite.ts":      `import { bench } from "udone:test"; export const suite = () => bench("b", () => {});`,
-				"src/plain_test.ts": `import { test } from "udone:test"; test("t", () => {});`,
-			}, []string{"src/a_test.ts", "src/b_test.ts", "src/plain_test.ts"}, "", &bench)
+				"src/my feature/a_test.ts": `import { bench } from "udone:test"; bench("a", () => {});`,
+				"src/b_test.ts":            `import { suite } from "./suite.ts"; suite();`,
+				"src/suite.ts":             `import { bench } from "udone:test"; export const suite = () => bench("b", () => {});`,
+				"src/plain_test.ts":        `import { test } from "udone:test"; test("t", () => {});`,
+			}, []string{"src/my feature/a_test.ts", "src/b_test.ts", "src/plain_test.ts"}, "", &bench)
 
 			require.Error(t, err)
 			given := bench.CPUProfile + bench.Trace
-			assert.Equal(t, name+" covers one test file, and these may run benchmarks: src/a_test.ts, src/b_test.ts; name one, as in udone test -bench "+name+"="+given+" src/a_test.ts", err.Error())
+			assert.Equal(t, name+" covers one test file, and these may run benchmarks: src/my feature/a_test.ts, src/b_test.ts; name one, as in udone test -bench "+shellArg(name+"="+given)+" 'src/my feature/a_test.ts'", err.Error())
 			assert.NotContains(t, out, "Benchmark", "nothing was measured")
 			entries, err := os.ReadDir(dir)
 			require.NoError(t, err)
 			assert.Empty(t, entries)
+		})
+	}
+}
+
+func TestShellArg(t *testing.T) {
+	tests := map[string]string{
+		"src/a_test.ts":                     "src/a_test.ts",
+		"src/パース_test.ts":                   "src/パース_test.ts",
+		"src/my feature/a_test.ts":          "'src/my feature/a_test.ts'",
+		"src/it's_test.ts":                  `'src/it'\''s_test.ts'`,
+		`-cpuprofile=C:\out\cpu.cpuprofile`: `'-cpuprofile=C:\out\cpu.cpuprofile'`, // Git Bash reads \ apart
+	}
+	for in, want := range tests {
+		t.Run(in, func(t *testing.T) {
+			assert.Equal(t, want, shellArg(in))
 		})
 	}
 }
