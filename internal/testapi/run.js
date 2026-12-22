@@ -1,6 +1,6 @@
 // The harness that runs one module for udone run in this page and reports
-// to udone over a WebSocket: what the module logs, its default export,
-// awaited, and the files it exports.
+// to udone over a WebSocket: what the module logs, and its default export,
+// awaited.
 
 function describe(e) {
   if (e instanceof Error) return { message: `${e.name}: ${e.message}`, stack: e.stack ?? "" };
@@ -51,14 +51,6 @@ export async function runModule(file) {
   try {
     const m = await import(`/${file}`);
     const result = printed(await m.default);
-    const files = await m.files;
-    if (files !== undefined && (files === null || typeof files !== "object")) {
-      throw new TypeError("files: export an object of paths to contents, as { \"src/a.css\": \"…\" }");
-    }
-    for (const [path, contents] of Object.entries(files ?? {})) {
-      if (typeof contents !== "string") throw new TypeError(`files: the contents of ${path} are not a string`);
-    }
-    for (const [path, contents] of Object.entries(files ?? {})) send({ type: "file", name: path, text: contents });
     if (result !== undefined) send({ type: "result", text: result });
   } catch (e) {
     send({ type: "fail", error: describe(e) });

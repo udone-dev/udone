@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,16 +24,16 @@ import (
 )
 
 // runModule runs the module src/gen.ts of an app of files in
-// chrome-headless-shell, and returns the app's directory, what it printed
-// to Out and to Log, and the error.
-func runModule(t *testing.T, files map[string]string, n Net) (app, out, log string, err error) {
+// chrome-headless-shell, and returns what it printed to Out and to Log,
+// and the error.
+func runModule(t *testing.T, files map[string]string, n Net) (out, log string, err error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	b := testBrowser(t)
 	files["index.html"] = `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`
 	files["src/main.ts"] = ``
-	app = apptest.App(t, files)
+	app := apptest.App(t, files)
 	cache := t.TempDir()
 	var stdout, stderr bytes.Buffer
 
@@ -45,58 +44,47 @@ func runModule(t *testing.T, files map[string]string, n Net) (app, out, log stri
 		},
 		File: "src/gen.ts", Browser: b, Net: n, Out: &stdout, Log: &stderr,
 	})
-	return app, stdout.String(), stderr.String(), err
+	return stdout.String(), stderr.String(), err
 }
 
 func TestModule(t *testing.T) {
-	app, out, log, err := runModule(t, map[string]string{
+	out, log, err := runModule(t, map[string]string{
 		"src/tokens.ts": `export const colors: Record<string, string> = { ink: "#111", paper: "#fff" };`,
 		"src/gen.ts": `import { colors } from "./tokens.ts";
-console.log("generating", Object.keys(colors).length);
+console.log("/* generated */");
 console.error("a warning of the module's");
-const css = Object.entries(colors).map(([k, v]) => "--" + k + ": " + v + ";").join("\n");
-export const files = { "src/tokens.css": ":root {\n" + css + "\n}\n", "public/n.txt": "2" };
-export default Promise.resolve({ written: 2 });
+export default Promise.resolve(":root {\n" + Object.entries(colors).map(([k, v]) => "--" + k + ": " + v + ";").join("\n") + "\n}\n");
 `,
 	}, Net{})
 
 	require.NoError(t, err)
-	assert.Equal(t, "generating 2\n{\n  \"written\": 2\n}\n", out, "console.log as it comes, then the default export, awaited, as JSON")
-	assert.Contains(t, log, "a warning of the module's\n")
-	assert.Contains(t, log, "writing 2 files in "+app+":\n  src/tokens.css\n  public/n.txt\n", "listed before they are written")
-	css, err := os.ReadFile(filepath.Join(app, "src", "tokens.css"))
+	assert.Equal(t, "/* generated */\n:root {\n--ink: #111;\n--paper: #fff;\n}\n", out, "console.log as it comes, then the default export, awaited, as it is")
+	assert.Equal(t, "a warning of the module's\n", log)
+}
+
+func TestModule_JSON(t *testing.T) {
+	out, _, err := runModule(t, map[string]string{"src/gen.ts": `export default { n: 2, names: ["a"] };`}, Net{})
+
 	require.NoError(t, err)
-	assert.Equal(t, ":root {\n--ink: #111;\n--paper: #fff;\n}\n", string(css))
-	assert.FileExists(t, filepath.Join(app, "public", "n.txt"))
+	assert.Equal(t, "{\n  \"n\": 2,\n  \"names\": [\n    \"a\"\n  ]\n}\n", out)
 }
 
 func TestModule_Throws(t *testing.T) {
 	tests := map[string]string{
-		"at the top":           `export const files = { "a.txt": "a" }; throw new Error("on purpose");`,
-		"its default rejects":  `export const files = { "a.txt": "a" }; export default Promise.reject(new Error("on purpose"));`,
-		"a timer throws first": `export const files = { "a.txt": "a" }; export default new Promise((r) => { setTimeout(() => { throw new Error("on purpose"); }); setTimeout(r, 50); });`,
-		"files not a string":   `export const files = { "a.txt": 1 }; console.error("on purpose");`,
+		"at the top":            `throw new Error("on purpose"); export default "printed";`,
+		"its default rejects":   `export default Promise.reject(new Error("on purpose"));`,
+		"a timer throws first":  `export default new Promise((r) => { setTimeout(() => { throw new Error("on purpose"); }); setTimeout(() => r("printed"), 50); });`,
+		"a rejection unhandled": `Promise.reject(new Error("on purpose")); export default new Promise((r) => setTimeout(() => r("printed"), 50));`,
 	}
 	for name, gen := range tests {
 		t.Run(name, func(t *testing.T) {
-			app, out, log, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
+			out, log, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
 
 			assert.ErrorIs(t, err, ErrThrew)
 			assert.Contains(t, log, "on purpose")
-			assert.Empty(t, out)
-			assert.NoFileExists(t, filepath.Join(app, "a.txt"), "nothing written")
+			assert.Empty(t, out, "no default export printed")
 		})
 	}
-}
-
-func TestModule_FileOutsideTheApp(t *testing.T) {
-	app, _, _, err := runModule(t, map[string]string{
-		"src/gen.ts": `export const files = { "src/in.txt": "in", "../out.txt": "out" };`,
-	}, Net{})
-
-	assert.ErrorContains(t, err, `files: "../out.txt": a module writes only below src or public`)
-	assert.NoFileExists(t, filepath.Join(app, "src", "in.txt"), "nothing written")
-	assert.NoFileExists(t, filepath.Join(filepath.Dir(app), "out.txt"))
 }
 
 // TestModule_DevProxy runs a module of an app whose udone.proxy routes
@@ -127,64 +115,6 @@ func TestModule_DevProxy(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, out.String(), "from elsewhere", "the page's own route, not the host behind udone.proxy")
 	assert.Contains(t, log.String(), "udone.proxy of package.json is off")
-}
-
-func TestWritable(t *testing.T) {
-	app := apptest.App(t, map[string]string{"src/main.ts": "", "src/gen/x.ts": "", "public/logo.svg": ""})
-	linked := os.Symlink(filepath.Join(app, ".git"), filepath.Join(app, "src", "git")) == nil
-	root, err := os.OpenRoot(app)
-	require.NoError(t, err)
-	defer func() { assert.NoError(t, root.Close()) }()
-	tests := map[string]struct {
-		name    string
-		wantErr string
-	}{
-		"a source":             {name: "src/tokens.css"},
-		"a new directory":      {name: "src/gen/a/b.ts"},
-		"over a file":          {name: "public/logo.svg"},
-		"at the top":           {name: "Makefile", wantErr: "only below src or public"},
-		"package.json":         {name: "package.json", wantErr: "only below src or public"},
-		"a hook":               {name: ".git/hooks/pre-commit", wantErr: "only below src or public"},
-		"another directory":    {name: "scripts/a.sh", wantErr: "only below src or public"},
-		"src itself":           {name: "src", wantErr: "only below src or public"},
-		"src in another case":  {name: "SRC/a.ts", wantErr: "only below src or public"},
-		"out by dots":          {name: "src/../.git/config", wantErr: "only below src or public"},
-		"a backslash":          {name: `src/..\.git\config`, wantErr: "only below src or public"},
-		"hidden":               {name: "src/.env", wantErr: "no hidden file"},
-		"a trailing dot":       {name: "src./a.ts", wantErr: "only below src or public"},
-		"a trailing dot below": {name: "src/a.ts.", wantErr: "ends in a dot or a space"},
-		"a trailing space":     {name: "src/gen /a.ts", wantErr: "ends in a dot or a space"},
-		"a stream":             {name: "src/main.ts:x", wantErr: "holds a colon"},
-		"below a file":         {name: "src/main.ts/a", wantErr: "src/main.ts is a file"},
-		"a short name":         {name: "src/GIT~1/hooks/pre-commit", wantErr: "has ~ and a digit"},
-	}
-	if linked {
-		tests["through a link"] = struct {
-			name    string
-			wantErr string
-		}{name: "src/git/hooks/pre-commit", wantErr: "a link is on the way"}
-	}
-	if _, err := os.Stat(filepath.Join(app, "SRC")); err == nil { // a file system that ignores case
-		tests["another case of a dir"] = struct {
-			name    string
-			wantErr string
-		}{name: "src/Gen/a.ts", wantErr: "src/Gen is another name of a file of the app"}
-		tests["another case of a file"] = struct {
-			name    string
-			wantErr string
-		}{name: "public/Logo.svg", wantErr: "public/Logo.svg is another name"}
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			err := writable(root, tt.name)
-
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
-				return
-			}
-			assert.NoError(t, err)
-		})
-	}
 }
 
 // otherHost serves, on another port than udone's, text over HTTP and a
@@ -233,7 +163,7 @@ func TestModule_Net(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, out, log, err := runModule(t, map[string]string{"src/gen.ts": tt.gen}, tt.net)
+			out, log, err := runModule(t, map[string]string{"src/gen.ts": tt.gen}, tt.net)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, out)
@@ -250,7 +180,7 @@ func TestModule_Net(t *testing.T) {
 // module, which is no less held.
 func TestModule_NetInAWorker(t *testing.T) {
 	host := otherHost(t)
-	_, out, _, err := runModule(t, map[string]string{
+	out, _, err := runModule(t, map[string]string{
 		"src/gen.ts": `const w = new Worker(new URL("./w.ts", import.meta.url), { type: "module" });
 export default await new Promise((r) => { w.onmessage = (e) => r(e.data); });`,
 		"src/w.ts": `const reached = await fetch("http://` + host + `/a").then(() => "fetched", () => "no fetch");
@@ -308,7 +238,7 @@ await new Promise((r) => setTimeout(r, 1500)); // for ICE to gather
 export default out;
 `
 
-	_, out, _, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
+	out, _, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"opened": "none", "shared": "blocked", "frame": "blocked", "rtc": "undefined, in a frame undefined"}`, out)

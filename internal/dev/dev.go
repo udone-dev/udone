@@ -476,7 +476,7 @@ func staticFile(app fs.FS, rel string) bool {
 	dir := "."
 	for part := range strings.SplitSeq(rel, "/") {
 		name := path.Join(dir, part)
-		if hidden(name) || !Listed(app, dir, part) {
+		if hidden(name) || !listed(app, dir, part) {
 			return false
 		}
 		dir = name
@@ -492,10 +492,8 @@ func hidden(name string) bool {
 	return compat.HiddenAppPath(name) && name != ".well-known" && !reach.WellKnown(name)
 }
 
-// Listed reports whether the directory dir of app lists name, exactly: not
-// a name the file system takes for another, as GIT~1 for .git or Src for
-// src on Windows.
-func Listed(app fs.FS, dir, name string) bool {
+// listed reports whether the directory dir of app lists name, exactly.
+func listed(app fs.FS, dir, name string) bool {
 	entries, err := fs.ReadDir(app, dir) // sorted by name
 	if err != nil {
 		return false

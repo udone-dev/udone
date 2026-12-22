@@ -5,14 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -53,7 +48,7 @@ var ErrThrew = errors.New("the module threw")
 
 // Module serves the app, runs o.File in a page of a headless browser,
 // streaming what it logs, and once it has ended prints its default export
-// to o.Out and writes the files it exports, only inside the app.
+// to o.Out.
 func Module(ctx context.Context, o ModuleOptions) (err error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -127,7 +122,7 @@ func Module(ctx context.Context, o ModuleOptions) (err error) {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return r.finish(o.Dev.AppDir)
+	return r.finish()
 }
 
 // moduleRun is what the page of one module has said.
@@ -140,12 +135,9 @@ type moduleRun struct {
 	failed  bool
 	done    bool
 	result  *string
-	files   []moduleFile
 	blocked map[string]bool // the hosts udone has said it blocked
 	writeTo error           // the first write to o.Out or o.Log that failed
 }
-
-type moduleFile struct{ path, contents string }
 
 // hear takes an event of the page, as the page sends them, one at a time.
 func (r *moduleRun) hear(e testapi.Event) {
@@ -164,8 +156,6 @@ func (r *moduleRun) hear(e testapi.Event) {
 	case "fail", "uncaught", "load":
 		r.failed = true
 		r.write(r.o.Log, errorText(*e.Error, r.origin)+"\n")
-	case "file":
-		r.files = append(r.files, moduleFile{e.Name, e.Text})
 	case "result":
 		r.result = &e.Text
 	case "done", "closed":
@@ -232,54 +222,9 @@ func (r *moduleRun) block(host string) {
 	}
 }
 
-// writableDirs are the directories of the app a module may write below:
-// its sources and the files it serves as they are. Not the app's own
-// configuration, nor what runs on the machine, as a Makefile or a hook in
-// .git does.
-var writableDirs = []string{"src", "public"}
-
-// shortName matches a name such as GIT~1, which Windows may take for
-// another, longer one.
-var shortName = regexp.MustCompile(`~[0-9]`)
-
-// writable fails unless name, slash-separated, is a file below one of
-// writableDirs of the app in root, by a path no other names: no part is
-// hidden, ends in a dot or a space, which Windows drops, holds a colon,
-// which names a stream there, or looks like a short name, as GIT~1; each
-// that exists is listed by its directory as it is written, and none is a
-// link, which could lead to another directory of the app.
-func writable(root *os.Root, name string) error {
-	parts := strings.Split(name, "/")
-	if len(parts) < 2 || !slices.Contains(writableDirs, parts[0]) || strings.Contains(name, `\`) || path.Clean(name) != name {
-		return fmt.Errorf("a module writes only below %s, as src/tokens.css", strings.Join(writableDirs, " or "))
-	}
-	for i, part := range parts {
-		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") || strings.Contains(part, ":") || shortName.MatchString(part) {
-			return errors.New("a module writes no hidden file, and no name that ends in a dot or a space, holds a colon, or has ~ and a digit, as a short name of Windows")
-		}
-		info, err := root.Lstat(filepath.FromSlash(strings.Join(parts[:i+1], "/")))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil // nor what would be below it
-		}
-		if err != nil {
-			return err
-		}
-		if !dev.Listed(root.FS(), path.Join(append([]string{"."}, parts[:i]...)...), part) {
-			return fmt.Errorf("%s is another name of a file of the app: write it as its directory lists it", strings.Join(parts[:i+1], "/"))
-		}
-		if info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			return errors.New("a link is on the way; a module writes through none")
-		}
-		if i < len(parts)-1 && !info.IsDir() {
-			return fmt.Errorf("%s is a file", strings.Join(parts[:i+1], "/"))
-		}
-	}
-	return nil
-}
-
-// finish prints the default export and writes the files of a module that
-// ended without throwing, once it has checked every path is in appDir.
-func (r *moduleRun) finish(appDir string) (err error) {
+// finish prints the default export of a module that ended without
+// throwing.
+func (r *moduleRun) finish() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failed {
@@ -288,41 +233,5 @@ func (r *moduleRun) finish(appDir string) (err error) {
 	if r.result != nil {
 		r.write(r.o.Out, strings.TrimSuffix(*r.result, "\n")+"\n")
 	}
-	if r.writeTo != nil || len(r.files) == 0 {
-		return r.writeTo
-	}
-	root, err := os.OpenRoot(appDir)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-	for _, f := range r.files {
-		if err := writable(root, f.path); err != nil {
-			return fmt.Errorf("files: %q: %w", f.path, err)
-		}
-	}
-	var list strings.Builder
-	count := fmt.Sprintf("%d files", len(r.files))
-	if len(r.files) == 1 {
-		count = "1 file"
-	}
-	fmt.Fprintf(&list, "udone run: writing %s in %s:\n", count, appDir)
-	for _, f := range r.files {
-		fmt.Fprintf(&list, "  %s\n", f.path)
-	}
-	if _, err := io.WriteString(r.o.Log, list.String()); err != nil {
-		return err
-	}
-	for _, f := range r.files {
-		name := filepath.FromSlash(f.path)
-		if dir := filepath.Dir(name); dir != "." {
-			if err := root.MkdirAll(dir, 0o755); err != nil {
-				return err
-			}
-		}
-		if err := root.WriteFile(name, []byte(f.contents), 0o644); err != nil {
-			return err
-		}
-	}
-	return nil
+	return r.writeTo
 }

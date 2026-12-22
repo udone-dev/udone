@@ -40,9 +40,9 @@ type Event struct {
 	// when a test has only; timers when the tests have ended but timers they
 	// started have not; done when every test has ended. udone test adds open
 	// when the page connects, and closed when it goes, before done or after.
-	// Of udone run's module: fail when it throws, file for each file it
-	// exports, with Name and Text, and result for its default export, with
-	// Text; console, uncaught and done as for a test file.
+	// Of udone run's module: fail when it throws, and result for its
+	// default export, with Text; console, uncaught and done as for a test
+	// file.
 	Type string `json:"type"`
 	// Name is the test's, and a step's below it after a slash, as Go names
 	// subtests.

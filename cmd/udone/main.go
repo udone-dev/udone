@@ -129,8 +129,8 @@ Look and run:
                        write a PNG of each route, such as / or /milestones,
                        as a headless browser shows it (-build: of dist)
   run [flags] FILE     run a module below src, such as src/gen.ts, in a
-                       headless browser: print its default export and write
-                       the files it exports (-allow-net: let it reach the network)
+                       headless browser and print its default export
+                       (-allow-net: let it reach the network)
 
 Packages:
   tidy [flags] [DIR]   match package.json and js.lock to the imports
