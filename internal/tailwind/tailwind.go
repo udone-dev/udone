@@ -216,6 +216,13 @@ func Sheets(app fs.FS) ([]string, error) {
 // TrackedSheets returns the set of style sheets under src that Tailwind compiles
 // directly or that are local @import partials of such a sheet.
 func TrackedSheets(app fs.FS) (map[string]bool, error) {
+	sheets, err := Sheets(app)
+	return Partials(app, sheets), err
+}
+
+// Partials returns the set of sheets, of app, and the local @import partials
+// of each.
+func Partials(app fs.FS, sheets []string) map[string]bool {
 	tracked := map[string]bool{}
 	var markImports func(name string)
 	markImports = func(name string) {
@@ -233,17 +240,10 @@ func TrackedSheets(app fs.FS) (map[string]bool, error) {
 			}
 		}
 	}
-	err := WalkSheets(app, func(name string) error {
-		found, err := UsesFile(app, name)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if found {
-			markImports(name)
-		}
-		return err
-	})
-	return tracked, err
+	for _, name := range sheets {
+		markImports(name)
+	}
+	return tracked
 }
 
 // NotEnabled is the error for a style sheet that Tailwind has to compile in an

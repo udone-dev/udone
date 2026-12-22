@@ -68,4 +68,6 @@ type renamed struct {
 	name string
 }
 
+var _ fs.DirEntry = renamed{}
+
 func (r renamed) Name() string { return r.name }

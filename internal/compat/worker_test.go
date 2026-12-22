@@ -27,6 +27,13 @@ func TestPointWorkers(t *testing.T) {
 			code: `new SharedWorker(new URL("./w.js", import.meta.url), { name: "n", type: 'module' })`,
 			want: `new SharedWorker(new URL("/to/src/a/w.js", import.meta.url), { name: "n", type: 'module' })`,
 		},
+		"a module with braces in its options": {
+			code: "new Worker(new URL(\"./w.js\", import.meta.url,), { name: `pool-${`}${i}`}`, a: { b: \"}\" }, type: \"module\" })",
+			want: "new Worker(new URL(\"/to/src/a/w.js\", import.meta.url,), { name: `pool-${`}${i}`}`, a: { b: \"}\" }, type: \"module\" })",
+		},
+		"a classic worker before a module's options": {
+			code: `new Worker(new URL("./w.js", import.meta.url), { name: "}" }); f({ type: "module" })`,
+		},
 		"a worklet in JavaScript": {
 			code: `ctx.audioWorklet.addModule(new URL("./w.js", import.meta.url).href)`,
 			want: `ctx.audioWorklet.addModule(new URL("/to/src/a/w.js", import.meta.url).href)`,

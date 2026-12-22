@@ -40,7 +40,7 @@ const milestones: readonly Milestone[] = [
       { name: "Benchmarks in the browser your users have", issues: [510] },
       { name: "Typed calls into workers", issues: [385] },
       { name: "Fixes from a production app", issues: [498, 499, 528] },
-      { name: "Fast as an app grows", issues: [83, 335] },
+      { name: "Fast as an app grows", issues: [83] },
     ],
   },
   {

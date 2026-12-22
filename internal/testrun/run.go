@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -442,7 +443,7 @@ func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, pag
 	}
 	err = pg.Call(ctx, "Debugger.enable", nil, nil)
 	if err == nil {
-		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + (&url.URL{Path: "/" + file}).EscapedPath(), "lineNumber": 0}, nil)
+		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + "/" + browserPath(file), "lineNumber": 0}, nil)
 	}
 	if err == nil {
 		o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
@@ -452,6 +453,21 @@ func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, pag
 		return nil, errors.Join(err, pg.Close())
 	}
 	return pg, nil
+}
+
+// browserPath is path as a browser writes it in the URL of a module that
+// import() names by it: escaped by the URL standard, which leaves brackets
+// and parentheses as they are, where url.URL.EscapedPath does not.
+func browserPath(path string) string {
+	var out strings.Builder
+	for i := range len(path) {
+		if c := path[i]; c <= ' ' || c >= 0x7f || strings.IndexByte("\"#<>?^`{}", c) >= 0 {
+			fmt.Fprintf(&out, "%%%02X", c)
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	return out.String()
 }
 
 // notef tells Log what the user should know, verbose or not.

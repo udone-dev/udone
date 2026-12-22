@@ -75,7 +75,8 @@ export default function Deploying() {
         <CodeBlock code={subPath} label="Shell" />
         <p>
           <code>dev</code> serves the app at the root, with <code>BASE_URL</code>{" "}
-          <code>/</code>, and so does <code>udone shot -build</code>.
+          <code>/</code>. <code>udone shot -build</code> serves the output at the path it was built
+          for, below which its routes are.
         </p>
       </section>
 

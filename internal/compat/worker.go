@@ -12,9 +12,11 @@ import (
 )
 
 // workerURL matches new URL() of a string and import.meta.url, with what
-// calls it, if that starts a worker or adds a worklet, and the options that
-// follow it.
-var workerURL = regexp.MustCompile(`(new\s+(?:Shared)?Worker\(\s*|\.addModule\(\s*)?(new\s+URL\(\s*)("[^"\\\n]*"|'[^'\\\n]*')(\s*,\s*import\.meta\.url\s*\))(\s*,\s*\{[^{}]*\})?`)
+// calls it, if that starts a worker or adds a worklet.
+var workerURL = regexp.MustCompile(`(new\s+(?:Shared)?Worker\(\s*|\.addModule\(\s*)?(new\s+URL\(\s*)("[^"\\\n]*"|'[^'\\\n]*')(\s*,\s*import\.meta\.url\s*,?\s*\))`)
+
+// optionsStart matches what is between new URL() and a worker's options.
+var optionsStart = regexp.MustCompile(`^\s*,\s*\{`)
 
 // moduleWorker matches the options of a worker that is a module.
 var moduleWorker = regexp.MustCompile(`\btype["']?\s*:\s*["']module["']`)
@@ -54,7 +56,7 @@ func PointWorkers(rel, code string, to func(file string) (url string, ok bool)) 
 		case slices.Contains(compiledExts, ext):
 		case ext != ".js" && ext != ".mjs":
 			continue
-		case !strings.HasPrefix(group(1), ".addModule") && (group(1) == "" || !moduleWorker.MatchString(group(5))):
+		case !strings.HasPrefix(group(1), ".addModule") && (group(1) == "" || !moduleWorker.MatchString(options(code[at[1]:]))):
 			continue
 		}
 		url, ok := to(file)
@@ -70,6 +72,44 @@ func PointWorkers(rel, code string, to func(file string) (url string, ok bool)) 
 		return code
 	}
 	return out.String() + code[last:]
+}
+
+// options is the object literal that after, what follows a worker's new
+// URL(), gives as the worker's options, or "" if it gives none.
+func options(after string) string {
+	at := optionsStart.FindStringIndex(after)
+	if at == nil {
+		return ""
+	}
+	return after[at[1]-1 : at[1]-1+braces(after[at[1]-1:])]
+}
+
+// braces is the length of code, which starts with a {, up to the } that
+// closes it, or all of it if none does. Braces in a string or a template
+// literal are not counted, but for a template's ${}.
+func braces(code string) int {
+	depth := 0
+	for i := 0; i < len(code); i++ {
+		switch code[i] {
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		case '"', '\'', '`':
+			quote := code[i]
+			for i++; i < len(code) && code[i] != quote; i++ {
+				switch {
+				case code[i] == '\\':
+					i++
+				case quote == '`' && strings.HasPrefix(code[i:], "${"):
+					i += braces(code[i+1:]) // to its }
+				}
+			}
+		}
+	}
+	return len(code)
 }
 
 // OwnURL keeps import.meta.url in code, a module to bundle, url, the URL of

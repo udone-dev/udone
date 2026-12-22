@@ -22,6 +22,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/dev"
+	"github.com/foalk-inc/udone/internal/importmap"
 )
 
 // ShotOptions say which pages udone shot takes, and how.
@@ -66,10 +67,12 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	served := make(chan error, 1)
+	base := ""
 	if o.Dev != nil {
 		go func() { served <- dev.Serve(ctx, ln, *o.Dev) }()
 	} else {
-		go func() { served <- serveBuilt(ctx, ln, o.Built) }()
+		base = builtBase(os.DirFS(o.Built))
+		go func() { served <- serveBuilt(ctx, ln, o.Built, base) }()
 	}
 	go func() {
 		// The pages wait on the listener meanwhile; a server that cannot
@@ -97,7 +100,7 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	o.logf("browser ready in %s", time.Since(start).Round(time.Millisecond))
 	for i, route := range o.Routes {
 		start := time.Now()
-		png, err := o.shoot(ctx, b, origin+route)
+		png, err := o.shoot(ctx, b, origin+(&url.URL{Path: base}).EscapedPath()+route)
 		if err != nil {
 			return o.why(ctx, fmt.Errorf("%s: %w", route, err))
 		}
@@ -400,9 +403,34 @@ func (l *lifecycle) wait(ctx context.Context, loader, name string) error {
 	}
 }
 
-// serveBuilt serves the built app in dir on ln, as a static host does,
-// until ctx is done.
-func serveBuilt(ctx context.Context, ln net.Listener, dir string) (err error) {
+// builtBase is the path the output app was built to be served at, without
+// its trailing slash, as "/app" for udone build -base /app/, and "" for the
+// root: what its page has before the name of a script the output holds.
+func builtBase(app fs.FS) string {
+	page, err := fs.ReadFile(app, "index.html")
+	if err != nil {
+		return "" // serveBuilt says so
+	}
+	scripts, err := importmap.PageEntries(page)
+	if err != nil {
+		return "" // a page with no script asks for none
+	}
+	for _, script := range scripts {
+		base := ""
+		for rest := script; rest != ""; {
+			if _, err := fs.Stat(app, rest); err == nil {
+				return base
+			}
+			first, after, _ := strings.Cut(rest, "/")
+			base, rest = base+"/"+first, after
+		}
+	}
+	return ""
+}
+
+// serveBuilt serves the built app in dir on ln at base, as builtBase gives
+// it, as a static host does, until ctx is done.
+func serveBuilt(ctx context.Context, ln net.Listener, dir, base string) (err error) {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s does not exist: run udone build first", dir)
@@ -414,7 +442,7 @@ func serveBuilt(ctx context.Context, ln net.Listener, dir string) (err error) {
 	if _, err := fs.Stat(root.FS(), "index.html"); err != nil {
 		return fmt.Errorf("%s has no index.html: run udone build first", dir)
 	}
-	srv := &http.Server{Handler: builtHandler(root.FS()), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: http.StripPrefix(base, builtHandler(root.FS())), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close() // not actionable: the shots are taken

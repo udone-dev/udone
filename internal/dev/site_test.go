@@ -19,6 +19,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// An app with no page for the apex has its first site where a host names none.
+func TestServe_SitesNoApex(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"docs.index.html": `<title>docs</title><!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"play.index.html": `<title>play</title><!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"src/main.ts":     `console.log(1);`,
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	logged := &lockedBuffer{}
+	cache := t.TempDir()
+	go func() {
+		_ = Serve(ctx, ln, Options{
+			Compiler: jsx.Compiler{}, Production: jsx.Compiler{Production: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache,
+			LockID: "lock-1", Packages: []npm.Package{}, CDN: "https://cdn.test/npm/", Log: slog.New(slog.NewTextHandler(logged, nil)),
+		})
+	}()
+
+	status, _, body := testGet(t, ctx, "http://"+ln.Addr().String()+"/")
+
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, body, "<title>docs</title>")
+	assert.Contains(t, logged.String(), "http://play.localhost:", "the other site is told of too")
+}
+
 // lockedBuffer is a log the server writes while the test reads it.
 type lockedBuffer struct {
 	mu sync.Mutex
