@@ -412,33 +412,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
 			}
-			// fromTree resolves a package that a module of the app or of a
-			// local package imports in the package tree, as the import map
-			// does. Left to esbuild, it would be looked for in a node_modules
-			// beside the importer first, such as a local package's own, or
-			// one above the app.
-			fromTree := func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-				if args.Kind == api.ResolveCSSImportRule {
-					// A sheet's, which styleSheetsAlone has let through:
-					// asked again, it would take it for one of its own.
-					return api.OnResolveResult{}, nil
-				}
-				found := b.Resolve(args.Path, api.ResolveOptions{ResolveDir: pkgDir, Kind: args.Kind, With: args.With, PluginData: inTreeData{}})
-				if len(found.Errors) > 0 {
-					// Not in the tree: esbuild says so, as it would of any
-					// import, or leaves an import() that handles its own
-					// failure, and the record says which import nothing
-					// provides.
-					return api.OnResolveResult{}, nil
-				}
-				sideEffects := api.SideEffectsTrue
-				if !found.SideEffects {
-					sideEffects = api.SideEffectsFalse
-				}
-				return api.OnResolveResult{
-					Path: found.Path, Namespace: found.Namespace, Suffix: found.Suffix, External: found.External, SideEffects: sideEffects,
-				}, nil
-			}
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				if _, ok := args.PluginData.(inTreeData); ok || compat.Probing(args) {
 					return api.OnResolveResult{}, nil
@@ -485,7 +458,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					if target, ok, err := resolveGitPackage(pkgDir, packages, args.Path, conditions); ok {
 						return api.OnResolveResult{Path: target}, err
 					}
-					return fromTree(args)
+					return fromTree(b, pkgDir, args), nil
 				}
 				f, ok := barrels[args.Path]
 				if !ok {
@@ -500,7 +473,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					if target, ok, err := resolveGitPackage(pkgDir, packages, args.Path, conditions); ok {
 						return api.OnResolveResult{Path: target}, err
 					}
-					return fromTree(args)
+					return fromTree(b, pkgDir, args), nil
 				}
 				return api.OnResolveResult{Path: args.Path, Namespace: barrelNamespace}, nil
 			})
@@ -1247,6 +1220,32 @@ func PackageName(specifier string) string {
 		return parts[0] + "/" + parts[1]
 	}
 	return parts[0]
+}
+
+// fromTree resolves a package that a module of the app or of a local package
+// imports in the package tree, as the import map does. Left to esbuild, it
+// would be looked for in a node_modules beside the importer first, such as a
+// local package's own, or one above the app.
+func fromTree(b api.PluginBuild, pkgDir string, args api.OnResolveArgs) api.OnResolveResult {
+	if args.Kind == api.ResolveCSSImportRule {
+		// A sheet's, which styleSheetsAlone has let through: asked again, it
+		// would take it for one of its own.
+		return api.OnResolveResult{}
+	}
+	found := b.Resolve(args.Path, api.ResolveOptions{ResolveDir: pkgDir, Kind: args.Kind, With: args.With, PluginData: inTreeData{}})
+	if len(found.Errors) > 0 {
+		// Not in the tree: esbuild says so, as it would of any import, or
+		// leaves an import() that handles its own failure, and the record
+		// says which import nothing provides.
+		return api.OnResolveResult{}
+	}
+	sideEffects := api.SideEffectsTrue
+	if !found.SideEffects {
+		sideEffects = api.SideEffectsFalse
+	}
+	return api.OnResolveResult{
+		Path: found.Path, Namespace: found.Namespace, Suffix: found.Suffix, External: found.External, SideEffects: sideEffects,
+	}
 }
 
 // inTreeData marks the resolution fromTree asks esbuild for, which the

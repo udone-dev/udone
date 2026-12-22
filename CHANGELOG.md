@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Workers and worklets in TypeScript, and with packages: `dev`, `test` and `build` bundle the script named by `new Worker(new URL("./w.ts", import.meta.url), { type: "module" })`, or `addModule(new URL(…))`, with the packages it imports, since a browser gives a worker no import map. `build` writes it as `src/w.1a2b3c4d.js`; it wrote no TypeScript worker before, and a worker that imported a package did not start. A `.js` worker with `type: "module"` is bundled too, rather than copied. A worker that imports a style sheet is an error
+
 ### Fixed
 
 - With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.

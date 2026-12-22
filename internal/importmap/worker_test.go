@@ -1,0 +1,90 @@
+package importmap_test
+
+import (
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/jsx"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/npm/npmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWorkerBundler_Bundle(t *testing.T) {
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
+		"package.json": `{"name":"greet","version":"1.0.0","type":"module","exports":{"development":"./dev.js","default":"./prod.js"}}`,
+		"dev.js":       `import { word } from "word"; export const hello = "development " + word;`,
+		"prod.js":      `/*! greet's license */ import { word } from "word"; export const hello = "production " + word;`,
+	})
+	word, _ := npmtest.Package(t, "word", "1.0.0", map[string]string{
+		"package.json": `{"name":"word","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `exports.word = process.env.NODE_ENV + process.env.OTHER;`, // CommonJS
+	})
+	packages := []npm.Package{greet, word}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(t.Context(), cache, tree, packages))
+	app := apptest.App(t, map[string]string{
+		"src/w.ts":      `import { hello } from "greet"; import { n } from "./util.ts"; self.postMessage(hello + n);`,
+		"src/util.ts":   `export const n: number = 41;`,
+		"src/styled.ts": `import "./a.css.js";`,
+		"src/lost.ts":   `import "nowhere";`,
+	})
+	tests := map[string]struct {
+		file       string
+		production bool
+		want       []string
+		wantNot    []string
+		wantLegal  string
+		wantErr    string
+	}{
+		"in development": {
+			file:    "src/w.ts",
+			want:    []string{`"development "`, `n = 41`, `globalThis.process??={env:{NODE_ENV:"development"}}`, "sourceMappingURL=data:"},
+			wantNot: []string{`"production "`, `from "`, "process.env.NODE_ENV"},
+		},
+		"in production": {
+			file: "src/w.ts", production: true,
+			want:      []string{`"production "`, `NODE_ENV:"production"`},
+			wantNot:   []string{`"development "`, `from"`, "sourceMappingURL", "license"},
+			wantLegal: "greet's license",
+		},
+		"a style sheet":        {file: "src/styled.ts", wantErr: `src/styled.ts imports "./a.css.js": a worker has no page to style`},
+		"a package not locked": {file: "src/lost.ts", wantErr: `Could not resolve "nowhere"`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var mu sync.Mutex // esbuild loads modules at once
+			var modules []string
+			bundler := &importmap.WorkerBundler{
+				Compiler: jsx.Compiler{Production: tt.production}, AppDir: app, PkgDir: tree, Packages: packages, Production: tt.production,
+				Module: func(name, code string) (string, error) {
+					mu.Lock()
+					defer mu.Unlock()
+					modules = append(modules, name)
+					return code, nil
+				},
+			}
+
+			made, err := bundler.Bundle(t.Context(), tt.file)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			for _, w := range tt.want {
+				assert.Contains(t, made.Code, w)
+			}
+			for _, w := range tt.wantNot {
+				assert.NotContains(t, made.Code, w)
+			}
+			assert.Contains(t, made.Legal, tt.wantLegal)
+			assert.ElementsMatch(t, []string{"src/w.ts", "src/util.ts"}, modules, "only the app's modules are readied")
+		})
+	}
+}

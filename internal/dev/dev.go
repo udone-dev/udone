@@ -89,6 +89,7 @@ type server struct {
 	app     fs.FS              // the same app, with its local packages, as appFS has them
 	plugins []string           // as package.json turns them on
 	imports *mapping
+	workers *importmap.WorkerBundler
 	prefix  string // where the package files are, as the import map has them
 	clients *hub
 	tests   *Tests        // nil but for udone test
@@ -208,6 +209,12 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
 	}
+	s.workers = &importmap.WorkerBundler{
+		Compiler: c, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
+	}
+	if local {
+		s.workers.PkgDir = o.PkgDir
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
 	mux.HandleFunc("GET /@udone/client", func(w http.ResponseWriter, _ *http.Request) {
@@ -300,6 +307,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		page(w, r)
 	})
 	mux.HandleFunc("GET /src/", s.source)
+	mux.HandleFunc("GET "+workerPrefix, s.worker)
 	mux.HandleFunc("GET /"+localpkg.Prefix, s.source)
 	if o.Tests != nil {
 		s.handleTests(mux, o.Tests, prefix)
@@ -655,6 +663,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.note(name, code)
+	code = s.pointWorkers(name, code)
 	if s.tests == nil { // a test is not hot
 		code = hot.WithContext("/@udone/client", "/"+name, code)
 	} else {

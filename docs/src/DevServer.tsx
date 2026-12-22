@@ -11,6 +11,9 @@ const hot = `if (import.meta.hot) {
   import.meta.hot.invalidate(); // fall back to a full reload
 }`;
 
+const worker = `new Worker(new URL("./mix.ts", import.meta.url), { type: "module" });
+await context.audioWorklet.addModule(new URL("./meter.ts", import.meta.url));`;
+
 const proxyConfig = `{
   "udone": {
     "proxy": {
@@ -34,8 +37,8 @@ export default function DevServer() {
           <code>index.html</code> gets the import map at <code>&lt;!-- importmap --&gt;</code>.
         </li>
         <li>
-          Modules under <code>src</code> are compiled on request, one file each; nothing is
-          bundled.
+          Modules under <code>src</code> are compiled on request, one file each; only a worker's
+          script is bundled.
         </li>
         <li data-since="0.5.0">
           Other files are served only if <code>build</code> would write them (see{" "}
@@ -67,6 +70,19 @@ export default function DevServer() {
         <code>solid-js/refresh</code> needs:
       </p>
       <CodeBlock code={hot} label="import.meta.hot" />
+
+      <h2>Workers and worklets</h2>
+      <p>
+        Start a worker as Vite and webpack have it, with <code>new URL</code> and{" "}
+        <code>import.meta.url</code>:
+      </p>
+      <CodeBlock code={worker} label="src/main.ts" />
+      <p>
+        A browser gives a worker no import map, so <code>dev</code> and <code>build</code> bundle
+        its script with the packages it imports. An edit to it reloads the page. A{" "}
+        <code>.js</code> file is bundled only for a worker with <code>type: "module"</code> or a
+        worklet; a service worker is served as it is.
+      </p>
 
       <h2 data-since="0.5.0">Proxy to a backend</h2>
       <p data-since="0.5.0">

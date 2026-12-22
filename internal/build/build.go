@@ -22,6 +22,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/localpkg"
+	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/reach"
 	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/viteenv"
@@ -59,9 +60,13 @@ type styleCompiler interface {
 // packages and udone's own files: see copyApp. prerender says that the
 // prerender experiment will write the page's first render into its HTML.
 //
+// A worker's script is bundled with the packages it imports, since a browser
+// gives a worker no import map: locked are the packages of js.lock, and jsr the
+// app's names for JSR's (see importmap.WorkerBundler).
+//
 // It returns what the user should know of the build that did not stop it,
 // and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string, prerender bool) (warnings, leftOut []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string, prerender bool, locked []npm.Package, jsr map[string]string) (warnings, leftOut []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -114,10 +119,13 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	files := compat.NewResolver(appDir) // the bundle's, the walk's and the copy's
 	viteEnv, envErr := viteenv.New(appDir, "production")
 	env := rewriter{env: viteEnv, app: os.DirFS(appDir)}
+	workers := newWorkerBuilds(importmap.WorkerBundler{
+		Compiler: c, AppDir: appDir, PkgDir: pkgDir, Packages: locked, JSR: jsr, Plugins: plugins, Production: true,
+	}, env, files)
 	var scripts *bundled
 	bundleErr := envErr
 	if envErr == nil {
-		scripts, bundleErr = bundle(ctx, c, env, files, appDir, outDir, entries)
+		scripts, bundleErr = bundle(ctx, c, env, files, workers, appDir, outDir, entries)
 	}
 	if bundleErr != nil || !scripts.covers(files, &made.Production) {
 		if err := walkedRecord(ctx, c, files, entries, made); err != nil {
@@ -137,6 +145,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	for _, name := range slices.Sorted(maps.Keys(scripts.files)) {
 		appScripts = append(appScripts, []byte(scripts.files[name]))
 	}
+	hosted.workers = workers.legal
 	if err := hosted.shake(appScripts); err != nil {
 		return nil, nil, err
 	}
