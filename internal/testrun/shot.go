@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -188,9 +189,11 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 	life := newLifecycle()
 	failed := &page{} // only its requests
 	failures := requestFailures(failed.failed)
+	logged := &pageErrors{}
 	t, err := b.Open(ctx, "about:blank", "", func(method string, params json.RawMessage) {
 		failures(method, params)
 		life.hear(method, params)
+		logged.hear(method, params)
 	})
 	if err != nil {
 		return nil, err
@@ -206,6 +209,8 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 	}{
 		{"Page.enable", nil},
 		{"Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}},
+		{"Log.enable", nil},
+		{"Runtime.enable", nil},
 		{"Emulation.setDeviceMetricsOverride", map[string]any{"width": o.Width, "height": o.Height, "deviceScaleFactor": o.Scale, "mobile": false}},
 		{"Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": scheme}}}},
 	}
@@ -239,6 +244,11 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 	_, requests := failed.said()
 	for _, request := range requests {
 		o.notef("%s: a request failed in the browser: %s", url, request)
+	}
+	// What leaves a page blank, as a module refused for its MIME type,
+	// shows in no request that failed.
+	for _, e := range logged.said() {
+		o.notef("%s: the page logged an error: %s", url, e)
 	}
 	var metrics struct {
 		CSSContentSize struct {
@@ -274,6 +284,60 @@ func settleError(err error, p *page) error {
 		err = fmt.Errorf("%w; requests that failed in the browser:\n    %s", err, strings.Join(failed, "\n    "))
 	}
 	return err
+}
+
+// pageErrors keeps the errors a page logs, as the browser's own messages
+// and the exceptions its scripts do not catch.
+type pageErrors struct {
+	mu     sync.Mutex
+	errors []string
+}
+
+// hear is a listener of the page's events that keeps its errors.
+func (p *pageErrors) hear(method string, params json.RawMessage) {
+	var e struct {
+		Entry struct {
+			Level string `json:"level"`
+			Text  string `json:"text"`
+			URL   string `json:"url"`
+		} `json:"entry"`
+		ExceptionDetails struct {
+			Text      string `json:"text"`
+			Exception struct {
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
+	}
+	var text string
+	switch method {
+	case "Log.entryAdded":
+		if json.Unmarshal(params, &e) != nil || e.Entry.Level != "error" {
+			return
+		}
+		text = e.Entry.Text
+		if e.Entry.URL != "" && !strings.Contains(text, e.Entry.URL) {
+			text = e.Entry.URL + ": " + text
+		}
+	case "Runtime.exceptionThrown":
+		if json.Unmarshal(params, &e) != nil {
+			return
+		}
+		text = e.ExceptionDetails.Exception.Description
+		if text == "" {
+			text = e.ExceptionDetails.Text
+		}
+	default:
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.errors = append(p.errors, text)
+}
+
+func (p *pageErrors) said() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.errors)
 }
 
 // lifecycle keeps the lifecycle events a page has fired, as networkIdle,
@@ -379,6 +443,11 @@ func builtHandler(app fs.FS) http.Handler {
 				name = path.Join(name, "index.html")
 			}
 			if _, err := fs.Stat(app, name); err == nil {
+				// The type of a script, which Windows' registry may say is
+				// text/plain for .mjs, and a browser then refuses.
+				if ext := path.Ext(name); ext == ".js" || ext == ".mjs" {
+					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+				}
 				http.ServeFileFS(w, r, app, name)
 				return
 			}

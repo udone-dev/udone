@@ -115,6 +115,22 @@ func TestBuiltHandler(t *testing.T) {
 	}
 }
 
+// TestBuiltHandler_ScriptType serves a script as one whatever the system's
+// table says: Windows' may say text/plain for .mjs, which a browser refuses
+// as a module.
+func TestBuiltHandler_ScriptType(t *testing.T) {
+	app := fstest.MapFS{"comlink.mjs": {Data: []byte("export {}")}, "app.js": {Data: []byte("export {}")}}
+	for _, name := range []string{"comlink.mjs", "app.js"} {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+
+			builtHandler(app).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/"+name, nil))
+
+			assert.Equal(t, "text/javascript; charset=utf-8", w.Header().Get("Content-Type"))
+		})
+	}
+}
+
 func TestServeBuilt_NotBuilt(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -203,6 +219,29 @@ document.documentElement.style.background = data.trim();`,
 	img := decodePNG(t, file)
 	assert.Equal(t, image.Rect(0, 0, 200, 100), img.Bounds())
 	assert.True(t, isDark(img, 100, 50), "the shot waits for the page's requests")
+}
+
+// TestShot_PageErrors says what the page logged as an error, as a module
+// the browser refused for its type, and an exception its scripts did not
+// catch: either may leave the shot blank.
+func TestShot_PageErrors(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<script type="module" src="data:text/plain,export%20{}"></script>
+<script>throw new Error("the app broke")</script></head><body></body></html>`})
+	var log bytes.Buffer
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: filepath.Join(t.TempDir(), "index.png"),
+		Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+	})
+
+	require.NoError(t, err)
+	assert.Contains(t, log.String(), "the page logged an error: ")
+	assert.Contains(t, log.String(), "MIME type")
+	assert.Contains(t, log.String(), "Error: the app broke")
 }
 
 func TestShot_NotFound(t *testing.T) {
