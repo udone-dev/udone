@@ -117,7 +117,7 @@ func rewriteInPlace(files *Resolver, file, code string, minify bool) (rewritten 
 	if !slices.Contains(compiledExts, path.Ext(file)) {
 		return "", false, nil
 	}
-	refs, ok := scanImports(code)
+	refs, ok := Specifiers(code)
 	if !ok {
 		return "", false, nil
 	}
@@ -127,7 +127,7 @@ func rewriteInPlace(files *Resolver, file, code string, minify bool) (rewritten 
 	last, changed, cssModules := 0, false, false
 	for _, ref := range refs {
 		args := api.OnResolveArgs{
-			Path: ref.path, Importer: filepath.Join(dir, path.Base(file)), Namespace: "file", ResolveDir: dir,
+			Path: ref.Path, Importer: filepath.Join(dir, path.Base(file)), Namespace: "file", ResolveDir: dir,
 			Kind: api.ResolveJSImportStatement,
 		}
 		if ref.kind == dynamicImport {
@@ -145,15 +145,15 @@ func rewriteInPlace(files *Resolver, file, code string, minify bool) (rewritten 
 			return "", false, nil // the import becomes code
 		}
 		cssModules = cssModules || to.cssModule
-		if to.specifier == ref.path {
+		if to.specifier == ref.Path {
 			continue
 		}
 		if minify {
 			return "", false, nil
 		}
-		out.WriteString(code[last:ref.start])
+		out.WriteString(code[last:ref.Start])
 		out.WriteString(`"` + specifierEscaper.Replace(to.specifier) + `"`)
-		last, changed = ref.end, true
+		last, changed = ref.End, true
 	}
 	if !changed {
 		return code, true, nil // what else is wrong with it is the browser's to say

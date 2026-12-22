@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 )
 
 // Prepare turns the files of a package fetched as source, in dir, into what
@@ -169,13 +170,28 @@ func transform(file string, source []byte, importSource string) (string, error) 
 	return string(result.Code), nil
 }
 
-// relativeImport finds what esbuild's output imports from relative paths:
-// it always writes them in double quotes after from, import or import(.
+// relativeImport finds what esbuild's output imports from relative paths,
+// where compat.Specifiers cannot: esbuild always writes them in double
+// quotes after from, import or import(, but text in a string may end so too.
 var relativeImport = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)"(\.\.?/[^"]*)"`)
 
 // rewriteImports names the compiled files in code's relative imports:
 // "./x.ts" and "./x" are "./x.js" once x.ts is compiled.
 func rewriteImports(code, dir string) string {
+	if specs, ok := compat.Specifiers(code); ok {
+		var out strings.Builder
+		last := 0
+		for _, s := range specs {
+			if !strings.HasPrefix(s.Path, "./") && !strings.HasPrefix(s.Path, "../") {
+				continue
+			}
+			out.WriteString(code[last:s.Start])
+			out.WriteString(`"` + compiledSpecifier(s.Path, dir) + `"`)
+			last = s.End
+		}
+		out.WriteString(code[last:])
+		return out.String()
+	}
 	return relativeImport.ReplaceAllStringFunc(code, func(match string) string {
 		m := relativeImport.FindStringSubmatch(match)
 		return m[1] + `"` + compiledSpecifier(m[2], dir) + `"`
