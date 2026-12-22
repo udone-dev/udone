@@ -35,7 +35,7 @@ func TestEnv_Module(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			env, err := New(app, tt.mode)
+			env, err := New(app, tt.mode, "/")
 			require.NoError(t, err)
 
 			got, err := env.Module("src/main.ts", tt.code)
@@ -47,11 +47,22 @@ func TestEnv_Module(t *testing.T) {
 	}
 }
 
+func TestNew_BaseURL(t *testing.T) {
+	env, err := New(t.TempDir(), "production", "/app/")
+	require.NoError(t, err)
+
+	got, err := env.Module("src/main.ts", `f(import.meta.env.BASE_URL, import.meta.env);`)
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `f("/app/", define_import_meta_env_default)`)
+	assert.Contains(t, got, `BASE_URL: "/app/"`)
+}
+
 func TestNew_BadFile(t *testing.T) {
 	app := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(app, ".env"), []byte("VITE_A=1\nnot a line\n"), 0o644))
 
-	_, err := New(app, "development")
+	_, err := New(app, "development", "/")
 
 	assert.ErrorContains(t, err, ".env: line 2 is not NAME=value")
 }
@@ -61,7 +72,7 @@ func TestNew_BadFile(t *testing.T) {
 func TestNew_ByteOrderMark(t *testing.T) {
 	app := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(app, ".env"), append([]byte{0xEF, 0xBB, 0xBF}, "VITE_A=1\r\nVITE_B=2\r\n"...), 0o644))
-	env, err := New(app, "development")
+	env, err := New(app, "development", "/")
 	require.NoError(t, err)
 
 	got, err := env.Module("src/main.ts", `f(import.meta.env.VITE_A, import.meta.env.VITE_B);`)
@@ -77,7 +88,7 @@ func TestNew_NonIdentAndEscapes(t *testing.T) {
 			"VITE_QUOTED=\"hello # not comment\" # trailing\n"+
 			"VITE_PATH=\"C:\\\\new\\\\dir\"\n",
 	), 0o644))
-	env, err := New(app, "development")
+	env, err := New(app, "development", "/")
 	require.NoError(t, err)
 
 	got, err := env.Module("src/main.ts", `f(import.meta.env.VITE_QUOTED, import.meta.env.VITE_PATH);`)

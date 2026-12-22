@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ import (
 )
 
 // twoPages is the React counter of examples/react with a second page, which
-// a link of the first leads to, as a router would show it.
+// a link of the first leads to, as a router would show it, below the path the
+// app is built for.
 const twoPages = `import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -30,18 +32,18 @@ function Home() {
     <main>
       <h1>The home page</h1>
       <button type="button" onClick={() => setCount((c) => c + 1)}>count: {count}</button>
-      <a href="/about">About</a>
+      <a href={import.meta.env.BASE_URL + "about"}>About</a>
     </main>
   );
 }
 
 function About() {
   document.title = "About us";
-  return <main><h1>The about page</h1><a href="/">Home</a></main>;
+  return <main><h1>The about page</h1><a href={import.meta.env.BASE_URL}>Home</a></main>;
 }
 
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>{location.pathname.startsWith("/about") ? <About /> : <Home />}</StrictMode>,
+  <StrictMode>{location.pathname.startsWith(import.meta.env.BASE_URL + "about") ? <About /> : <Home />}</StrictMode>,
 );
 `
 
@@ -71,16 +73,76 @@ func TestBuild_Prerender(t *testing.T) {
 	home, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(home), `<div id="root"><main><h1>The home page</h1><button type="button">count: 0</button><a href="/about">About</a></main></div>`)
-	assert.Contains(t, string(home), `<script type="importmap">{"imports":{"react":"./udone/npm/`, "the import map is the build's")
+	assert.Contains(t, string(home), `<script type="importmap">{"imports":{"react":"/udone/npm/`, "the import map is the build's")
 	assert.NotContains(t, string(home), "data-udone-prerendered", "React draws in place of what an element holds")
 	about, err := os.ReadFile(filepath.Join(out, "about", "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(about), `<h1>The about page</h1>`)
 	assert.Contains(t, string(about), `<title>About us</title>`)
-	assert.Contains(t, string(about), `"react":"../udone/npm/`, "its URLs are relative to where it is")
+	assert.Contains(t, string(about), `"react":"/udone/npm/`, "its URLs are the build's, from the root")
 	assert.NotContains(t, string(about), `"./udone/`)
-	assertTakesOver(t, out, "/", "#root > main")
-	assertTakesOver(t, out, "/about/", "#root > main")
+	host := staticHost(t, out, "")
+	assertTakesOver(t, host, "/", "#root > main")
+	assertTakesOver(t, host, "/about/", "#root > main")
+}
+
+// TestBuild_Prerender_Base builds the app of TestBuild_Prerender for the
+// path /app/ and for URLs relative to the page, and loads its pages there.
+func TestBuild_Prerender_Base(t *testing.T) {
+	t.Run("a path", func(t *testing.T) {
+		out := buildPrerendered(t, "react", twoPages, "-base", "/app/")
+
+		about, err := os.ReadFile(filepath.Join(out, "about", "index.html"))
+		require.NoError(t, err, "the link to /app/about is followed, and written to about/")
+		assert.Contains(t, string(about), `<h1>The about page</h1>`)
+		assert.Contains(t, string(about), `"react":"/app/udone/npm/`)
+		host := staticHost(t, out, "/app")
+		assertTakesOver(t, host, "/app/", "#root > main")
+		assertTakesOver(t, host, "/app/about/", "#root > main")
+	})
+	t.Run("relative", func(t *testing.T) {
+		out := buildPrerendered(t, "solid", "", "-base", "./")
+
+		home, err := os.ReadFile(filepath.Join(out, "index.html"))
+		require.NoError(t, err)
+		assert.Regexp(t, `"@solidjs/web":"\./udone/npm/`, string(home))
+		assert.Regexp(t, `<script type="module" src="\./udone/prerender\.[0-9a-f]{8}\.js">`, string(home))
+		assertTakesOver(t, staticHost(t, out, ""), "/", "#root > section")
+	})
+}
+
+// TestBuild_DeepRoute builds an app that shows the path it is at, and loads
+// it at a route two segments deep from a host that answers a route with
+// index.html, as udone's deploy guide sets Cloudflare up: the page's URLs
+// must name the files from there too (#498).
+func TestBuild_DeepRoute(t *testing.T) {
+	const showsPath = `import { createRoot } from "react-dom/client";
+
+createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>);
+`
+	tests := map[string]struct {
+		flags      []string
+		root, page string
+	}{
+		"at the root":  {page: "/blog/a-post"},
+		"below a path": {flags: []string{"-base", "/app/"}, root: "/app", page: "/app/blog/a-post"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			out := buildExample(t, "react", showsPath, nil, tt.flags...)
+			b := browsertest.Launch(t)
+			defer func() { assert.NoError(t, b.Stop()) }()
+
+			p, err := b.Open(t.Context(), staticHost(t, out, tt.root)+tt.page, watchFrames, nil)
+
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, p.Close()) }()
+			waitFor(t, p, `document.querySelector("#root h1")?.textContent === `+strconvQuote(t, tt.page))
+			var errors []string
+			require.NoError(t, p.Eval(t.Context(), "window.__watch.errors", &errors))
+			assert.Empty(t, errors)
+		})
+	}
 }
 
 // TestBuild_Prerender_Runtimes builds the examples of Solid, which adds to
@@ -94,15 +156,23 @@ func TestBuild_Prerender_Runtimes(t *testing.T) {
 			home, err := os.ReadFile(filepath.Join(out, "index.html"))
 			require.NoError(t, err)
 			assert.Regexp(t, `<div id="root"[^>]*><section class="counter"[^>]*><h1>`, string(home))
-			assertTakesOver(t, out, "/", "#root > section")
+			assertTakesOver(t, staticHost(t, out, ""), "/", "#root > section")
 		})
 	}
 }
 
 // buildPrerendered builds a copy of the example app, with main as its
-// src/main.tsx unless it is "", with the prerender experiment, and returns
-// the output.
-func buildPrerendered(t *testing.T, example, main string) string {
+// src/main.tsx unless it is "", with the prerender experiment and flags, and
+// returns the output.
+func buildPrerendered(t *testing.T, example, main string, flags ...string) string {
+	t.Helper()
+	return buildExample(t, example, main, []string{"prerender"}, flags...)
+}
+
+// buildExample builds a copy of the example app, with main as its
+// src/main.tsx unless it is "", with experiments and flags, and returns the
+// output. It skips the test without a browser.
+func buildExample(t *testing.T, example, main string, experiments []string, flags ...string) string {
 	t.Helper()
 	// Only to skip the test without a browser: one at a time.
 	require.NoError(t, browsertest.Launch(t).Stop())
@@ -116,12 +186,12 @@ func buildPrerendered(t *testing.T, example, main string) string {
 	require.NoError(t, err)
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(manifest, &m))
-	m["udone"].(map[string]any)["experiments"] = []string{"prerender"}
+	m["udone"].(map[string]any)["experiments"] = experiments
 	manifest, err = json.Marshal(m)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), manifest, 0o644))
 	t.Setenv("UDONE_WASM", wasm)
-	cfg, err := parse([]string{"build", "-cache", browsertest.Cache(t), app}, os.Stderr)
+	cfg, err := parse(slices.Concat([]string{"build", "-cache", browsertest.Cache(t)}, flags, []string{app}), os.Stderr)
 	require.NoError(t, err)
 
 	err = run(t.Context(), cfg, slog.New(slog.DiscardHandler))
@@ -133,26 +203,40 @@ func buildPrerendered(t *testing.T, example, main string) string {
 	return filepath.Join(app, "dist")
 }
 
-// assertTakesOver loads the page of the output out as a static host serves
-// it and checks that the app draws in place of what was written: no frame
-// shows the element empty, what was written is not left beside what the
-// app drew, nothing logs an error, and the first button, if there is one,
-// answers a click.
-func assertTakesOver(t *testing.T, out, page, drawn string) {
+// staticHost serves the output out at the path root, as "/app", or at the
+// root of the host for "", as a static host does with a single-page
+// application fallback: a file as it is, a directory's index.html, and
+// index.html for any other page. It returns the host's URL.
+func staticHost(t *testing.T, out, root string) string {
 	t.Helper()
-	b := browsertest.Launch(t)
-	defer func() { assert.NoError(t, b.Stop()) }()
 	files := http.FileServer(http.Dir(out))
-	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	host := httptest.NewServer(http.StripPrefix(root, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if info, err := os.Stat(filepath.Join(out, filepath.FromSlash(path.Clean("/"+r.URL.Path)))); err != nil && path.Ext(r.URL.Path) == "" {
+			r.URL.Path = "/"
+		} else if err == nil && info.IsDir() && !strings.HasSuffix(r.URL.Path, "/") {
+			r.URL.Path += "/"
+		}
 		// Whatever Windows' table says: it has .mjs, as Preact's files are,
 		// as text/plain, which a browser will not run as a module.
 		if ext := path.Ext(r.URL.Path); ext == ".js" || ext == ".mjs" {
 			w.Header().Set("Content-Type", "text/javascript")
 		}
 		files.ServeHTTP(w, r)
-	}))
-	defer host.Close()
-	p, err := b.Open(t.Context(), host.URL+page, watchFrames, nil)
+	})))
+	t.Cleanup(host.Close)
+	return host.URL
+}
+
+// assertTakesOver loads the page of the app at host and checks that the app
+// draws in place of what was written: no frame
+// shows the element empty, what was written is not left beside what the
+// app drew, nothing logs an error, and the first button, if there is one,
+// answers a click.
+func assertTakesOver(t *testing.T, host, page, drawn string) {
+	t.Helper()
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	p, err := b.Open(t.Context(), host+page, watchFrames, nil)
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, p.Close()) }()
 	waitFor(t, p, `document.readyState === "complete" && window.__watch.frames > 10`)
