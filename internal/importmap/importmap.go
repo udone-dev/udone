@@ -110,6 +110,9 @@ type Map struct {
 	// testapi.Path below udone's own files. Only udone test's map has it; no
 	// record keeps it.
 	Tests bool `json:"-"`
+	// TestNames are, in udone test's map, by test file, the names it and all
+	// it imports take from testapi.Specifier, as App's.
+	TestNames map[string][]string `json:"-"`
 }
 
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
@@ -517,7 +520,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
-	made := &Map{Imports: map[string]string{}, Integrity: map[string]string{}}
+	made := &Map{Imports: map[string]string{}, Integrity: map[string]string{}, TestNames: app.TestNames}
 	// needed are the plugins the app needs and does not have, each with the
 	// first thing that needs it, so that one error can name them all.
 	needed := map[string]string{}
@@ -886,6 +889,10 @@ type metafile struct {
 		Format string `json:"format"`
 		Bytes  int    `json:"bytes"`
 	} `json:"inputs"`
+	Outputs map[string]struct {
+		EntryPoint string              `json:"entryPoint"`
+		Inputs     map[string]struct{} `json:"inputs"` // the files bundled into it
+	} `json:"outputs"`
 }
 
 // sizes are the bytes of each input file, by its name.
@@ -958,6 +965,10 @@ type App struct {
 	// Outside tells that the walk read a file that is neither, which Files
 	// leaves out, as one a relative import reaches beside the app.
 	Outside bool
+	// TestNames are, by entry that is a test, the names it and all it
+	// imports, statically or by import(), take from testapi.Specifier, as
+	// Names are.
+	TestNames map[string][]string
 }
 
 // WalkApp finds what the app's own modules import, starting from entries,
@@ -1051,13 +1062,36 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 			}
 		}
 	}
-	app := &App{Imports: found, Files: files, Outside: outside}
+	app := &App{Imports: found, Files: files, Outside: outside, TestNames: testNames(appDir, result.OutputFiles, meta)}
 	app.Names, app.Whole, app.NamedIn = importedNames(result.OutputFiles, meta, found)
 	for specifier, names := range added {
 		found[specifier] = true
 		app.Names[specifier] = slices.Compact(slices.Sorted(slices.Values(append(app.Names[specifier], names...))))
 	}
 	return app, nil
+}
+
+// testNames reads, from the bundle of each entry that is a test, the names
+// it takes from testapi.Specifier, and whether a file in it loads that as a
+// whole, by import().
+func testNames(appDir string, outputs []api.OutputFile, meta metafile) map[string][]string {
+	specifiers := map[string]bool{testapi.Specifier: true}
+	names := map[string][]string{}
+	for _, output := range outputs {
+		out, ok := meta.Outputs[metaName(appDir, output.Path)]
+		if !ok || !compat.IsTest(out.EntryPoint) {
+			continue
+		}
+		used := readNames(output.Contents, specifiers)[testapi.Specifier]
+		for input := range out.Inputs {
+			if len(meta.loads(input, specifiers)) > 0 {
+				used = append(used, WholeModule)
+			}
+		}
+		slices.Sort(used)
+		names[out.EntryPoint] = slices.Compact(used)
+	}
+	return names
 }
 
 // Module is what one module of the app imports, read from its own code.

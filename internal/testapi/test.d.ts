@@ -49,4 +49,44 @@ declare module "udone:test" {
 		options: Omit<TestDefinition, "fn" | "name">,
 		fn: (t: TestContext) => void | Promise<void>,
 	): void;
+
+	/** What a benchmark's function receives. */
+	export interface BenchContext {
+		/** Starts the part of the call that is timed; the rest, as setup, is not. */
+		start(): void;
+		/** Ends the part of the call that is timed. */
+		end(): void;
+	}
+
+	export interface BenchDefinition {
+		name: string;
+		fn: (b: BenchContext) => void | Promise<void>;
+		/** Compares the benchmarks of a group: "x faster than" the baseline, or the fastest. */
+		group?: string;
+		/** The benchmark of its group the others are compared with. */
+		baseline?: boolean;
+		/** Skips the benchmark. */
+		ignore?: boolean;
+		/** Runs only the benchmarks that have it, and fails the run, so that it is not committed. */
+		only?: boolean;
+		// What Deno.bench also takes, so that a definition moves unchanged; udone test ignores them.
+		permissions?: unknown;
+		warmup?: number;
+		n?: number;
+	}
+
+	/** Registers a benchmark, as Deno.bench does, in a test file. udone test -bench runs it in a browser page; udone test alone does not. */
+	export function bench(definition: BenchDefinition): void;
+	export function bench(name: string, fn: (b: BenchContext) => void | Promise<void>): void;
+	export function bench(fn: (b: BenchContext) => void | Promise<void>): void;
+	export function bench(
+		name: string,
+		options: Omit<BenchDefinition, "name" | "fn">,
+		fn: (b: BenchContext) => void | Promise<void>,
+	): void;
+	export function bench(options: Omit<BenchDefinition, "fn">, fn: (b: BenchContext) => void | Promise<void>): void;
+	export function bench(
+		options: Omit<BenchDefinition, "fn" | "name">,
+		fn: (b: BenchContext) => void | Promise<void>,
+	): void;
 }
