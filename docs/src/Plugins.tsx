@@ -169,7 +169,7 @@ export default function Plugins() {
           <code>@plugin</code> or <code>@config</code> files work; a package's JavaScript plugin
           does not. Tailwind 3 is not supported.
         </li>
-        <li data-since="0.6.2">
+        <li data-since="0.7.0">
           A package's style sheet that such a sheet <code>@import</code>s, as{" "}
           <code>@import "@fontsource-variable/inter";</code>, Tailwind writes into the sheet; the
           files it names by <code>url()</code>, such as fonts, are served with the packages' files,
