@@ -648,7 +648,7 @@ func (c *copier) content(name string) (copied, error) {
 		if err != nil {
 			return copied{}, fmt.Errorf("%s: %w", name, err)
 		}
-		files, patterns := compat.ModuleFiles(name, string(content))
+		files, patterns := reach.Module(name, string(content))
 		refs = append(refs, files...)
 		for _, pattern := range patterns {
 			matched, err := reach.Glob(c.app, pattern)

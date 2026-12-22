@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -384,7 +383,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if err != nil {
 		return nil, err
 	}
-	starts = append(starts, app.Named...)
 	sheets, err := sheetEntries(appDir)
 	if err != nil {
 		return nil, err
@@ -987,9 +985,6 @@ type App struct {
 	// Outside tells that the walk read a file that is neither, which Files
 	// leaves out, as one a relative import reaches beside the app.
 	Outside bool
-	// Named are, on disk, the modules the walk started from beyond its
-	// entries: those the modules name by URL, as a worker's.
-	Named []string
 }
 
 // WalkApp finds what the app's own modules import, starting from entries,
@@ -1054,30 +1049,13 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 	if isNative {
 		added = native.Walk(&options)
 	}
-	// The bundler does not follow new URL("./w.ts", import.meta.url), which
-	// names a worker's module: each walk takes the ones the last one found
-	// as entries too, until it finds none.
-	var result api.BuildResult
+	result := api.Build(options)
+	if len(result.Errors) > 0 {
+		return nil, buildError(appDir, appDir, result.Errors[0])
+	}
 	var meta metafile
-	var named []string
-	for {
-		result = api.Build(options)
-		if len(result.Errors) > 0 {
-			return nil, buildError(appDir, appDir, result.Errors[0])
-		}
-		meta = metafile{}
-		if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
-			return nil, err
-		}
-		workers, err := namedModules(appDir, meta)
-		if err != nil {
-			return nil, err
-		}
-		if len(workers) == 0 {
-			break
-		}
-		named = append(named, workers...)
-		options.EntryPoints = append(options.EntryPoints, workers...)
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return nil, err
 	}
 	inputs := make(map[string]bool, len(meta.Inputs))
 	files := make(map[string]bool, len(meta.Inputs))
@@ -1100,47 +1078,13 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 			}
 		}
 	}
-	app := &App{Imports: found, Files: files, Outside: outside, Named: named}
+	app := &App{Imports: found, Files: files, Outside: outside}
 	app.Names, app.Whole, app.NamedIn = importedNames(result.OutputFiles, meta, found)
 	for specifier, names := range added {
 		found[specifier] = true
 		app.Names[specifier] = slices.Compact(slices.Sorted(slices.Values(append(app.Names[specifier], names...))))
 	}
 	return app, nil
-}
-
-// moduleExts are the extensions of the app's modules.
-var moduleExts = []string{".ts", ".tsx", ".jsx", ".js", ".mjs"}
-
-// namedModules returns, on disk, the app's modules that the walked ones name
-// by URL, as new URL("./w.ts", import.meta.url) names a worker's, and that
-// the walk did not read.
-func namedModules(appDir string, meta metafile) ([]string, error) {
-	var named []string
-	for file := range meta.Inputs {
-		if !slices.Contains(moduleExts, path.Ext(file)) || strings.Contains(file, "node_modules/") {
-			continue
-		}
-		code, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(file)))
-		if err != nil {
-			return nil, err
-		}
-		files, _ := compat.ModuleFiles(file, string(code))
-		for _, f := range files {
-			if _, read := meta.Inputs[f]; read || !slices.Contains(moduleExts, path.Ext(f)) {
-				continue
-			}
-			name := filepath.Join(appDir, filepath.FromSlash(f))
-			if _, err := os.Stat(name); errors.Is(err, fs.ErrNotExist) {
-				continue // the page asks for it, and dev says it is not there
-			} else if err != nil {
-				return nil, err
-			}
-			named = append(named, name)
-		}
-	}
-	slices.Sort(named)
-	return slices.Compact(named), nil
 }
 
 // Module is what one module of the app imports, read from its own code.
