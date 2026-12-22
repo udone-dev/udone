@@ -24,6 +24,7 @@ import (
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/reach"
+	"github.com/foalk-inc/udone/internal/site"
 	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/viteenv"
 	"github.com/tdewolff/parse/v2"
@@ -67,9 +68,13 @@ type styleCompiler interface {
 // gives a worker no import map: locked are the packages of js.lock, and jsr the
 // app's names for JSR's (see importmap.WorkerBundler).
 //
+// name is the site to build, whose page the app has as site.Page names it,
+// and which the output has as index.html: see reach.Site. The output of a
+// site of several holds the packages it reaches, not all of the record.
+//
 // It returns what the user should know of the build that did not stop it,
 // and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, prerender bool, locked []npm.Package, jsr map[string]string) (warnings, leftOut []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, prerender bool, locked []npm.Package, jsr map[string]string) (warnings, leftOut []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -78,19 +83,25 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	minified, pack := "", ""
 	if cacheDir != "" {
 		// The pack of one app, by its directory: builds of two apps at once
-		// write two.
-		sum := sha256.Sum256([]byte(appDir))
-		name := hex.EncodeToString(sum[:8]) + ".pack"
-		minified, pack = filepath.Join(cacheDir, "minified", name), filepath.Join(cacheDir, "compiled", name)
+		// write two. So too for each site, as a pack keeps what the last
+		// build used.
+		key := appDir
+		if name != "" {
+			key = filepath.Join(appDir, site.Page(name))
+		}
+		sum := sha256.Sum256([]byte(key))
+		file := hex.EncodeToString(sum[:8]) + ".pack"
+		minified, pack = filepath.Join(cacheDir, "minified", file), filepath.Join(cacheDir, "compiled", file)
 	}
 	version := esbuildVersion()
 	cc := &cachedCompiler{c: c, pack: pack, esbuild: version}
 	c = cc
-	made, entries, err := builtRecord(appDir, lockID, plugins)
+	app := reach.Site(os.DirFS(appDir), name)
+	made, entries, err := builtRecord(appDir, name, lockID, plugins)
 	if err != nil {
 		return nil, nil, err
 	}
-	links, err := pageLinks(appDir)
+	links, err := pageLinks(app)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -99,9 +110,21 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	// idle. Their errors come after the bundle's, as they would if they
 	// were minified after it. A return before then stops them, and waits for
 	// them to stop.
-	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
+	page, err := fs.ReadFile(app, "index.html")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, err
+	}
+	names, err := site.Names(os.DirFS(appDir))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(names) > 1 {
+		linked, _ := linkedSheets(string(page))
+		alone, err := made.MakeSite(ctx, c, appDir, pkgDir, locked, jsr, name, linked)
+		if err != nil {
+			return nil, nil, err
+		}
+		made.Production = *alone
 	}
 	hostCtx, cancelHost := context.WithCancel(ctx)
 	var hosted *hostedPackages
@@ -184,7 +207,6 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		file, integrity, ok := packages.Style(specifier)
 		return packageURL(file), integrity, ok
 	}
-	app := os.DirFS(appDir)
 	sheetImports := func(name string, css []byte) ([]byte, error) {
 		// A sheet this leaves as it is, not joined, would keep its @import
 		// of a local package's sheet, which the output does not have.
@@ -212,7 +234,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		}
 		return minifiedSheet(name, css)
 	}
-	leftOut, err = copyApp(ctx, styles, env, files, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base, prerender)
+	leftOut, err = copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base, prerender)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -223,8 +245,8 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 // against what build writes (reach.MissingLinks). A file the app has where
 // udone does not serve it from, as under Vite's public/, is an error; one it
 // does not have is a warning, as the host may serve it.
-func pageLinks(appDir string) (warnings []string, err error) {
-	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
+func pageLinks(app fs.FS) (warnings []string, err error) {
+	page, err := fs.ReadFile(app, "index.html")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -232,7 +254,7 @@ func pageLinks(appDir string) (warnings []string, err error) {
 		return nil, err
 	}
 	var misplaced []error
-	for _, m := range reach.MissingLinks(os.DirFS(appDir), page) {
+	for _, m := range reach.MissingLinks(app, page) {
 		if m.Misplaced {
 			misplaced = append(misplaced, errors.New(m.String()))
 			continue
@@ -415,9 +437,9 @@ func ownPath(path string) string {
 // It returns what it left out at the top of the app, a directory with a
 // trailing /, but for what udone and the tools before it read
 // (compat.HiddenAppPath): the user may have meant the page to have it.
-func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string, prerender bool) ([]string, error) {
+func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, app fs.FS, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string, prerender bool) ([]string, error) {
 	c := &copier{
-		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: os.DirFS(appDir), base: base,
+		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: app, base: base,
 		written: map[string]string{}, reserved: map[string]string{}, done: map[string]copied{},
 	}
 	for name := range scripts.files {
@@ -429,7 +451,7 @@ func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *com
 		// nothing else may be written there.
 		c.reserved[builtName(entry)] = entry
 	}
-	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
+	page, err := fs.ReadFile(app, "index.html")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -752,7 +774,7 @@ func (c *copier) sheet(name string, content []byte) ([]byte, error) {
 // leftOut is what copyApp returns: what is at the top of the app that the
 // output has nothing of.
 func (c *copier) leftOut() ([]string, error) {
-	top, err := os.ReadDir(c.appDir)
+	top, err := fs.ReadDir(c.app, ".")
 	if err != nil {
 		return nil, err
 	}
@@ -778,8 +800,9 @@ func (c *copier) leftOut() ([]string, error) {
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
-// current js.lock and plugins. It returns the record and the app's entries.
-func builtRecord(appDir, lockID string, plugins []string) (*importmap.Record, []string, error) {
+// current js.lock and plugins. It returns the record and the entries of the
+// site named name.
+func builtRecord(appDir, name, lockID string, plugins []string) (*importmap.Record, []string, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, errors.New("js.importmap.json is missing; run udone tidy")
@@ -792,7 +815,7 @@ func builtRecord(appDir, lockID string, plugins []string) (*importmap.Record, []
 	if !slices.Equal(made.Plugins, plugins) {
 		return nil, nil, errors.New("js.importmap.json was made with other plugins; run udone tidy")
 	}
-	entries, err := importmap.Entries(appDir)
+	entries, err := importmap.SiteEntries(appDir, name)
 	if err != nil {
 		return nil, nil, err
 	}

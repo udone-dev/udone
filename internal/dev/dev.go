@@ -28,6 +28,7 @@ import (
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/reach"
+	"github.com/foalk-inc/udone/internal/site"
 	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/viteenv"
 	"github.com/foalk-inc/udone/internal/viteglob"
@@ -54,6 +55,9 @@ type Options struct {
 	Tailwind *tailwind.Pin
 	Fetcher  fetcher
 	AppDir   string
+	// Site is the site served where a request's host names none the app has,
+	// as localhost does: "" for the apex.
+	Site     string
 	CacheDir string // empty: no cache, packages load from CDN
 	PkgDir   string // the unpacked packages of the lock; empty without a cache
 	LockID   string
@@ -85,6 +89,7 @@ type server struct {
 	c       compiler
 	sheets  *sheets            // nil without the tailwind plugin
 	dir     string             // the app on disk
+	site    string             // Options.Site
 	locals  []localpkg.Package // its local packages
 	app     fs.FS              // the same app, with its local packages, as appFS has them
 	plugins []string           // as package.json turns them on
@@ -202,7 +207,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		files.locals[p.Name] = root.FS()
 	}
 	s := &server{
-		c: c, dir: o.AppDir, locals: locals, app: files, imports: imports, prefix: prefix,
+		c: c, dir: o.AppDir, site: o.Site, locals: locals, app: files, imports: imports, prefix: prefix,
 		plugins: o.Declared.Udone.Plugins,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
@@ -292,13 +297,14 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	})
 	page := s.page(prefix)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		if rel := strings.TrimPrefix(path.Clean(r.URL.Path), "/"); staticFile(s.app, rel) && !reach.Hidden(rel) {
-			if !s.referred(rel) {
+		app := reach.Site(s.app, s.siteOf(r))
+		if rel := strings.TrimPrefix(path.Clean(r.URL.Path), "/"); staticFile(app, rel) && !reach.Hidden(rel) {
+			if !s.referred(app, rel) {
 				s.notServed(w, rel)
 				return
 			}
 			w.Header().Set("Cache-Control", "no-cache")
-			http.ServeFileFS(w, r, s.app, rel)
+			http.ServeFileFS(w, r, app, rel)
 			return
 		}
 		// A path with no extension is a route of the app, as static hosts such
@@ -316,7 +322,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		s.handleTests(mux, o.Tests, prefix)
 	}
 
-	o.Log.Info("ready", "url", "http://"+ln.Addr().String()+"/")
+	s.logReady(ln.Addr())
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		imports.keep()
@@ -516,16 +522,54 @@ func listed(app fs.FS, dir, name string) bool {
 	return found
 }
 
-// page is index.html with the import map and the HMR client, and with the
+// siteOf is the name of the site r asks for by its host, as
+// docs.localhost:5199 asks for docs, or s.site if the app has no such site.
+func (s *server) siteOf(r *http.Request) string {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	name := site.OfHost(host)
+	if name == "" {
+		return s.site
+	}
+	if info, err := fs.Stat(s.app, site.Page(name)); err != nil || info.IsDir() {
+		return s.site
+	}
+	return name
+}
+
+// logReady says where the sites of the app are: s.site at the address of the
+// server, and the others at their names below localhost, unless s.site is one
+// of these, which the user asked for alone.
+func (s *server) logReady(addr net.Addr) {
+	s.log.Info("ready", "url", "http://"+addr.String()+"/")
+	names, err := site.Names(s.app)
+	if err != nil || s.site != "" || s.tests != nil {
+		return
+	}
+	_, port, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return
+	}
+	for _, name := range names {
+		if name != "" {
+			s.log.Info("ready", "url", "http://"+name+".localhost:"+port+"/")
+		}
+	}
+}
+
+// page is the index.html of the site asked for with the import map and the HMR client, and with the
 // react-refresh plugin the script that readies React Fast Refresh.
 func (s *server) page(prefix string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		page, err := fs.ReadFile(s.app, "index.html")
+	return func(w http.ResponseWriter, r *http.Request) {
+		app := reach.Site(s.app, s.siteOf(r))
+		page, err := fs.ReadFile(app, "index.html")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		s.warnLinks(page)
+		s.warnLinks(app, page)
 		head, err := s.imports.head(prefix, "/@udone/")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -546,11 +590,11 @@ func (s *server) page(prefix string) http.HandlerFunc {
 	}
 }
 
-// warnLinks warns, once each, of the links by which page, index.html, loads
+// warnLinks warns, once each, of the links by which page, app's index.html, loads
 // a file that the page will not have (reach.MissingLinks): build stops for
 // some of them, and warns of the others.
-func (s *server) warnLinks(page []byte) {
-	for _, m := range reach.MissingLinks(s.app, page) {
+func (s *server) warnLinks(app fs.FS, page []byte) {
+	for _, m := range reach.MissingLinks(app, page) {
 		said := m.String()
 		if m.Misplaced {
 			said += "; build stops for this"
@@ -609,7 +653,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	plain := path.Ext(name) == ".js" || path.Ext(name) == ".mjs"
-	if !importmap.Compiled(path.Ext(name)) && !plain && !isLocal(name) && !s.referred(name) {
+	if !importmap.Compiled(path.Ext(name)) && !plain && !isLocal(name) && !s.referred(reach.Site(s.app, s.siteOf(r)), name) {
 		if _, err := fs.Stat(s.app, name); err == nil {
 			s.notServed(w, name)
 			return
@@ -719,8 +763,10 @@ func (s *server) note(name, code string) {
 // build writes it, and dev serves it: index.html, a well-known file, what
 // index.html or a module served names, and what those name in turn, as
 // reach.Walk finds them, as build does. It reads them as they are, as a style
-// sheet's @import of another, which build reads compiled.
-func (s *server) referred(rel string) bool {
+// sheet's @import of another, which build reads compiled. app is the app as
+// the site asked for has it. What a module of another site names counts too,
+// once that site has been opened, as the sites share the modules served.
+func (s *server) referred(app fs.FS, rel string) bool {
 	if rel == "index.html" || reach.WellKnown(rel) {
 		return true
 	}
@@ -732,7 +778,7 @@ func (s *server) referred(rel string) bool {
 		return true
 	})
 	for _, pattern := range patterns {
-		files, err := reach.Glob(s.app, pattern)
+		files, err := reach.Glob(app, pattern)
 		if err != nil {
 			s.log.Warn("not served", "file", rel, "error", err)
 			return false
@@ -740,14 +786,14 @@ func (s *server) referred(rel string) bool {
 		seeds = append(seeds, files...)
 	}
 	found := false
-	err := reach.Walk(s.app, seeds, func(file string, read bool) (reach.File, error) {
+	err := reach.Walk(app, seeds, func(file string, read bool) (reach.File, error) {
 		if file == rel {
 			found = true
 		}
 		if !read {
 			return reach.File{}, nil
 		}
-		content, err := fs.ReadFile(s.app, file)
+		content, err := fs.ReadFile(app, file)
 		if err != nil {
 			return reach.File{}, nil // what the page names that is not there is the browser's to report
 		}

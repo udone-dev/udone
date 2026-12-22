@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/foalk-inc/udone/internal/compat"
+	"github.com/foalk-inc/udone/internal/site"
 	"github.com/tdewolff/parse/v2"
 	"github.com/tdewolff/parse/v2/html"
 )
@@ -83,16 +84,45 @@ func InlineModules(page []byte) []string {
 	return modules
 }
 
-// Entries lists the modules index.html loads itself: the src of its module
-// scripts (PageEntries), on disk. The app's imports are followed
-// from them.
+// Entries lists the modules the pages of the app's sites load themselves,
+// each once: SiteEntries of each site. The app's imports are followed from
+// them.
 func Entries(appDir string) ([]string, error) {
-	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
+	names, err := site.Names(os.DirFS(appDir))
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		names = []string{""} // for the error that says index.html is missing
+	}
+	var all []string
+	for _, name := range names {
+		entries, err := SiteEntries(appDir, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if !slices.Contains(all, entry) {
+				all = append(all, entry)
+			}
+		}
+	}
+	return all, nil
+}
+
+// SiteEntries lists the modules the page of the site named name loads
+// itself: the src of its module scripts (PageEntries), on disk.
+func SiteEntries(appDir, name string) ([]string, error) {
+	file := site.Page(name)
+	page, err := os.ReadFile(filepath.Join(appDir, file))
 	if err != nil {
 		return nil, err
 	}
 	entries, err := PageEntries(page)
 	if err != nil {
+		if name != "" {
+			err = fmt.Errorf("%s: %w", file, err)
+		}
 		return nil, err
 	}
 	for i, entry := range entries {

@@ -39,6 +39,11 @@ const cspJSON = `{
 const cspHeaders = `/*
   Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…='`;
 
+const subdomains = `index.html          example.com        -> dist/
+docs.index.html     docs.example.com   -> docs.dist/
+favicon.ico         both
+src/brand/logo.svg  import logo from "@/brand/logo.svg"`;
+
 export default function Deploying() {
   return (
     <>
@@ -71,6 +76,45 @@ export default function Deploying() {
         <p>
           <code>dev</code> serves the app at the root, with <code>BASE_URL</code>{" "}
           <code>/</code>, and so does <code>udone shot -build</code>.
+        </p>
+      </section>
+
+      <section data-since="0.7.0">
+        <h2 id="subdomains">A page for each subdomain</h2>
+        <p>
+          Sites published together, such as <code>example.com</code> and{" "}
+          <code>docs.example.com</code>, can be one app: <code>index.html</code> is the page of the
+          apex domain, and <code>docs.index.html</code> beside it that of <code>docs.</code> They
+          share <code>package.json</code>, <code>js.lock</code> and <code>src</code>.
+        </p>
+        <CodeBlock code={subdomains} label="Files" />
+        <ul>
+          <li>
+            <code>udone build</code> writes each site to an output of its own, with only the
+            packages and files it reaches. Point each domain at its output in your host's
+            configuration.
+          </li>
+          <li>
+            <code>udone dev</code> serves them all: <code>docs.index.html</code> at{" "}
+            <code>http://docs.localhost:5199/</code>.
+          </li>
+          <li>
+            <code>udone build docs.index.html</code> builds one site, and{" "}
+            <code>udone dev docs.index.html</code> serves it at <code>127.0.0.1:5199</code>, for a
+            browser that does not open names below <code>localhost</code>.
+          </li>
+          <li>
+            Fixed-URL files such as <code>favicon.ico</code> and <code>_headers</code> are every
+            site's. For one site's own, put its name before: <code>docs._headers</code>.
+          </li>
+          <li>
+            Add <code>*.dist/</code> to <code>.gitignore</code>.
+          </li>
+        </ul>
+        <p>
+          The sites have one version of each package and one set of plugins. Apps that need their
+          own are projects of their own, and can share a{" "}
+          <a href="/packages">local package</a>.
         </p>
       </section>
 

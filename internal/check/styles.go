@@ -1,27 +1,32 @@
 package check
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 
 	"github.com/foalk-inc/udone/internal/baseline"
+	"github.com/foalk-inc/udone/internal/site"
 	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 // styleFeatures finds where the app uses a feature of CSS that d knows: in
-// index.html's <style> elements and style attributes, and in its style
+// the <style> elements and style attributes of its pages, and in its style
 // sheets under src. Like build, it leaves out names that start with a dot.
 // A sheet Tailwind compiles (or a local partial it @imports) is read as
 // Tailwind's: its @apply is not CSS's.
 func styleFeatures(appDir string, d *baseline.Data) ([]baseline.Use, error) {
 	app := os.DirFS(appDir)
 	var uses []baseline.Use
-	switch page, err := fs.ReadFile(app, "index.html"); {
-	case err == nil:
-		uses = d.HTMLUses("index.html", page)
-	case !errors.Is(err, fs.ErrNotExist):
+	names, err := site.Names(app)
+	if err != nil {
 		return nil, err
+	}
+	for _, name := range names {
+		page, err := fs.ReadFile(app, site.Page(name))
+		if err != nil {
+			return nil, err
+		}
+		uses = append(uses, d.HTMLUses(site.Page(name), page)...)
 	}
 	tracked, err := tailwind.TrackedSheets(app)
 	if err != nil {
