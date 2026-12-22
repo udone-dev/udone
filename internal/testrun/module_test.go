@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// runModule runs the module src/gen.ts of an app of files in
+// runModule runs the module src/sum.ts of an app of files in
 // chrome-headless-shell, and returns what it printed to Out and to Log,
 // and the error.
 func runModule(t *testing.T, files map[string]string, n Net) (out, log string, err error) {
@@ -42,28 +42,28 @@ func runModule(t *testing.T, files map[string]string, n Net) (out, log string, e
 			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
 			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
 		},
-		File: "src/gen.ts", Browser: b, Net: n, Out: &stdout, Log: &stderr,
+		File: "src/sum.ts", Browser: b, Net: n, Out: &stdout, Log: &stderr,
 	})
 	return stdout.String(), stderr.String(), err
 }
 
 func TestModule(t *testing.T) {
 	out, log, err := runModule(t, map[string]string{
-		"src/tokens.ts": `export const colors: Record<string, string> = { ink: "#111", paper: "#fff" };`,
-		"src/gen.ts": `import { colors } from "./tokens.ts";
-console.log("/* generated */");
+		"src/numbers.ts": `export const numbers: number[] = [1, 2, 3];`,
+		"src/sum.ts": `import { numbers } from "./numbers.ts";
+console.log("summing", numbers.length);
 console.error("a warning of the module's");
-export default Promise.resolve(":root {\n" + Object.entries(colors).map(([k, v]) => "--" + k + ": " + v + ";").join("\n") + "\n}\n");
+export default Promise.resolve("sum: " + numbers.reduce((a, b) => a + b, 0));
 `,
 	}, Net{})
 
 	require.NoError(t, err)
-	assert.Equal(t, "/* generated */\n:root {\n--ink: #111;\n--paper: #fff;\n}\n", out, "console.log as it comes, then the default export, awaited, as it is")
+	assert.Equal(t, "summing 3\nsum: 6\n", out, "console.log as it comes, then the default export, awaited, as it is")
 	assert.Equal(t, "a warning of the module's\n", log)
 }
 
 func TestModule_JSON(t *testing.T) {
-	out, _, err := runModule(t, map[string]string{"src/gen.ts": `export default { n: 2, names: ["a"] };`}, Net{})
+	out, _, err := runModule(t, map[string]string{"src/sum.ts": `export default { n: 2, names: ["a"] };`}, Net{})
 
 	require.NoError(t, err)
 	assert.Equal(t, "{\n  \"n\": 2,\n  \"names\": [\n    \"a\"\n  ]\n}\n", out)
@@ -76,9 +76,9 @@ func TestModule_Throws(t *testing.T) {
 		"a timer throws first":  `export default new Promise((r) => { setTimeout(() => { throw new Error("on purpose"); }); setTimeout(() => r("printed"), 50); });`,
 		"a rejection unhandled": `Promise.reject(new Error("on purpose")); export default new Promise((r) => setTimeout(() => r("printed"), 50));`,
 	}
-	for name, gen := range tests {
+	for name, code := range tests {
 		t.Run(name, func(t *testing.T) {
-			out, log, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
+			out, log, err := runModule(t, map[string]string{"src/sum.ts": code}, Net{})
 
 			assert.ErrorIs(t, err, ErrThrew)
 			assert.Contains(t, log, "on purpose")
@@ -96,7 +96,7 @@ func TestModule_DevProxy(t *testing.T) {
 	host := otherHost(t)
 	app := apptest.App(t, map[string]string{
 		"index.html":  `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
-		"src/gen.ts":  `export default await fetch("/api/a").then((r) => r.text());`,
+		"src/sum.ts":  `export default await fetch("/api/a").then((r) => r.text());`,
 		"src/main.ts": ``,
 	})
 	cache := t.TempDir()
@@ -109,7 +109,7 @@ func TestModule_DevProxy(t *testing.T) {
 			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
 			LockID: "lock-1", Packages: []npm.Package{}, Declared: declared, Log: slog.New(slog.DiscardHandler),
 		},
-		File: "src/gen.ts", Browser: b, Net: Net{Hosts: []string{"example.com"}}, Out: &out, Log: &log,
+		File: "src/sum.ts", Browser: b, Net: Net{Hosts: []string{"example.com"}}, Out: &out, Log: &log,
 	})
 
 	require.NoError(t, err)
@@ -148,22 +148,22 @@ func TestModule_Net(t *testing.T) {
 	s.onerror = () => r("error");
 });`
 	tests := map[string]struct {
-		gen     string
+		code    string
 		net     Net
 		want    string
 		blocked bool
 	}{
-		"fetch, denied":                 {gen: fetched, net: Net{}, want: "failed: Failed to fetch\n", blocked: true},
-		"fetch, another host allowed":   {gen: fetched, net: Net{Hosts: []string{"example.com"}}, want: "failed: Failed to fetch\n", blocked: true},
-		"fetch, the host allowed":       {gen: fetched, net: Net{Hosts: []string{host}}, want: "from elsewhere\n"},
-		"fetch, every host allowed":     {gen: fetched, net: Net{All: true}, want: "from elsewhere\n"},
-		"a WebSocket, denied":           {gen: socket, net: Net{}, want: "error\n", blocked: true},
-		"a WebSocket, the host allowed": {gen: socket, net: Net{Hosts: []string{host}}, want: "open\n"},
-		"a WebSocket, every host":       {gen: socket, net: Net{All: true}, want: "open\n"},
+		"fetch, denied":                 {code: fetched, net: Net{}, want: "failed: Failed to fetch\n", blocked: true},
+		"fetch, another host allowed":   {code: fetched, net: Net{Hosts: []string{"example.com"}}, want: "failed: Failed to fetch\n", blocked: true},
+		"fetch, the host allowed":       {code: fetched, net: Net{Hosts: []string{host}}, want: "from elsewhere\n"},
+		"fetch, every host allowed":     {code: fetched, net: Net{All: true}, want: "from elsewhere\n"},
+		"a WebSocket, denied":           {code: socket, net: Net{}, want: "error\n", blocked: true},
+		"a WebSocket, the host allowed": {code: socket, net: Net{Hosts: []string{host}}, want: "open\n"},
+		"a WebSocket, every host":       {code: socket, net: Net{All: true}, want: "open\n"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			out, log, err := runModule(t, map[string]string{"src/gen.ts": tt.gen}, tt.net)
+			out, log, err := runModule(t, map[string]string{"src/sum.ts": tt.code}, tt.net)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, out)
@@ -181,7 +181,7 @@ func TestModule_Net(t *testing.T) {
 func TestModule_NetInAWorker(t *testing.T) {
 	host := otherHost(t)
 	out, _, err := runModule(t, map[string]string{
-		"src/gen.ts": `const w = new Worker(new URL("./w.ts", import.meta.url), { type: "module" });
+		"src/sum.ts": `const w = new Worker(new URL("./w.ts", import.meta.url), { type: "module" });
 export default await new Promise((r) => { w.onmessage = (e) => r(e.data); });`,
 		"src/w.ts": `const reached = await fetch("http://` + host + `/a").then(() => "fetched", () => "no fetch");
 const s = new WebSocket("ws://` + host + `/ws");
@@ -212,7 +212,7 @@ func TestModule_NetElsewhere(t *testing.T) {
 	rtc := `const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:` + stun.LocalAddr().String() + `' }] });
 pc.createDataChannel('x');
 pc.createOffer().then((o) => pc.setLocalDescription(o));`
-	gen := `const reach = (f) => f("http://` + host + `/a").then(() => "reached", () => "blocked");
+	code := `const reach = (f) => f("http://` + host + `/a").then(() => "reached", () => "blocked");
 const out = {};
 out.opened = window.open("about:blank") === null ? "none" : "a page";
 const shared = new SharedWorker(URL.createObjectURL(new Blob([
@@ -238,7 +238,7 @@ await new Promise((r) => setTimeout(r, 1500)); // for ICE to gather
 export default out;
 `
 
-	out, _, err := runModule(t, map[string]string{"src/gen.ts": gen}, Net{})
+	out, _, err := runModule(t, map[string]string{"src/sum.ts": code}, Net{})
 
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"opened": "none", "shared": "blocked", "frame": "blocked", "rtc": "undefined, in a frame undefined"}`, out)

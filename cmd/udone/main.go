@@ -128,7 +128,7 @@ Look and run:
   shot [flags] [DIR] [ROUTE...]
                        write a PNG of each route, such as / or /milestones,
                        as a headless browser shows it (-build: of dist)
-  run [flags] FILE     run a module below src, such as src/gen.ts, in a
+  run [flags] FILE     run a module below src, such as src/sum.ts, in a
                        headless browser and print its default export
                        (-allow-net: let it reach the network)
 
@@ -490,7 +490,7 @@ var moduleExtensions = []string{".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"}
 // current directory.
 func parseRun(cfg config, args []string) (config, error) {
 	if len(args) != 1 {
-		return config{}, errors.New("usage: udone run [flags] FILE, a module below src such as src/gen.ts, flags before it")
+		return config{}, errors.New("usage: udone run [flags] FILE, a module below src such as src/sum.ts, flags before it")
 	}
 	file := args[0]
 	if !slices.Contains(moduleExtensions, strings.ToLower(filepath.Ext(file))) {
@@ -509,7 +509,7 @@ func parseRun(cfg config, args []string) (config, error) {
 	}
 	cfg.module = filepath.ToSlash(filepath.Clean(rel))
 	if !strings.HasPrefix(cfg.module, "src/") {
-		return config{}, fmt.Errorf("udone run: %s is not below src: run the module from the app's directory, as udone run src/gen.ts", file)
+		return config{}, fmt.Errorf("udone run: %s is not below src: run the module from the app's directory, as udone run src/sum.ts", file)
 	}
 	if cfg.cache == "" {
 		return config{}, errors.New("no cache directory: set -cache or UDONE_CACHE")
@@ -523,7 +523,7 @@ func notAModule(arg string) error {
 	if slices.Contains(commands, arg) {
 		return fmt.Errorf("udone run: %q is not a module file: udone has no scripts, as npm run has; run udone %s", arg, arg)
 	}
-	return fmt.Errorf("udone run: %q is not a module file, such as src/gen.ts: udone has no scripts, as npm run has; udone dev serves the app, udone build builds it and udone test runs its tests", arg)
+	return fmt.Errorf("udone run: %q is not a module file, such as src/sum.ts: udone has no scripts, as npm run has; udone dev serves the app, udone build builds it and udone test runs its tests", arg)
 }
 
 // allowNet is run's -allow-net: alone, every host, as Deno's; with

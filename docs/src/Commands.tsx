@@ -76,14 +76,13 @@ const commands: readonly Command[] = [
     name: "run FILE",
     body: (
       <>
-        Runs a module below src, such as src/gen.ts, in the browser udone test uses, not in Node:
+        Runs a module below src, such as src/sum.ts, in the browser udone test uses, not in Node:
         with the app's packages and import map, and the browser's sandbox, so it reads only the
         app's files, as dev serves them, and reaches no other host unless -allow-net lets it.
         console.log prints to stdout and console.error to stderr as the module runs; then the
         default export, awaited, prints to stdout, a string as it is and anything else as JSON.
-        The module writes no file: what it prints is its output, which the shell puts where you
-        say, as <code>udone run src/gen.ts &gt; src/tokens.css</code>. A module that throws exits
-        with 1. The page opens no other page and has no WebRTC.
+        The module writes no file and starts no process: what it prints is its result. A module
+        that throws exits with 1. The page opens no other page and has no WebRTC.
         udone has no scripts: <code>udone run build</code> is an error that names udone build.
       </>
     ),
