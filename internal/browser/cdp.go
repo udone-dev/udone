@@ -18,6 +18,7 @@ import (
 // over this one.
 type cdp struct {
 	conn *websocket.Conn
+	url  string // its endpoint, ws://…/devtools/browser/…
 
 	mu        sync.Mutex
 	next      int64
@@ -47,7 +48,7 @@ func dialCDP(ctx context.Context, url string) (*cdp, error) {
 		return nil, fmt.Errorf("connect to the browser: %w", err)
 	}
 	conn.SetReadLimit(-1)
-	c := &cdp{conn: conn, waiting: map[int64]chan cdpReply{}, listeners: map[string]func(string, json.RawMessage){}}
+	c := &cdp{conn: conn, url: url, waiting: map[int64]chan cdpReply{}, listeners: map[string]func(string, json.RawMessage){}}
 	go c.read(context.WithoutCancel(ctx))
 	return c, nil
 }
