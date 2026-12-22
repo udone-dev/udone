@@ -73,7 +73,7 @@ func TestLockAnswer_AsResolver(t *testing.T) {
 		lock string
 	}
 	apps := map[string]app{}
-	for _, dir := range []string{"demos/preact", "demos/react", "demos/solid", "docs", "examples/preact", "examples/react", "examples/solid", "play", "site"} {
+	for _, dir := range []string{"demos/preact", "demos/react", "demos/solid", "examples/preact", "examples/react", "examples/solid", "web"} {
 		manifest, err := os.ReadFile(filepath.Join("..", "..", dir, "package.json"))
 		require.NoError(t, err)
 		declared, err := ParseManifest(manifest)

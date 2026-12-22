@@ -89,12 +89,12 @@ type report struct {
 
 func main() {
 	var cfg config
-	flag.StringVar(&cfg.workerPath, "worker", "play/src/compiler.worker.js", "path to compiler.worker.js")
-	flag.StringVar(&cfg.previewPath, "preview", "play/src/preview.js", "path to preview.js")
-	flag.StringVar(&cfg.wasmPath, "wasm", "play/src/wasm/udone.wasm", "path to udone.wasm")
-	flag.StringVar(&cfg.wasmExecPath, "wasm-exec", "play/src/wasm/wasm_exec.js", "path to wasm_exec.js")
-	flag.StringVar(&cfg.solidWasmPath, "solid-wasm", "play/src/wasm/udone-solid.wasm", "path to udone-solid.wasm")
-	flag.StringVar(&cfg.wasiPath, "wasi", "play/src/wasm/wasi.js", "path to wasi.js")
+	flag.StringVar(&cfg.workerPath, "worker", "web/src/play/compiler.worker.js", "path to compiler.worker.js")
+	flag.StringVar(&cfg.previewPath, "preview", "web/src/play/preview.js", "path to preview.js")
+	flag.StringVar(&cfg.wasmPath, "wasm", "web/src/play/wasm/udone.wasm", "path to udone.wasm")
+	flag.StringVar(&cfg.wasmExecPath, "wasm-exec", "web/src/play/wasm/wasm_exec.js", "path to wasm_exec.js")
+	flag.StringVar(&cfg.solidWasmPath, "solid-wasm", "web/src/play/wasm/udone-solid.wasm", "path to udone-solid.wasm")
+	flag.StringVar(&cfg.wasiPath, "wasi", "web/src/play/wasm/wasi.js", "path to wasi.js")
 	flag.StringVar(&cfg.chromePath, "chrome", browser.DefaultPath(), "path to Chrome")
 	flag.IntVar(&cfg.runs, "n", 3, "runs per engine")
 	flag.IntVar(&cfg.edits, "edits", 5, "live edits per run")

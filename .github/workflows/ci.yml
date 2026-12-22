@@ -126,31 +126,31 @@ jobs:
           done
           git status --porcelain -- examples
           test -z "$(git status --porcelain -- examples)"
-      - name: check finds no type errors in the examples, the site and the docs, and writes nothing
+      - name: check finds no type errors in the examples and the sites, and writes nothing
         run: |
-          before=$(git status --porcelain --ignored -- examples site docs)
-          for app in examples/*/ site docs; do
+          before=$(git status --porcelain --ignored -- examples web)
+          for app in examples/*/ web; do
             "$RUNNER_TEMP/udone" check "$app"
           done
-          test "$before" = "$(git status --porcelain --ignored -- examples site docs)"
-      - name: build the examples, the demos, the site, the docs and the playground
+          test "$before" = "$(git status --porcelain --ignored -- examples web)"
+      - name: build the examples, the demos and the sites
         run: |
           for app in examples/*/; do
             "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/$(basename "$app")" "$app"
           done
-          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/site" site
-          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/docs" docs
+          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/site" web/index.html
+          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/docs" web/docs.index.html
           for app in demos/*/; do
             "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/demo-$(basename "$app")" "$app"
           done
-          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o play/src/wasm/udone.wasm ./cmd/udone-wasm
-          cp target/wasm32-wasip1/release/udone-solid.wasm play/src/wasm/udone-solid.wasm
-          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" play/src/wasm/wasm_exec.js
-          for f in play/src/wasm/udone.wasm play/src/wasm/udone-solid.wasm; do
+          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o web/src/play/wasm/udone.wasm ./cmd/udone-wasm
+          cp target/wasm32-wasip1/release/udone-solid.wasm web/src/play/wasm/udone-solid.wasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/src/play/wasm/wasm_exec.js
+          for f in web/src/play/wasm/udone.wasm web/src/play/wasm/udone-solid.wasm; do
             size=$(wc -c < "$f")
             test "$size" -lt 26214400
           done
-          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/play" play
+          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/play" web/play.index.html
           test -z "$(git status --porcelain)"
       # Catches what only a browser sees, such as a module that loads twice (#242).
       - name: the built apps render in a browser, without an uncaught error
@@ -194,8 +194,8 @@ jobs:
           # Ubuntu keeps unprivileged user namespaces from Chrome's sandbox.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           go run ./bench/playground -check \
-            -wasm play/src/wasm/udone.wasm -wasm-exec play/src/wasm/wasm_exec.js \
-            -solid-wasm play/src/wasm/udone-solid.wasm
+            -wasm web/src/play/wasm/udone.wasm -wasm-exec web/src/play/wasm/wasm_exec.js \
+            -solid-wasm web/src/play/wasm/udone-solid.wasm
       - name: tidy keeps the committed package.json and lock
         run: |
           for app in examples/*/; do

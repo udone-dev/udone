@@ -1,9 +1,9 @@
-// play.udone.dev: the static output of play/, served by a Worker with static
+// play.udone.dev: the static output of web/play.index.html, served by a Worker with static
 // assets and no script. Deployed by .github/workflows/sites.yml.
 {
   "name": "udone-play",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "../play/dist" },
+  "assets": { "directory": "../web/play.dist" },
   "routes": [{ "pattern": "play.udone.dev", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false
