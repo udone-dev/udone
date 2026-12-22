@@ -13,6 +13,8 @@ interface Link {
 interface Item {
   readonly name: string;
   readonly body: string;
+  // done marks an item that is in main, ahead of its release.
+  readonly done?: boolean;
   readonly links?: readonly Link[];
 }
 
@@ -119,29 +121,30 @@ const milestones: readonly Milestone[] = [
         name: "Deterministic tests for workers and audio",
         body:
           "One virtual clock across the page, its workers and its audio: no flaky timers, no waiting.",
+        done: true,
         links: [{ href: `${repo}/discussions/383`, label: "Discussion" }],
+      },
+      {
+        name: "Debug a test in DevTools",
+        body: "One flag opens the test in a browser window, stopped before it runs, with your TypeScript ready for breakpoints.",
+        done: true,
+        links: [{ href: `${repo}/pull/515`, label: "Pull request" }],
       },
       {
         name: "Benchmarks in the browser your users have",
         body:
           "Measure your code where it runs, compare before and after with benchstat, and open the profile in Chrome DevTools.",
-        links: [{ href: `${repo}/pull/516`, label: "Pull request" }],
-      },
-      {
-        name: "Debug a test in DevTools",
-        body: "One flag opens the test in a browser window, stopped before it runs, with your TypeScript ready for breakpoints.",
-        links: [{ href: `${repo}/pull/515`, label: "Pull request" }],
+        done: true,
+        links: [
+          { href: `${repo}/issues/510`, label: "Issue" },
+          { href: `${repo}/pull/516`, label: "Pull request" },
+        ],
       },
       {
         name: "Typed calls into workers",
         body: "Call a worker like a function, with types, and no hand-written postMessage.",
+        done: true,
         links: [{ href: `${repo}/issues/385`, label: "Issue" }],
-      },
-      {
-        name: "Benchmarks in udone test",
-        body:
-          "Benchmarks beside your tests, in Go's format for benchstat, with profiles and traces to open in DevTools.",
-        links: [{ href: `${repo}/issues/510`, label: "Issue" }],
       },
       {
         name: "Fixes from a production app",
@@ -277,6 +280,23 @@ function ItemLinks(props: { readonly item: Item }) {
   );
 }
 
+// Progress shows how many of a release's items are done, in words and as one
+// segment per item. The goal has none: its items are what 1.0 promises, not
+// work to be done.
+function Progress(props: { readonly items: readonly Item[] }) {
+  const done = () => props.items.filter((item) => item.done).length;
+  return (
+    <p class="road-progress">
+      <span class="road-bar" aria-hidden="true">
+        <For each={props.items}>
+          {(item) => <span class={["road-seg", { "road-seg-done": item.done }]} />}
+        </For>
+      </span>
+      {done()} of {props.items.length} done
+    </p>
+  );
+}
+
 export default function Milestones() {
   document.title = "Milestones · udone";
   return (
@@ -299,14 +319,12 @@ export default function Milestones() {
           <For each={direction}>
             {(principle) => (
               <li class="principle">
-                <details>
-                  <summary>
-                    <Icon name={principle.icon} />
-                    <span>{principle.name}</span>
-                  </summary>
+                <Icon name={principle.icon} />
+                <div>
+                  <h3 class="principle-name">{principle.name}</h3>
                   <p>{principle.body}</p>
                   <ItemLinks item={principle} />
-                </details>
+                </div>
               </li>
             )}
           </For>
@@ -346,6 +364,9 @@ export default function Milestones() {
                 <p class="road-stage">{stageLabel[milestone.stage]}</p>
                 <h3 class="road-version">{milestone.title}</h3>
                 <p class="road-summary">{milestone.summary}</p>
+                <Show when={milestone.stage !== "goal"}>
+                  <Progress items={milestone.items} />
+                </Show>
                 <a
                   class="road-link road-all"
                   href={milestone.link.href}
@@ -356,9 +377,15 @@ export default function Milestones() {
                 <ul class="road-items">
                   <For each={milestone.items}>
                     {(item) => (
-                      <li class="road-item">
+                      <li class={["road-item", { "road-item-done": item.done }]}>
                         <details>
-                          <summary>{item.name}</summary>
+                          <summary>
+                            <Show when={item.done}>
+                              <span class="road-check" aria-hidden="true" />
+                              <span class="visually-hidden">Done: </span>
+                            </Show>
+                            <span>{item.name}</span>
+                          </summary>
                           <p>{item.body}</p>
                           <ItemLinks item={item} />
                         </details>
