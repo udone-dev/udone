@@ -36,7 +36,7 @@ type walkCache struct {
 }
 
 // walkFormat is the version of the file's format, part of its key.
-const walkFormat = "2"
+const walkFormat = "3"
 
 // racyWindow is how close to the start of a walk a change may be for the walk
 // not to be kept: a file written that soon may change again with no change of

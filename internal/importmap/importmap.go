@@ -976,6 +976,9 @@ type App struct {
 	// Files are the files of the app and its local packages the walk read,
 	// as compat.Name names them: the entries and all they reach.
 	Files map[string]bool
+	// Importers are, by file of Files, the files of Files that import it
+	// by an import statement, sorted.
+	Importers map[string][]string
 	// Outside tells that the walk read a file that is neither, which Files
 	// leaves out, as one a relative import reaches beside the app.
 	Outside bool
@@ -1076,7 +1079,25 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 			}
 		}
 	}
-	app := &App{Imports: found, Files: files, Outside: outside, TestNames: testNames(appDir, result.OutputFiles, meta)}
+	importers := map[string][]string{}
+	for file, input := range meta.Inputs {
+		from, ok := compat.Name(appDir, locals, filepath.Join(appDir, filepath.FromSlash(file)))
+		if !ok {
+			continue
+		}
+		for _, imp := range input.Imports {
+			if imp.External || imp.Kind != "import-statement" {
+				continue
+			}
+			if to, ok := compat.Name(appDir, locals, filepath.Join(appDir, filepath.FromSlash(imp.Path))); ok && to != from {
+				importers[to] = append(importers[to], from)
+			}
+		}
+	}
+	for to := range importers {
+		importers[to] = slices.Compact(slices.Sorted(slices.Values(importers[to])))
+	}
+	app := &App{Imports: found, Files: files, Importers: importers, Outside: outside, TestNames: testNames(appDir, result.OutputFiles, meta)}
 	app.Names, app.Whole, app.NamedIn = importedNames(result.OutputFiles, meta, found)
 	for specifier, names := range added {
 		found[specifier] = true
@@ -1106,6 +1127,66 @@ func testNames(appDir string, outputs []api.OutputFile, meta metafile) map[strin
 		names[out.EntryPoint] = slices.Compact(used)
 	}
 	return names
+}
+
+// CheckEdit fails, as WalkApp would, if a module imports a name that a
+// module of the app it imports does not export, one level around the
+// module file, whose code, compiled, is code: between it and the modules
+// it imports, and between importers, the files that import it, and it.
+// Every other import it leaves unread, so a name that comes through one,
+// as by export * from, is never missing. resolver resolves the imports.
+func CheckEdit(ctx context.Context, c compiler, resolver *compat.Resolver, file, code string, importers []string) error {
+	appDir := resolver.AppDir()
+	locals, err := localpkg.Read(appDir)
+	if err != nil {
+		return err
+	}
+	edited := compat.File(appDir, locals, file)
+	entries := []string{edited}
+	for _, importer := range importers {
+		entries = append(entries, compat.File(appDir, locals, importer))
+	}
+	native, isNative := c.(esbuildCompiler)
+	options := api.BuildOptions{
+		EntryPoints:   entries,
+		AbsWorkingDir: appDir,
+		Bundle:        true, Write: false, Outdir: "unused",
+		EntryNames: "[dir]/[name]-[hash]",
+		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
+		LogLevel:    api.LogLevelSilent,
+		TsconfigRaw: compat.Tsconfig(appDir),
+		Plugins: []api.Plugin{{Name: "check-edit", Setup: func(b api.PluginBuild) {
+			resolveApp := resolver.For(b)
+			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				if args.Kind == api.ResolveEntryPoint || compat.Probing(args) {
+					return api.OnResolveResult{}, nil
+				}
+				target, ok := resolveApp(args)
+				script := ok && (Compiled(filepath.Ext(target)) || filepath.Ext(target) == ".js" || filepath.Ext(target) == ".mjs")
+				if script && args.Kind == api.ResolveJSImportStatement && (target == edited || args.Importer == edited) {
+					return api.OnResolveResult{Path: target}, nil
+				}
+				return api.OnResolveResult{Path: args.Path, External: true}, nil
+			})
+			b.OnLoad(api.OnLoadOptions{Filter: `.*`}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+				if args.Path != edited {
+					return api.OnLoadResult{}, nil
+				}
+				return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(edited)}, nil
+			})
+			if !isNative {
+				b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
+			}
+		}}},
+	}
+	if isNative {
+		native.Walk(&options)
+	}
+	result := api.Build(options)
+	if len(result.Errors) > 0 {
+		return buildError(appDir, appDir, result.Errors[0])
+	}
+	return nil
 }
 
 // Module is what one module of the app imports, read from its own code.
