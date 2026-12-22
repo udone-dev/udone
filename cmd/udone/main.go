@@ -121,7 +121,8 @@ The app:
   check [flags] [DIR]  report the app's type errors (-baseline widely: and
                        web features beyond it; -browsers: the browsers it needs)
   test [flags] [DIR]   run the app's tests in a headless browser
-                       (-run: only the tests whose names match)
+                       (-run: only the tests whose names match;
+                       -inspect: in a window with DevTools, to debug them)
 
 Look and run:
   shot [flags] [DIR] [ROUTE...]
@@ -170,6 +171,7 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
+	inspect                                                bool
 	shot                                                   shotConfig
 }
 
@@ -354,6 +356,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.StringVar(&cfg.run, "run", "", "run only the tests whose names match this regular expression, in the syntax Go and JavaScript share")
 		own.DurationVar(&cfg.timeout, "timeout", time.Minute, "fail a test file that has not finished in this time (0: no limit)")
 		own.IntVar(&cfg.parallel, "parallel", 0, "how many test files run at once, each in a page of its own (default: up to 4)")
+		own.BoolVar(&cfg.inspect, "inspect", false, "run in a Chrome or Edge window with DevTools open, one file at a time with no timeout, each waiting before its tests until resumed")
 	case "shot":
 		own.StringVar(&cfg.shot.out, "o", "", "where the shots go: a directory, or a file ending in .png for one route (default DIR)")
 		own.IntVar(&cfg.shot.width, "width", 1280, "the viewport's width, in CSS pixels")
@@ -774,7 +777,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
-		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, experiments.On(experiment.Prerender))
+		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, experiments.On(experiment.Prerender), packages, declared.JSR())
 		if err != nil {
 			return err
 		}
@@ -840,8 +843,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
+		b.DevTools = cfg.inspect
 		return testrun.Run(ctx, testrun.Options{
-			Dev: served, Files: files, Run: cfg.run, Browser: b, Timeout: cfg.timeout, Parallel: cfg.parallel, Verbose: cfg.verbose,
+			Dev: served, Files: files, Run: cfg.run, Browser: b, Timeout: cfg.timeout, Parallel: cfg.parallel, Inspect: cfg.inspect, Verbose: cfg.verbose,
 			Out: os.Stdout, Log: os.Stderr,
 		})
 	case "dev":

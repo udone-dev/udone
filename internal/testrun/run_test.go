@@ -223,8 +223,12 @@ test("module worker runs prelude before body and preserves line numbers", async 
 	if (JSON.stringify(msg.order) !== JSON.stringify(["prelude", "body"])) {
 		throw new Error("unexpected order: " + JSON.stringify(msg.order));
 	}
-	if (!String(msg.stack).includes(":2:")) {
-		throw new Error("expected line 2 in stack, got: " + msg.stack);
+	const plain = new Worker(new URL("./module_worker.ts", import.meta.url), { type: "module" });
+	const without = await new Promise<WorkerMsg>((resolve) => (plain.onmessage = (e: MessageEvent<WorkerMsg>) => resolve(e.data)));
+	plain.terminate();
+	const line = (m: WorkerMsg) => /:(\d+):\d+/.exec(String(m.stack))?.[1];
+	if (line(msg) === undefined || line(msg) !== line(without)) {
+		throw new Error("expected the line without a prelude, " + without.stack + ", got: " + msg.stack);
 	}
 });
 

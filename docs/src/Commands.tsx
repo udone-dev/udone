@@ -251,6 +251,13 @@ const flagGroups: readonly FlagGroup[] = [
         body: "How many test files run at once. Default: up to 4.",
         since: "0.6.0",
       },
+      {
+        name: "-inspect",
+        value: "",
+        body:
+          "Run in a Chrome or Edge window with DevTools open, one file at a time with no timeout, each waiting before its tests.",
+        since: "0.7.0",
+      },
     ],
   },
   {

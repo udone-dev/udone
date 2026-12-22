@@ -21,6 +21,7 @@ import (
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/localpkg"
+	"github.com/foalk-inc/udone/internal/reach"
 )
 
 // appEntry is the output, relative to the output directory and without .js,
@@ -93,7 +94,7 @@ type bundled struct {
 	// refs are the files of the app, relative to the output, that the
 	// modules name and copyApp writes: the assets they import, what they
 	// import with a type, and what they name by new URL() or
-	// import.meta.resolve(). patterns are compat.ModuleFiles' patterns of files.
+	// import.meta.resolve(). patterns are reach.Module's patterns of files.
 	refs, patterns []string
 }
 
@@ -167,7 +168,7 @@ func (b *bundled) covers(files *compat.Resolver, made *importmap.Map) bool {
 // names the files it resolves by their real path.
 //
 // bundle writes nothing; bundled.write does.
-func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolver, appDir, outDir string, entries []string) (*bundled, error) {
+func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolver, workers *workerBuilds, appDir, outDir string, entries []string) (*bundled, error) {
 	locals, err := localpkg.Read(appDir)
 	if err != nil {
 		return nil, err
@@ -206,7 +207,7 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 	}
 	b, ok := c.(bundler)
 	loads := ok && b.Bundle(&options)
-	options.Plugins = []api.Plugin{appModules(ctx, c, loads, env, files, appDir, locals, relEntries, made)}
+	options.Plugins = []api.Plugin{appModules(ctx, c, loads, env, files, workers, appDir, locals, relEntries, made)}
 	result := api.Build(options)
 	if len(result.Errors) > 0 {
 		return nil, bundleError(appDir, result.Errors[0])
@@ -233,6 +234,11 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 	}
 	code = dynamicStyleImport.ReplaceAllString(code, "Promise.resolve({})")
 	code, made.refs = relativePaths(code, path.Dir(script), made.refs)
+	if code, err = workers.finish(ctx, code); err != nil {
+		return nil, err
+	}
+	maps.Copy(made.files, workers.out)
+	made.refs = append(made.refs, workers.refs...)
 	slices.Sort(made.refs)
 	made.refs = slices.Compact(made.refs)
 	made.script = contentName(script, code)
@@ -260,7 +266,7 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 // it may rewrite. A local package gives the bundle its modules only: its
 // style sheets reach the page through an app sheet's @import of them, and
 // its assets are not supported yet.
-func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files *compat.Resolver, appDir string, locals []localpkg.Package, entries []string, made *bundled) api.Plugin {
+func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files *compat.Resolver, workers *workerBuilds, appDir string, locals []localpkg.Package, entries []string, made *bundled) api.Plugin {
 	var mu sync.Mutex
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
 		resolve := files.For(b)
@@ -384,7 +390,7 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 			switch {
 			case !importmap.Compiled(filepath.Ext(args.Path)):
 			case loads && !strings.Contains(code, "import.meta"):
-				// Neither the env nor ownURL rewrites it.
+				// Neither the env nor compat.OwnURL rewrites it.
 				loader = jsx.Loader(args.Path)
 			default:
 				code, err = c.Compile(ctx, filepath.Base(args.Path), source)
@@ -394,14 +400,15 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 				code, err = env.Module(rel, code)
 			}
 			if err == nil {
-				files, patterns := compat.ModuleFiles(builtName(rel), code)
+				code = workers.mark(rel, code)
+				files, patterns := reach.Module(builtName(rel), code)
 				if _, local := localpkg.File(locals, rel); local && (len(files) > 0 || len(patterns) > 0) {
 					return api.OnLoadResult{}, fmt.Errorf("%s names a file by its URL: %w", rel, compat.ErrLocalAsset)
 				}
 				mu.Lock()
 				made.refs, made.patterns = append(made.refs, files...), append(made.patterns, patterns...)
 				mu.Unlock()
-				code, err = ownURL(code, builtName(rel))
+				code, err = compat.OwnURL(code, ownMark+builtName(rel))
 			}
 			if err != nil {
 				return api.OnLoadResult{}, fmt.Errorf("%s: %w", rel, err)
@@ -418,30 +425,6 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 			return api.OnLoadResult{Contents: &code, Loader: loader, ResolveDir: filepath.Dir(args.Path)}, nil
 		})
 	}}
-}
-
-// ownURL keeps import.meta.url in code the URL of the module's own file,
-// built, rather than of the file it is bundled into, and has
-// import.meta.resolve resolve a relative URL against it. esbuild replaces the
-// expressions, not text in strings or comments.
-func ownURL(code, built string) (string, error) {
-	if !strings.Contains(code, "import.meta.url") && !strings.Contains(code, "import.meta.resolve") {
-		return code, nil
-	}
-	// The bundle renames them apart in each module, and drops what is unused.
-	const url, resolve = "__udoneModuleURL", "__udoneResolve"
-	result := api.Transform(code, api.TransformOptions{
-		Loader: api.LoaderJS, Format: api.FormatDefault,
-		Define: map[string]string{"import.meta.url": url, "import.meta.resolve": resolve},
-	})
-	if len(result.Errors) > 0 {
-		return "", errors.New(result.Errors[0].Text)
-	}
-	// A bare specifier is the import map's to resolve.
-	quotedMark, _ := json.Marshal(ownMark + built)
-	return `const ` + url + `=/* @__PURE__ */new URL(` + string(quotedMark) + `,import.meta.url).href;` +
-		`const ` + resolve + `=s=>/^\.{0,2}\//.test(s)?new URL(s,` + url + `).href:import.meta.resolve(s);` +
-		string(result.Code), nil
 }
 
 // bundleStyles walks the esbuild metafile inputs in source import order and

@@ -26,16 +26,15 @@ type Browser struct {
 	waited  error        // what waiting for the process gave, once exited is closed
 }
 
-// browserArgs start a headless browser with the profile in dir that
-// listens for the DevTools protocol on a port of its choice, which it writes
-// to dir/DevToolsActivePort. Audio may start without a click, and pages in
+// browserArgs start a browser with the profile in dir that listens for
+// the DevTools protocol on a port of its choice, which it writes to
+// dir/DevToolsActivePort. Audio may start without a click, and pages in
 // the background are not slowed, since tests run in several at once. The
 // language is English whatever the machine's, so that what a test gets of
 // Intl and navigator.language does not change from one machine to another.
-// extra come last, such as the sandbox's.
+// extra come last, such as --headless and the sandbox's.
 func browserArgs(dir string, extra []string) []string {
 	args := []string{
-		"--headless",
 		"--user-data-dir=" + dir,
 		"--remote-debugging-port=0",
 		"--no-first-run",
@@ -53,8 +52,8 @@ func browserArgs(dir string, extra []string) []string {
 	return append(append(args, extra...), "about:blank")
 }
 
-// startBrowser starts the browser at exe, headless with a new profile and
-// the arguments extra, and connects to it. stop ends it and removes the
+// startBrowser starts the browser at exe, with a new profile and the
+// arguments extra, and connects to it. stop ends it and removes the
 // profile, also when it fails to start.
 func startBrowser(ctx context.Context, exe string, extra []string) (*Browser, error) {
 	profile, err := os.MkdirTemp("", "udone-browser-*")
@@ -164,6 +163,7 @@ var ErrNotLoaded = errors.New("the browser could not load the page")
 // Page is a page that Open opened.
 type Page struct {
 	b       *Browser
+	target  string
 	session string
 	close   func() error
 }
@@ -197,9 +197,6 @@ func (b *Browser) Open(ctx context.Context, url, script string, listen func(meth
 	var attached struct {
 		SessionID string `json:"sessionId"`
 	}
-	var navigated struct {
-		ErrorText string `json:"errorText"`
-	}
 	err := b.cdp.call(ctx, "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": bc.BrowserContextID}, &target)
 	if err == nil {
 		err = b.cdp.call(ctx, "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true}, &attached)
@@ -215,16 +212,28 @@ func (b *Browser) Open(ctx context.Context, url, script string, listen func(meth
 			err = b.cdp.callIn(ctx, attached.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": script}, nil)
 		}
 	}
+	p := &Page{b: b, target: target.TargetID, session: attached.SessionID, close: dispose}
 	if err == nil {
-		err = b.cdp.callIn(ctx, attached.SessionID, "Page.navigate", map[string]any{"url": url}, &navigated)
-	}
-	if err == nil && navigated.ErrorText != "" {
-		err = fmt.Errorf("%w: %s", ErrNotLoaded, navigated.ErrorText)
+		err = p.Navigate(ctx, url)
 	}
 	if err != nil {
 		return nil, errors.Join(err, dispose())
 	}
-	return &Page{b: b, session: attached.SessionID, close: dispose}, nil
+	return p, nil
+}
+
+// Navigate loads url in the page; ErrNotLoaded if the browser could not.
+func (p *Page) Navigate(ctx context.Context, url string) error {
+	var navigated struct {
+		ErrorText string `json:"errorText"`
+	}
+	if err := p.Call(ctx, "Page.navigate", map[string]any{"url": url}, &navigated); err != nil {
+		return err
+	}
+	if navigated.ErrorText != "" {
+		return fmt.Errorf("%w: %s", ErrNotLoaded, navigated.ErrorText)
+	}
+	return nil
 }
 
 // Close closes the page and its browser context.
