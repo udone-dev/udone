@@ -122,6 +122,17 @@ const milestones: readonly Milestone[] = [
         links: [{ href: `${repo}/discussions/383`, label: "Discussion" }],
       },
       {
+        name: "Benchmarks in the browser your users have",
+        body:
+          "Measure your code where it runs, compare before and after with benchstat, and open the profile in Chrome DevTools.",
+        links: [{ href: `${repo}/pull/516`, label: "Pull request" }],
+      },
+      {
+        name: "Debug a test in DevTools",
+        body: "One flag opens the test in a browser window, stopped before it runs, with your TypeScript ready for breakpoints.",
+        links: [{ href: `${repo}/pull/515`, label: "Pull request" }],
+      },
+      {
         name: "Typed calls into workers",
         body: "Call a worker like a function, with types, and no hand-written postMessage.",
         links: [{ href: `${repo}/issues/385`, label: "Issue" }],
