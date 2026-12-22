@@ -42,6 +42,10 @@ export default function Experiments() {
         <code>udone.prerender</code>:
       </p>
       <CodeBlock code={unlinked} label="package.json" />
+      <p data-since="0.7.0">
+        In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
+        another site, <code>build</code> renders what its links reach.
+      </p>
       <p>
         A page that throws, renders nothing or takes over 15 s is written as without the
         experiment, with a warning; the build does not fail.
