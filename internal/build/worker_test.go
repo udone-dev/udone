@@ -88,7 +88,7 @@ func TestBuild_Worker(t *testing.T) {
 			require.NoError(t, err)
 			out := filepath.Join(app, "dist")
 
-			_, _, err = build.Build(t.Context(), c, nil, app, out, tree, "", made.Lock, nil, false, packages, nil)
+			_, _, err = build.Build(t.Context(), c, nil, app, out, tree, "", made.Lock, nil, "/", false, packages, nil)
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
