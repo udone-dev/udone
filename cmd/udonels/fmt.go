@@ -1,0 +1,122 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/foalk-inc/udone/internal/tsfmt"
+)
+
+// formatted is each extension udonels fmt formats.
+var formatted = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+
+// format runs udonels fmt: it formats the TypeScript and JavaScript files of
+// each directory args name, or the files they name, in place; with -check,
+// it lists those whose format differs instead, and fails if any does. It
+// needs nothing of udone env: formatting resolves no package.
+func format(args []string, stdout, stderr io.Writer) (int, error) {
+	set := flag.NewFlagSet("udonels fmt", flag.ContinueOnError)
+	set.SetOutput(stderr)
+	check := set.Bool("check", false, "list the files whose format differs, change none, and fail if any differs")
+	if err := set.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, nil
+		}
+		return exitFailed, err
+	}
+	paths := set.Args()
+	if len(paths) == 0 {
+		paths = []string{"."}
+	}
+	var files []string
+	for _, path := range paths {
+		found, err := sourceFiles(path)
+		if err != nil {
+			return exitFailed, err
+		}
+		files = append(files, found...)
+	}
+	differ, failed := false, false
+	for _, file := range files {
+		changed, err := formatFile(file, *check)
+		switch {
+		case err != nil:
+			fmt.Fprintln(stderr, err)
+			failed = true
+		case changed && *check:
+			fmt.Fprintln(stdout, filepath.ToSlash(file))
+			differ = true
+		}
+	}
+	switch {
+	case failed:
+		return exitFailed, nil // each file has said why
+	case differ:
+		return exitFound, nil
+	}
+	return 0, nil
+}
+
+// sourceFiles is path, if it is a file, or else the files below it that
+// udonels fmt formats, leaving out node_modules, built output (dist,
+// docs.dist) and hidden directories.
+func sourceFiles(path string) ([]string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return []string{path}, nil
+	}
+	var files []string
+	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p != path && (name == "node_modules" || name == "dist" || strings.HasSuffix(name, ".dist") || strings.HasPrefix(name, ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		for _, ext := range formatted {
+			if strings.HasSuffix(name, ext) {
+				files = append(files, p)
+				break
+			}
+		}
+		return nil
+	})
+	return files, err
+}
+
+// formatFile formats file, writing it unless check, and says whether its
+// format differed.
+func formatFile(file string, check bool) (bool, error) {
+	src, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	out, err := tsfmt.Format(file, string(src))
+	if err != nil {
+		return false, err
+	}
+	if out == string(src) {
+		return false, nil
+	}
+	if check {
+		return true, nil
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(file, []byte(out), info.Mode().Perm())
+}

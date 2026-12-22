@@ -102,6 +102,18 @@ const commandGroups: readonly CommandGroup[] = [
           "Prints the app as JSON for udonels and other tools: where its packages are in the cache, its JSX types and its plugins.",
         since: "0.5.0",
       },
+      {
+        name: "tool",
+        body: (
+          <>
+            Runs one of udone's tools, or lists them, as go tool does. <code>udone tool fmt</code>{" "}
+            formats the app's TypeScript and JavaScript as gofmt formats Go: one format, no
+            settings, whitespace only, and it leaves a file as it is rather than change what the
+            program reads. <code>-check</code> lists the files whose format differs, and fails.
+          </>
+        ),
+        since: "0.7.0",
+      },
     ],
   },
   {

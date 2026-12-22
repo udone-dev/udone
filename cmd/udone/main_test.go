@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"context"
 	"io"
 	"log/slog"
 	"os"
@@ -210,9 +211,10 @@ func TestUsage(t *testing.T) {
 		{"The app:", []string{"new", "dev", "build", "check", "test"}},
 		{"Look and run:", []string{"shot"}},
 		{"Packages:", []string{"tidy"}},
+		{"Tools:", []string{"tool"}},
 		{"udone itself:", []string{"upgrade", "version"}},
 		{"For editors and tools:", []string{"env"}},
-		{"Flags of every command but upgrade and version:", []string{"-cache", "-min-age", "-offline", "-v"}},
+		{"Flags of every command but tool, upgrade and version:", []string{"-cache", "-min-age", "-offline", "-v"}},
 		{"Environment:", []string{"UDONE_CACHE", "UDONE_VERSION", "UDONELS", "UDONE_WASM"}},
 	}
 	var listed []string
@@ -237,7 +239,7 @@ func TestUsage(t *testing.T) {
 		}
 	}
 	// Every command is in a group, once.
-	assert.ElementsMatch(t, append(slices.Clone(commands), "upgrade", "version"), listed)
+	assert.ElementsMatch(t, append(slices.Clone(commands), "tool", "upgrade", "version"), listed)
 	assert.NotContains(t, help, "-wasm")
 }
 
@@ -400,4 +402,29 @@ func TestOtherTemplates(t *testing.T) {
 			assert.Equal(t, tt.want, otherTemplates(tt.chosen))
 		})
 	}
+}
+
+func TestParse_Tool(t *testing.T) {
+	cfg, err := parse([]string{"tool", "fmt", "-check", "src"}, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, "tool", cfg.command)
+	assert.Equal(t, []string{"fmt", "-check", "src"}, cfg.toolArgs)
+	assert.NotEmpty(t, cfg.cache)
+}
+
+func TestRunTool_Lists(t *testing.T) {
+	var out strings.Builder
+
+	require.NoError(t, runTool(context.Background(), config{command: "tool"}, &out, io.Discard))
+
+	assert.Contains(t, out.String(), "  fmt  format the app's TypeScript and JavaScript")
+}
+
+func TestRunTool_Unknown(t *testing.T) {
+	err := runTool(context.Background(), config{command: "tool", toolArgs: []string{"lint"}}, io.Discard, io.Discard)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `no tool "lint"; udone's tools are:`)
+	assert.Contains(t, err.Error(), "fmt")
 }

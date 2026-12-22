@@ -138,6 +138,10 @@ Packages:
   tidy [flags] [DIR]   match package.json and js.lock to the imports
                        (-u also takes the newest versions)
 
+Tools:
+  tool [NAME [ARG...]] run one of udone's tools, or list them:
+                       fmt formats the app's TypeScript and JavaScript
+
 udone itself:
   upgrade              replace udone with the latest release
   version              print the version
@@ -146,7 +150,7 @@ For editors and tools:
   env [flags] [DIR]    print the app as appenv JSON for udonels and other tools,
                        fetching its packages
 
-Flags of every command but upgrade and version:
+Flags of every command but tool, upgrade and version:
 ` + flags.String() + `
 Environment:
   UDONE_CACHE    the cache directory, where -cache is not given
@@ -161,6 +165,18 @@ docs.example.com. dev, build and shot take one page, as DIR/docs.index.html,
 in place of DIR.
 Run "udone <command> -h" for a command's own flags. Docs: https://docs.udone.dev
 `
+}
+
+// defaultCache is the cache directory where -cache is not given: UDONE_CACHE,
+// or udone in the user cache directory.
+func defaultCache() string {
+	if dir := os.Getenv("UDONE_CACHE"); dir != "" {
+		return dir
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(dir, "udone")
+	}
+	return ""
 }
 
 // commonFlags defines the flags every command of an app takes on set.
@@ -182,6 +198,7 @@ type config struct {
 	update, verbose, check, browsers, webFeatures, offline bool
 	inspect                                                bool
 	tests                                                  []string // the test files udone test names, if any
+	toolArgs                                               []string // udone tool's: the tool and its arguments
 	shot                                                   shotConfig
 	bench                                                  benchConfig
 }
@@ -237,9 +254,12 @@ func cli(args []string) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if cfg.command == "upgrade" {
+	switch cfg.command {
+	case "upgrade":
 		err = upgradeSelf(ctx, os.Getenv("UDONE_VERSION"))
-	} else {
+	case "tool":
+		err = runTool(ctx, cfg, os.Stdout, os.Stderr)
+	default:
 		err = run(ctx, cfg, log)
 	}
 	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) || errors.Is(err, testrun.ErrFailed) {
@@ -343,6 +363,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		}
 		return config{command: "upgrade"}, nil
 	}
+	if cfg.command == "tool" {
+		return config{command: "tool", toolArgs: args[1:], cache: defaultCache()}, nil
+	}
 	if cfg.command == "update" { // either may be meant
 		return config{}, errors.New("udone: there is no update command. Did you mean:\n  udone upgrade   to upgrade udone itself\n  udone tidy -u   to update your app's packages")
 	}
@@ -350,12 +373,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage(), "\n"))
 	}
 
-	cacheDefault := os.Getenv("UDONE_CACHE")
-	if cacheDefault == "" {
-		if dir, err := os.UserCacheDir(); err == nil {
-			cacheDefault = filepath.Join(dir, "udone")
-		}
-	}
+	cacheDefault := defaultCache()
 	// The command's own flags, which its -h lists; the common ones are in
 	// udone's help.
 	own := flag.NewFlagSet("udone "+cfg.command, flag.ContinueOnError)

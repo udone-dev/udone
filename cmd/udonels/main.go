@@ -1,7 +1,8 @@
 // Command udonels holds what udone does with TypeScript's own compiler,
 // which it embeds: udone check runs it, and so does udone dev to print the
-// type errors, an editor runs it with no command as its language server, and
-// udonels doc prints a package's types and JSDoc. It is a binary of its own
+// type errors, an editor runs it with no command as its language server,
+// udonels doc prints a package's types and JSDoc, and udonels fmt, which
+// udone tool fmt runs, formats the app's files. It is a binary of its own
 // so that udone stays small for those who never check a type. It resolves
 // nothing itself: udone says what the app is, its packages included, as
 // appenv's JSON.
@@ -37,6 +38,10 @@ Usage:
   udonels doc [flags] PACKAGE [SYMBOL]
                                print a package's types and JSDoc, or one export's,
                                in full (a member after a dot, as Box.get)
+  udonels fmt [-check] [PATH...]
+                               format the TypeScript and JavaScript files below each
+                               directory, or each file, in place (-check: list those
+                               whose format differs, and fail); udone tool fmt runs it
   udonels version              print the release it is of, which udone compares with its own
 
 Run as udone check, it gets the app from udone on its standard input (-env -).
@@ -48,7 +53,8 @@ const envFlagUsage = `"-": the app as udone env writes it, on the standard input
 // version is the release, set when it is built for one, as udone's is.
 var version = "dev"
 
-// Exit statuses: what check found, as go vet's, and a failure to check.
+// Exit statuses: what check or fmt -check found, as go vet's, and a
+// failure to check.
 const (
 	exitFound  = 1
 	exitFailed = 2
@@ -73,6 +79,9 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	if len(args) > 0 && args[0] == "doc" {
 		return doc(args[1:], stdin, stdout)
+	}
+	if len(args) > 0 && args[0] == "fmt" {
+		return format(args[1:], stdout, os.Stderr)
 	}
 	if len(args) == 0 || args[0] != "check" {
 		return serve(args, stdin, stdout) // what an editor starts
