@@ -111,6 +111,10 @@ type Map struct {
 	// testapi.Path below udone's own files. Only udone test's map has it; no
 	// record keeps it.
 	Tests bool `json:"-"`
+	// Chunks maps the specifiers of the app's own files that build writes
+	// apart, as the chunks of a split bundle, to their URLs relative to the
+	// page. Only build's map has them; no record keeps them.
+	Chunks map[string]string `json:"-"`
 }
 
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
@@ -205,6 +209,7 @@ func (r *Map) Head(url func(file string) string, udone func(path string) string,
 	if r.Tests {
 		imports[testapi.Specifier] = udone(testapi.Path)
 	}
+	maps.Copy(imports, r.Chunks)
 	for written, file := range r.Redirects {
 		imports[url(written)] = url(file)
 	}

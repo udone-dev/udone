@@ -84,6 +84,13 @@ export default function Deploying() {
             <code>build</code> stops when <code>index.html</code> links a file the page will not
             find, as one under Vite's <code>public/</code>, and says where it goes.
           </li>
+          <li data-since="0.7.0">
+            The app's modules are one file, but for an app whose lazy code is large: when what only{" "}
+            <code>import()</code>s reach comes to 400 KiB minified, each <code>import()</code>ed
+            module that alone reaches 4 KiB or more is a file of its own, which loads when the{" "}
+            <code>import()</code> runs. What two of them share stays in the page's file, and every
+            module still runs in the order it would unbundled.
+          </li>
           <li>
             The packages' license comments are gathered in <code>udone/licenses.txt</code>, which the
             page does not load.

@@ -157,7 +157,9 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		return nil, nil, err
 	}
 	packageURL := func(file string) string { return href(dir + file) }
-	head, err := withoutPreloadedHashes(packages).Head(packageURL, own.url, "production")
+	pageMap := withoutPreloadedHashes(packages)
+	pageMap.Chunks = scripts.chunks
+	head, err := pageMap.Head(packageURL, own.url, "production")
 	if err != nil {
 		return nil, nil, err
 	}

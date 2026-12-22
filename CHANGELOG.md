@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `build` splits an app whose lazy code is large (#470): when what only `import()`s reach comes to 400 KiB of minified code or more, each `import()`ed module that alone reaches 4 KiB or more is a file of its own, loaded when the `import()` runs, with the packages only it imports. Code two of them share, and smaller lazy modules, stay in the page's file, which still runs every module when and in the order it would unbundled. An app with less lazy code, and a page that awaits at its top level, is one file as before. On a SolidJS console whose pages are all `lazy()`, the page's file went from 774 KiB to 310 KiB.
 - The docs are reorganized for learning: grouped navigation (Start here, Core workflow, Reference, Why udone), task-first guides with shorter steps, an "On this page" index on long pages, a dedicated Changelog page, a read-only file viewer for the package files, tables that wrap their cells, page titles that name the command they are about (as in Testing (udone test)), and fuller git package docs.
 
 ## [v0.6.1] - 2026-12-19
