@@ -111,6 +111,9 @@ export default function DocsLayout(props: { page: DocsPage }) {
           }
         }
         setToc(headings);
+        // A heading of a version not known to be out yet was hidden when the
+        // browser looked for the URL's fragment.
+        if (location.hash !== "" && scrollY === 0) document.getElementById(location.hash.slice(1))?.scrollIntoView();
       });
     },
   );

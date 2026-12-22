@@ -32,13 +32,17 @@ func TestServe_WorkerEmptyCache(t *testing.T) {
 	app := apptest.App(t, map[string]string{
 		"index.html":  `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
 		"src/main.ts": `new Worker(new URL("./w.ts", import.meta.url), { type: "module" });`,
-		"src/w.ts":    `import { hello } from "greet"; self.postMessage(hello);`,
+		"src/w.ts":    `import { hello } from "greet"; export function Mixer() { return hello; } self.postMessage(Mixer());`,
 	})
-	packages := []npm.Package{greet}
+	refresh, _ := npmtest.Package(t, "react-refresh", "0.18.0", map[string]string{ // which the page's modules import
+		"package.json": `{"name":"react-refresh","version":"0.18.0","type":"module","exports":{"./runtime":"./runtime.js"}}`,
+		"runtime.js":   `export default {};`,
+	})
+	packages := []npm.Package{greet, refresh}
 	tidied := t.TempDir()
 	tree := filepath.Join(tidied, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, tidied, tree, packages))
-	record, err := importmap.Make(ctx, jsx.Compiler{}, jsx.Compiler{Production: true}, app, tree, packages, nil, nil)
+	record, err := importmap.Make(ctx, jsx.Compiler{Refresh: true}, jsx.Compiler{Production: true}, app, tree, packages, nil, nil)
 	require.NoError(t, err)
 	record.Lock = "lock-1"
 	_, err = importmap.Write(filepath.Join(app, "js.importmap.json"), record)
@@ -50,9 +54,9 @@ func TestServe_WorkerEmptyCache(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- dev.Serve(serveCtx, ln, dev.Options{
-			Compiler: jsx.Compiler{}, Production: jsx.Compiler{Production: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, LockID: "lock-1",
+			Compiler: jsx.Compiler{Refresh: true}, Production: jsx.Compiler{Production: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, LockID: "lock-1",
 			CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
-			Packages: packages, Declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
+			Packages: packages, Declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0", "react-refresh": "^0.18.0"}},
 			CDN: "https://cdn.test/npm/", Log: slog.New(slog.DiscardHandler),
 		})
 	}()
@@ -71,6 +75,7 @@ func TestServe_WorkerEmptyCache(t *testing.T) {
 	require.NoError(t, res.Body.Close())
 	assert.Equal(t, http.StatusOK, res.StatusCode, string(body))
 	assert.Contains(t, string(body), "from greet")
+	assert.NotContains(t, string(body), "__udoneRefresh", "Fast Refresh, whose runtime only the page has")
 }
 
 // A browser gives a worker no import map, so dev points the modules that

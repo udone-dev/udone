@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 )
 
@@ -29,6 +30,7 @@ type csp struct {
 // nothing changes the pages any more, as after the prerender experiment,
 // whose pages below the top hold import maps of their own URLs.
 func WriteCSP(outDir string) ([]string, error) {
+	outDir = compat.Real(outDir) // WalkDir follows no link, even to start at
 	sources := []string{"'self'"}
 	err := filepath.WalkDir(outDir, func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.EqualFold(path.Ext(d.Name()), ".html") {

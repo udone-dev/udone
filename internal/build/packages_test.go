@@ -354,6 +354,10 @@ func TestUnloadedEntries_Kept(t *testing.T) {
 			a:    `export const a=1;`,
 			made: importmap.Map{Barrels: map[string]importmap.Barrel{"q": {Module: `export { q } from "udone:q/index.js";`}}},
 		},
+		"a file joined to a wrapper imports it": {
+			a:    `export const a=1;`,
+			made: importmap.Map{Barrels: map[string]importmap.Barrel{"b": {Module: `import{q}from"q";export const b=q;`}}},
+		},
 		"a CommonJS file requires it": {
 			a:    `export const a=1;`,
 			made: importmap.Map{Requires: map[string]map[string]string{"c@1.0.0/index.js": {"q": "q@1.0.0/index.js"}}},

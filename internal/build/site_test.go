@@ -167,6 +167,31 @@ func TestBuild_SitesTailwind(t *testing.T) {
 	}
 }
 
+// A site's sheets are those its other pages link and its modules name, too.
+func TestBuild_SitesSheets(t *testing.T) {
+	tests := map[string]map[string]string{
+		"another page links it": {"404.html": `<link rel="stylesheet" href="/src/print.css">`},
+		"a module names it": {
+			"src/www/main.ts": `import { shared } from "shared"; console.log(shared, new URL("../print.css", import.meta.url).href);`,
+		},
+	}
+	for name, files := range tests {
+		t.Run(name, func(t *testing.T) {
+			app, tree, packages := siteApp(t)
+			apptest.Write(t, filepath.Join(app, "src", "print.css"), `@import "editor/style.css";`)
+			for name, content := range files {
+				apptest.Write(t, filepath.Join(app, filepath.FromSlash(name)), content)
+			}
+			out := filepath.Join(app, "dist")
+
+			_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, "", out, tree, "", "lock-1", nil, "/", false, packages, nil)
+
+			require.NoError(t, err)
+			assert.Contains(t, built(t, out)["src/print.css"], ".editor")
+		})
+	}
+}
+
 // A record made before a site needed a package does not cover the site.
 func TestBuild_SitesStaleRecord(t *testing.T) {
 	app, tree, packages := siteApp(t)

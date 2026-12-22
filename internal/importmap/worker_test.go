@@ -126,3 +126,32 @@ func TestWorkerBundler_Bundle_PreactCompat(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, made.Code, "from preact")
 }
+
+// A file that a package's module loads from beside itself is not beside the
+// bundle, which the user hears of, unless the bundle left out what loads it.
+func TestWorkerBundler_Bundle_FileBeside(t *testing.T) {
+	db, _ := npmtest.Package(t, "db", "1.0.0", map[string]string{
+		"package.json": `{"name":"db","version":"1.0.0","type":"module","sideEffects":false,"main":"index.js"}`,
+		"index.js":     `export const wasm = () => new URL("./db.wasm", import.meta.url); export const n = 1;`,
+		"db.wasm":      "wasm",
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(t.Context(), cache, tree, []npm.Package{db}))
+	app := apptest.App(t, map[string]string{
+		"src/w.ts":      `import { wasm } from "db"; self.postMessage(wasm().href);`,
+		"src/unused.ts": `import { n } from "db"; self.postMessage(n);`,
+	})
+	bundler := &importmap.WorkerBundler{
+		Compiler: jsx.Compiler{}, AppDir: app, PkgDir: tree, Packages: []npm.Package{db}, Module: func(_, code string) (string, error) { return code, nil },
+	}
+
+	loads, err := bundler.Bundle(t.Context(), "src/w.ts")
+	require.NoError(t, err)
+	unused, err := bundler.Bundle(t.Context(), "src/unused.ts")
+	require.NoError(t, err)
+
+	require.Len(t, loads.Warnings, 1)
+	assert.Contains(t, loads.Warnings[0], "worker src/w.ts: db/index.js loads ./db.wasm from beside itself")
+	assert.Empty(t, unused.Warnings)
+}
