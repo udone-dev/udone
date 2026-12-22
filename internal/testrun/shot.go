@@ -241,12 +241,8 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 	if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": settled, "awaitPromise": true}, nil); err != nil {
 		return nil, settleError(err, failed)
 	}
-	_, requests := failed.said()
-	for _, request := range requests {
-		o.notef("%s: a request failed in the browser: %s", url, request)
-	}
-	// What leaves a page blank, as a module refused for its MIME type,
-	// shows in no request that failed.
+	// The browser logs a request that failed, a 404 and a module refused
+	// for its MIME type, any of which may leave the page blank.
 	for _, e := range logged.said() {
 		o.notef("%s: the page logged an error: %s", url, e)
 	}

@@ -230,7 +230,7 @@ func TestShot_PageErrors(t *testing.T) {
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
 <script type="module" src="data:text/plain,export%20{}"></script>
-<script>throw new Error("the app broke")</script></head><body></body></html>`})
+<script>throw new Error("the app broke")</script></head><body><img src="/missing.png"></body></html>`})
 	var log bytes.Buffer
 
 	err := Shot(ctx, ShotOptions{
@@ -242,6 +242,7 @@ func TestShot_PageErrors(t *testing.T) {
 	assert.Contains(t, log.String(), "the page logged an error: ")
 	assert.Contains(t, log.String(), "MIME type")
 	assert.Contains(t, log.String(), "Error: the app broke")
+	assert.Contains(t, log.String(), "/missing.png: Failed to load resource: the server responded with a status of 404")
 }
 
 func TestShot_NotFound(t *testing.T) {
