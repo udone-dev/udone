@@ -377,6 +377,10 @@ func TestLicenses(t *testing.T) {
 		want  string
 	}{
 		"none": {legal: map[string][]string{"a@1.0.0": nil}, want: ""},
+		"a package that did not ship": {
+			legal: map[string][]string{"a@1.0.0": {"/*! a */"}, "gone@1.0.0": {"/*! gone */"}},
+			want:  "a@1.0.0:\n\n/*! a */\n",
+		},
 		"by package, in order, each once": {
 			legal: map[string][]string{
 				"b@2.0.0":    {"/*! b */"},
@@ -389,7 +393,11 @@ func TestLicenses(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, string(licenses(tt.legal)))
+			shipped := map[string]bool{}
+			for pkg := range tt.legal {
+				shipped[pkg] = pkg != "gone@1.0.0"
+			}
+			assert.Equal(t, tt.want, string(licenses(tt.legal, shipped)))
 		})
 	}
 }

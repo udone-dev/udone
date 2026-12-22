@@ -155,7 +155,7 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 	if err != nil {
 		return nil, err
 	}
-	return &hostedPackages{made: hosted, codes: codes, licenses: licenses(legal), removed: removed, shaker: shake}, nil
+	return &hostedPackages{made: hosted, codes: codes, legal: legal, removed: removed, shaker: shake}, nil
 }
 
 // hostedPackages is what hostPackages made.
@@ -168,7 +168,10 @@ type hostedPackages struct {
 	// codes are the files to write below dir, by their path there.
 	codes map[string][]byte
 
-	// licenses is what licensesFile holds, if anything.
+	// legal are the legal comments of each package, by packageDir, which
+	// shake turns into licenses.
+	legal map[string][]string
+	// licenses is what licensesFile holds, if anything, once shaken.
 	licenses []byte
 
 	removed []string // the files written into others' modules
@@ -190,6 +193,15 @@ func (h *hostedPackages) shake(app [][]byte) error {
 	for _, f := range removed {
 		delete(hosted.Integrity, f)
 	}
+	// A package that ships at all keeps its license, of whichever of its
+	// files it came: a package writes it once, in its entry, which shaking
+	// may leave out while it keeps another file. One left out whole is not
+	// in the output, and nor is its license.
+	shipped := map[string]bool{}
+	for file := range hosted.Integrity {
+		shipped[packageDir(file)] = true
+	}
+	h.licenses = licenses(h.legal, shipped)
 	// What redirected to a joined file was an import of the module it is in
 	// now, which names no URL.
 	hosted.Redirects = maps.Clone(hosted.Redirects)
@@ -222,12 +234,15 @@ func (h *hostedPackages) shake(app [][]byte) error {
 // read, as a package's own LICENSE file is.
 const licensesFile = udone + "/licenses.txt"
 
-// licenses is the text of licensesFile: each package of legal, by its
-// name@version, in order, then its legal comments, each once, in the order
-// it first came. It is empty if no package has any.
-func licenses(legal map[string][]string) []byte {
+// licenses is the text of licensesFile: each package of legal that shipped
+// holds, by its name@version, in order, then its legal comments, each once,
+// in the order it first came. It is empty if no package has any.
+func licenses(legal map[string][]string, shipped map[string]bool) []byte {
 	var b strings.Builder
 	for _, pkg := range slices.Sorted(maps.Keys(legal)) {
+		if !shipped[pkg] {
+			continue
+		}
 		seen := map[string]bool{}
 		for _, comment := range legal[pkg] {
 			if seen[comment] {

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `udone/licenses.txt` lists the license comments of the packages that are in the output once `build` has shaken them, each package whole: one of which some file ships keeps them all, since it writes its license once, often in a file that shaking leaves out, and one left out entirely is not listed.
+
 ## [v0.6.1] - 2026-12-19
 
 ### Changed

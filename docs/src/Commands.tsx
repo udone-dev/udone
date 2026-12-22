@@ -294,7 +294,12 @@ export default function Commands() {
         </p>
         <p data-since="0.6.0">
           The packages' license comments are gathered in <code>udone/licenses.txt</code>, which
-          the page does not load.
+          the page does not load.{" "}
+          <span data-since="0.6.2">
+            A package keeps all of its comments as long as any of its files is in the output, even
+            the comments of files that tree shaking left out, since a package writes its license
+            once, often in a file shaking may leave out. A package left out entirely is not listed.
+          </span>
         </p>
       </div>
 
