@@ -109,6 +109,11 @@ export default function DevServer() {
         worklet; a service worker is served as it is.
       </p>
       <p>
+        TypeScript does not know <code>registerProcessor</code> and the rest of a worklet's globals
+        by itself. Add <code>@types/audioworklet</code> to <code>devDependencies</code>, and start
+        the worklet's file with <code>{'/// <reference types="audioworklet" />'}</code>.
+      </p>
+      <p>
         A worker and its page can only send each other messages. The{" "}
         <a href="https://github.com/udone-dev/worker">worker</a> package turns them into calls with
         types, whose errors, cancelling and streams work as those of any async function:
