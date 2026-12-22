@@ -137,7 +137,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 	site := filepath.Join(work, "site")
 	udoneBuild := func(app string) func(out string) *exec.Cmd {
 		return func(out string) *exec.Cmd {
-			return exec.CommandContext(ctx, cfg.bin, "build", "-cache", cache, "-out", out, app)
+			return exec.CommandContext(ctx, cfg.bin, "build", "-cache", cache, "-out", out, "-base", "./", app)
 		}
 	}
 	udone := udoneBuild(udoneApp)
