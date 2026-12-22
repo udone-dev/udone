@@ -766,7 +766,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
-		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins)
+		warnings, leftOut, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, experiments.On(experiment.Prerender))
 		if err != nil {
 			return err
 		}

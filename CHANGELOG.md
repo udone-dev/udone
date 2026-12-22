@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With the `prerender` experiment, `build` moves the `@font-face` rules of a page's style sheets into a sheet linked apart on every page, as it does for a page that shows something before its scripts run, which a prerendered page does. It judged the page by its `index.html` alone, so a page whose `<body>` holds only the empty element its scripts draw into, as `<div id="root"></div>`, kept its sheets whole though prerender writes its first render into it.
 - `udone/licenses.txt`, which `build` writes, lists the license comments of the package files whose code is in the output, once packages are shaken: no longer those of a module that tree shaking drops, or of a file it leaves out of the module it was joined to. A file whose code the output holds still has its comments listed.
 
 ## [v0.6.1] - 2026-12-19
