@@ -99,7 +99,7 @@ type server struct {
 	// the page.
 	cssClasses sync.Map
 	// named holds, by each module served, the files it names relative to
-	// itself and the patterns of files it names (reach.Module), as served
+	// itself and the patterns of files it names (compat.ModuleFiles), as served
 	// last.
 	named sync.Map
 	globs sync.Map // module name to the patterns of its import.meta.glob calls
@@ -332,7 +332,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 				route.proxy.ServeHTTP(w, r)
 				return
 			}
-			if o.Tests != nil {
+			if o.Tests != nil && r.URL.Path != devToolsProbe {
 				// A module that fails fails its test file with no more said
 				// in the page than that it did not load.
 				f := &failures{ResponseWriter: w, log: o.Log, path: r.URL.Path}
@@ -688,7 +688,7 @@ func (s *server) globPatterns() []string {
 	return all
 }
 
-// named is what a module names, as reach.Module finds it.
+// named is what a module names, as compat.ModuleFiles finds it.
 type named struct {
 	files, patterns []string
 }
@@ -696,7 +696,7 @@ type named struct {
 // note notes what the module at name, served as code, names relative to
 // itself, which referred then finds.
 func (s *server) note(name, code string) {
-	files, patterns := reach.Module(name, code)
+	files, patterns := compat.ModuleFiles(name, code)
 	s.named.Store(name, named{files: files, patterns: patterns})
 }
 

@@ -8,6 +8,22 @@ test("adds", () => {
   assertEquals(add(2, 2), 4);
 });`;
 
+const domTest = `import { test } from "udone:test";
+import { assertEquals } from "@std/assert";
+import { renderCounter } from "./counter.ts";
+
+test("increments on click", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  renderCounter(root);
+  root.querySelector("button")!.click();
+  assertEquals(root.textContent, "Count: 1");
+});`;
+
+const named = `udone test src/features/chat/parse_test.ts
+udone test src/features/chat/*_test.ts
+udone test -run '^parses' my-app my-app/src/parse_test.ts`;
+
 const output = `$ udone test
 ok  	src/math_test.ts	0.369s
 ok  	src/ui/dom.test.ts	0.406s`;
@@ -79,21 +95,34 @@ UDONE_BROWSER=http://127.0.0.1:9222 udone test`;
 export default function Testing() {
   return (
     <>
-      <p>
+      <p class="lead">
         <code>udone test</code> runs the files below <code>src</code> named as{" "}
         <code>a_test.ts</code>, <code>a.test.tsx</code> or <code>a.spec.ts</code> in a headless
-        browser, compiled as <code>dev</code> serves the app, so the DOM, <code>fetch</code> and the
-        rest are real. <code>test</code> from <code>"udone:test"</code> takes what{" "}
-        <code>Deno.test</code> takes, <code>t.step</code> included; bring your own assertions, such
-        as <code>@std/assert</code>.
+        browser, compiled as <code>dev</code> serves the app, so the DOM, <code>fetch</code> and
+        the rest are real.
       </p>
+
+      <h2>Write a test</h2>
       <CodeBlock code={test} label="src/math_test.ts" />
+      <p>
+        <code>test</code> from <code>"udone:test"</code> takes what <code>Deno.test</code> takes,{" "}
+        <code>t.step</code> included; bring your own assertions, such as <code>@std/assert</code>.
+        The DOM, <code>fetch</code> and <code>localStorage</code> are the browser's own:
+      </p>
+      <CodeBlock code={domTest} label="src/ui/dom.test.ts" />
       <CodeBlock code={output} label="Output" />
       <p>
         Each file runs in its own page, with its own storage, up to four at once. A test fails as
         in <code>deno test</code>: it throws, leaves a step unawaited, or a timer it started throws
         after it ended. Tests cannot read the file system yet.
       </p>
+      <p data-since="0.7.0">
+        To run some files only, name them after the app's directory, if any, as a shell completes
+        them; a glob covers a directory. udone reads no other file. <code>-run</code> still narrows
+        by name within them, and <code>-inspect</code> pauses only on them. A name that is not a
+        test file of the app is an error.
+      </p>
+      <CodeBlock code={named} label="Some files" />
 
       <h2>Timers, workers and audio</h2>
       <p>
@@ -156,26 +185,42 @@ export default function Testing() {
             Chrome DevTools' Performance panel, a trace also in{" "}
             <a href="https://ui.perfetto.dev">ui.perfetto.dev</a>. Each run is a{" "}
             <code>performance.measure</code> named after its benchmark, so the trace shows it as a
-            span. When several files have benchmarks, each gets its own file, its path in the name:{" "}
-            <code>cpu.chat-parse_bench_test.cpuprofile</code>.
+            span. They cover one test file: when more than one would run benchmarks, name the one, as in{" "}
+            <code>udone test -bench -cpuprofile=cpu.cpuprofile src/chat/parse_bench_test.ts</code>.
           </li>
         </ul>
       </div>
 
-      <h2>Where the tests run</h2>
+      <h2>Browser</h2>
       <p>
-        By default, in chrome-headless-shell from{" "}
+        By default, tests run in <code>chrome-headless-shell</code> from{" "}
         <a href="https://googlechromelabs.github.io/chrome-for-testing/">Chrome for Testing</a>, at
         a version udone pins with its SHA-256. The first run downloads it (about 130 MB) into the
         cache; <code>-offline</code> uses that one. It runs in English, with autoplay allowed, and
         is stopped when the tests end. Linux on ARM has no such build.
       </p>
       <p>
-        To use a Chromium of your own, set <code>UDONE_BROWSER</code> to its DevTools endpoint (
+        To use a Chromium of your own, set <code>UDONE_BROWSER</code> to its DevTools endpoint ({" "}
         <code>http://host:port</code> or <code>ws://…</code>). Start it on the same machine with
         the flags your tests need:
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
+
+      <h2 data-since="0.7.0">Debugging in DevTools</h2>
+      <p data-since="0.7.0">
+        <code>udone test -inspect</code> runs the tests in a window of the Chrome, Chromium or Edge
+        installed on the machine, with DevTools open on each file's page, as{" "}
+        <code>node --inspect-brk</code> does: each page waits before its tests, once the modules it
+        imports have loaded, so you can set breakpoints in the app's TypeScript, which DevTools
+        shows through the source maps udone serves, and resume. The files run one at a time, with
+        no timeout. chrome-headless-shell has no window, so it is not used.
+      </p>
+      <p data-since="0.7.0">
+        udone also prints each page's DevTools URL; paste it into Chrome's address bar to debug the
+        page from there. With <code>UDONE_BROWSER</code>, udone opens no window and that URL is the
+        way in. On a machine with no display, as in CI, <code>-inspect</code> fails unless{" "}
+        <code>UDONE_BROWSER</code> is set.
+      </p>
 
       <h2>In CI</h2>
       <p>
@@ -184,7 +229,7 @@ export default function Testing() {
       </p>
       <CodeBlock code={workflow} label=".github/workflows/test.yml" />
 
-      <h2>The sandbox on Linux</h2>
+      <h2>Linux sandbox</h2>
       <p>
         Where the system forbids unprivileged user namespaces (Ubuntu 24.04 and GitHub's{" "}
         <code>ubuntu-latest</code>), or udone runs as root or in a Docker container, udone starts

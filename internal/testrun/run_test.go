@@ -36,6 +36,36 @@ func TestFind(t *testing.T) {
 	assert.Equal(t, []string{"src/a_test.ts", "src/c.spec.js", "src/ui/b.test.tsx"}, got)
 }
 
+func TestNamed(t *testing.T) {
+	app := t.TempDir()
+	found := []string{"src/a_test.ts", "src/c.spec.js", "src/ui/b.test.tsx"}
+	t.Chdir(app)
+
+	got, err := Named(app, found, []string{filepath.Join("src", "ui", "b.test.tsx"), filepath.Join(app, "src", "a_test.ts"), "src/ui/b.test.tsx"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/ui/b.test.tsx", "src/a_test.ts"}, got, "in the order named, each once")
+}
+
+func TestNamed_NotATestOfTheApp(t *testing.T) {
+	app := t.TempDir()
+	found := []string{"src/a_test.ts"}
+	t.Chdir(app)
+	tests := map[string]string{
+		"missing":         "src/b_test.ts",
+		"outside src":     "scripts/a_test.ts",
+		"outside the app": filepath.Join("..", "a_test.ts"),
+	}
+	for name, arg := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Named(app, found, []string{"src/a_test.ts", arg})
+
+			assert.ErrorContains(t, err, arg)
+			assert.ErrorContains(t, err, "is not a test file of the app")
+		})
+	}
+}
+
 func TestFind_NoSrc(t *testing.T) {
 	got, err := Find(t.TempDir())
 
@@ -100,6 +130,34 @@ test("a real DOM and AudioContext", async () => {
 	assert.Contains(t, got, "ok  \tsrc/dom_test.ts\t")
 	assert.Contains(t, got, "requests that failed in the browser:\n    http://127.0.0.1:1/gone.js: net::ERR_UNSAFE_PORT\nFAIL\tsrc/net_test.ts\t",
 		"why a module did not load, as the browser says")
+}
+
+// TestRun_Named runs only the files named, and walks no other: one that does
+// not load is not seen.
+func TestRun_Named(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{
+		"index.html":         `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/main.ts":        ``,
+		"src/a_test.ts":      `import { test } from "udone:test"; test("a", () => {});`,
+		"src/broken_test.ts": `import "./missing.ts"; throw new Error("loaded");`,
+	})
+	cache := t.TempDir()
+	var out bytes.Buffer
+
+	err := Run(ctx, Options{
+		Dev: dev.Options{
+			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
+		},
+		Files: []string{"src/a_test.ts"}, Browser: b, Timeout: time.Minute, Out: &out,
+	})
+
+	require.NoError(t, err, out.String())
+	assert.Contains(t, out.String(), "ok  \tsrc/a_test.ts\t")
+	assert.NotContains(t, out.String(), "broken")
 }
 
 // TestRun_Failures runs tests that fail in ways a harness can miss, with no

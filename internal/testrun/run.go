@@ -38,9 +38,13 @@ type Options struct {
 	// Timeout ends a test file's page that has not finished by then; 0, never.
 	Timeout  time.Duration
 	Parallel int // pages at once; 0: up to 4, fewer on fewer CPUs; 1 with Bench
-	Verbose  bool
-	Out      io.Writer // for the results
-	Log      io.Writer // for the timings, with Verbose
+	// Inspect runs one file at a time with no timeout, each page waiting in
+	// the debugger before its tests until DevTools resumes it, and tells Log
+	// where DevTools opens it. Browser.DevTools opens DevTools by itself.
+	Inspect bool
+	Verbose bool
+	Out     io.Writer // for the results
+	Log     io.Writer // for the timings, with Verbose, and the DevTools URLs
 	// Bench, unless nil, runs the files' benchmarks, one file at a time, in
 	// place of their tests.
 	Bench *Bench
@@ -48,6 +52,34 @@ type Options struct {
 
 // ErrFailed is what Run returns when a test failed, once it has said so.
 var ErrFailed = errors.New("tests failed")
+
+// Named are the test files names name, of those found of the app at
+// appDir: each path relative to the current directory, or absolute, as a
+// shell completes it. They come relative to appDir and slash-separated, as
+// Find gives them, in the order named, each once. A name that is not one of
+// them is an error that says so.
+func Named(appDir string, found, names []string) ([]string, error) {
+	app, err := filepath.Abs(appDir)
+	if err != nil {
+		return nil, err
+	}
+	var named []string
+	for _, name := range names {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(app, abs)
+		file := filepath.ToSlash(rel)
+		if err != nil || !slices.Contains(found, file) {
+			return nil, fmt.Errorf("%s is not a test file of the app at %s: tests are the files below its src named as a_test.ts, a.test.tsx or a.spec.ts", name, appDir)
+		}
+		if !slices.Contains(named, file) {
+			named = append(named, file)
+		}
+	}
+	return named, nil
+}
 
 // Find lists the test files of the app at appDir, relative to it and
 // slash-separated, in order.
@@ -190,6 +222,10 @@ func Run(ctx context.Context, o Options) (err error) {
 	}
 	if o.Bench != nil {
 		parallel = 1 // benchmarks do not share the CPU
+	}
+	if o.Inspect {
+		// One page waits in the debugger at a time, for as long as it takes.
+		parallel, o.Timeout = 1, 0
 	}
 	pages := make(map[string]*page, len(o.Files))
 	for _, file := range o.Files {
@@ -334,7 +370,7 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 		trace = newTraceRecorder()
 		listen = trace.listen(listen)
 	}
-	pg, err := b.Open(ctx, origin+dev.PagePath+"?"+q.Encode(), "", listen)
+	pg, err := o.open(ctx, b, origin, file, origin+dev.PagePath+"?"+q.Encode(), listen)
 	switch {
 	case errors.Is(err, browser.ErrNotLoaded):
 		reach.opened.happen()
@@ -378,9 +414,43 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 	return r
 }
 
+// open opens url, the page of the test file named file, in b. With
+// o.Inspect, the page waits in the debugger before the file's first
+// statement, once the modules it imports have run, and so before its tests:
+// a breakpoint udone sets, which DevTools shows as any pause.
+func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, url string, listen func(string, json.RawMessage)) (*browser.Page, error) {
+	if !o.Inspect {
+		return b.Open(ctx, url, "", listen)
+	}
+	pg, err := b.Open(ctx, "about:blank", "", listen)
+	if err != nil {
+		return nil, err
+	}
+	err = pg.Call(ctx, "Debugger.enable", nil, nil)
+	if err == nil {
+		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + "/" + file, "lineNumber": 0}, nil)
+	}
+	if err == nil {
+		o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
+		err = pg.Navigate(ctx, url)
+	}
+	if err != nil {
+		return nil, errors.Join(err, pg.Close())
+	}
+	return pg, nil
+}
+
+// notef tells Log what the user should know, verbose or not.
+func (o Options) notef(format string, args ...any) {
+	if o.Log != nil {
+		_, _ = fmt.Fprintf(o.Log, "udone test: "+format+"\n", args...) // not actionable: the run goes on
+	}
+}
+
+// logf tells Log the timings, with Verbose.
 func (o Options) logf(format string, args ...any) {
-	if o.Verbose && o.Log != nil {
-		_, _ = fmt.Fprintf(o.Log, "udone test: "+format+"\n", args...) // not actionable: only timings
+	if o.Verbose {
+		o.notef(format, args...)
 	}
 }
 

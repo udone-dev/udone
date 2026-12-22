@@ -23,7 +23,12 @@ const proxyConfig = `{
 export default function DevServer() {
   return (
     <>
-      <h2>Serving</h2>
+      <p class="lead">
+        <code>udone dev</code> serves the app at <code>http://127.0.0.1:5199</code> and updates the
+        page as you edit. This page covers what it serves, hot updates and proxying an API.
+      </p>
+
+      <h2>What it serves</h2>
       <ul>
         <li>
           <code>index.html</code> gets the import map at <code>&lt;!-- importmap --&gt;</code>.
@@ -34,8 +39,8 @@ export default function DevServer() {
         </li>
         <li data-since="0.5.0">
           Other files are served only if <code>build</code> would write them (see{" "}
-          <a href="/commands">What goes into the output</a>); the rest is a 404 that says why, so
-          what works in dev works built. Dotfiles, <code>package.json</code>, lock files and{" "}
+          <a href="/deploying#what-build-writes">What build writes</a>); the rest is a 404 that says
+          why, so what works in dev works built. Dotfiles, <code>package.json</code>, lock files and{" "}
           <code>vite.config.*</code> are never served.
         </li>
         <li>
@@ -44,6 +49,24 @@ export default function DevServer() {
         </li>
       </ul>
       <CodeBlock code={urls} label="Package URLs" />
+
+      <h2>Hot updates (HMR)</h2>
+      <ul>
+        <li>
+          Solid: components you did not edit keep their state; the edited one starts over.
+        </li>
+        <li>
+          React: with the <a href="/plugins">react-refresh plugin</a>, components keep their state,
+          as with Vite. Without it, and for Preact, an edit reloads the page.
+        </li>
+        <li>A style sheet is swapped without a reload.</li>
+        <li>A module that does not compile shows its error over the page.</li>
+      </ul>
+      <p>
+        Modules can use the part of <code>import.meta.hot</code> that{" "}
+        <code>solid-js/refresh</code> needs:
+      </p>
+      <CodeBlock code={hot} label="import.meta.hot" />
 
       <h2 data-since="0.5.0">Proxy to a backend</h2>
       <p data-since="0.5.0">
@@ -79,24 +102,6 @@ export default function DevServer() {
           not answer gives a 502. <code>build</code> ignores the proxy.
         </li>
       </ul>
-
-      <h2>HMR</h2>
-      <ul>
-        <li>
-          Solid: components you did not edit keep their state; the edited one starts over.
-        </li>
-        <li>
-          React: with the <a href="/plugins">react-refresh plugin</a>, components keep their
-          state, as with Vite. Without it, and for Preact, an edit reloads the page.
-        </li>
-        <li>A style sheet is swapped without a reload.</li>
-        <li>A module that does not compile shows its error over the page.</li>
-      </ul>
-      <p>
-        Modules can use the part of <code>import.meta.hot</code> that{" "}
-        <code>solid-js/refresh</code> needs:
-      </p>
-      <CodeBlock code={hot} label="import.meta.hot" />
 
       <KnownLimits>
         <ul>

@@ -162,6 +162,47 @@ func TestServe_Tests_BrokenHelper(t *testing.T) {
 	assert.EqualError(t, err, `src/fake.ts: Could not resolve "missing"`, "a helper that fails the walk fails it all, and is named")
 }
 
+// TestServe_Tests_DevToolsProbe asks for what DevTools asks every page's
+// server for, which the test server lacks without logging it as a failure.
+func TestServe_Tests_DevToolsProbe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	app := apptest.App(t, map[string]string{
+		"index.html":    `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/main.ts":   `export const main = 1;`,
+		"src/a_test.ts": `export const a = 1;`,
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	cache := t.TempDir()
+	var logged bytes.Buffer
+	ready := make(chan struct{})
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, ln, Options{
+			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.NewTextHandler(&logged, nil)),
+			Tests: &Tests{Files: []string{"src/a_test.ts"}, Report: func(string, testapi.Event) {}, Ready: func() { close(ready) }},
+		})
+	}()
+	select {
+	case <-ready:
+	case err := <-served:
+		require.NoError(t, err)
+	}
+	base := "http://" + ln.Addr().String()
+
+	probe, _, _ := testGet(t, ctx, base+devToolsProbe)
+	missing, _, _ := testGet(t, ctx, base+"/src/missing.ts")
+
+	assert.Equal(t, 404, probe)
+	assert.Equal(t, 404, missing)
+	cancel()
+	assert.NoError(t, <-served)
+	assert.NotContains(t, logged.String(), "com.chrome.devtools.json")
+	assert.Contains(t, logged.String(), "path=/src/missing.ts", "what else fails is logged")
+}
+
 func TestServe_Tests_NotServedByDev(t *testing.T) {
 	s := &server{}
 

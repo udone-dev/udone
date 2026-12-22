@@ -121,6 +121,21 @@ func TestParse(t *testing.T) {
 			args: []string{"test", "-bench", "-timeout", "1m"},
 			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, bench: benchConfig{on: true, Bench: benchDefaults.Bench}},
 		},
+		"test in DevTools": {
+			args: []string{"test", "-inspect"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, inspect: true, bench: benchDefaults},
+		},
+		"test files of the app here": {
+			args: []string{"test", "-run", "^adds$", "src/a_test.ts", filepath.Join("src", "ui", "b.test.tsx")},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, run: "^adds$", timeout: time.Minute, tests: []string{"src/a_test.ts", filepath.Join("src", "ui", "b.test.tsx")}, bench: benchDefaults},
+		},
+		"test files of an app": {
+			args: []string{"test", "my-app", "my-app/src/a.spec.js"},
+			want: config{command: "test", app: "my-app", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, tests: []string{"my-app/src/a.spec.js"}, bench: benchDefaults},
+		},
+		"test, not a test file": {args: []string{"test", "src/a_test.ts", "src/main.ts"}, wantErr: `"src/main.ts" is not a test file`},
+		"test, two directories": {args: []string{"test", "my-app", "other-app"}, wantErr: `"other-app" is not a test file`},
+		"test, a file for DIR":  {args: []string{"test", "main_test.go"}, wantErr: `"main_test.go" is not a test file`},
 		"shot of the app here": {
 			args: []string{"shot"},
 			want: config{command: "shot", app: ".", cache: "/cache", minAge: 24 * time.Hour, shot: shotConfig{routes: []string{"/"}, width: 1280, height: 800, scale: 2}},

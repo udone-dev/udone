@@ -42,6 +42,11 @@ type Tests struct {
 // and only its tests whose names match the regular expression run, if any.
 const PagePath = "/@udone/test/page"
 
+// devToolsProbe is where DevTools, open on a page as udone test -inspect
+// opens it, asks whether the server maps the page to files on disk. The
+// test server does not, which is not a failure to log.
+const devToolsProbe = "/.well-known/appspecific/com.chrome.devtools.json"
+
 // forTests makes the import map the tests need, from the packages of the
 // lock unpacked in pkgDir, which it fetches first. A test it cannot cover
 // is reported as one that does not load.

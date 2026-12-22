@@ -139,57 +139,6 @@ func TestOf(t *testing.T) {
 	}
 }
 
-func TestModule(t *testing.T) {
-	tests := map[string]struct {
-		code         string
-		wantFiles    []string
-		wantPatterns []string
-	}{
-		"new URL": {
-			code:      `const a = new URL("./logo.svg", import.meta.url); const b = new URL('../img/b.png',import.meta.url).href;`,
-			wantFiles: []string{"src/parts/logo.svg", "src/img/b.png"},
-		},
-		"import.meta.resolve": {
-			code:      `import.meta.resolve("./data.json"); import.meta.resolve("greet");`,
-			wantFiles: []string{"src/parts/data.json"},
-		},
-		"imports with a type": {
-			code:      `import data from "./data.json" with { type: "json" }; const more = await import("../more.json", { with: { type: "json" } }); import "./plain.js";`,
-			wantFiles: []string{"src/parts/data.json", "src/more.json"},
-		},
-		"a template": {
-			code:         "new URL(`./tags/${name}-${kind}.svg`, import.meta.url)",
-			wantPatterns: []string{"src/parts/tags/*-*.svg"},
-		},
-		"a template with a character a pattern reads": {
-			code:         "new URL(`./[x]/${name}.svg`, import.meta.url)",
-			wantPatterns: []string{`src/parts/\[x]/*.svg`},
-		},
-		"a template with a query": {
-			code:         "new URL(`./icons/${n}.svg?inline`, import.meta.url); new URL(`./tags/${n}.svg#i`, import.meta.url)",
-			wantPatterns: []string{"src/parts/icons/*.svg", "src/parts/tags/*.svg"},
-		},
-		"a template with a query after a value": {
-			code:         "new URL(`./icons/${n}?v=${v}`, import.meta.url)",
-			wantPatterns: []string{"src/parts/icons/*"},
-		},
-		"a template that starts with a value": {
-			code: "new URL(`${base}/x.svg`, import.meta.url)",
-		},
-		"against another base": {
-			code: `new URL("./x.svg", location.href); new URL("https://example.test/x.svg", import.meta.url);`,
-		},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			files, patterns := Module("src/parts/a.js", tt.code)
-
-			assert.Equal(t, tt.wantFiles, files)
-			assert.Equal(t, tt.wantPatterns, patterns)
-		})
-	}
-}
-
 func TestWalk(t *testing.T) {
 	tests := map[string]struct {
 		files map[string]string

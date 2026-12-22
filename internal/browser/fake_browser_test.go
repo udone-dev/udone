@@ -56,7 +56,7 @@ func newFakeBrowser(tb testing.TB) *fakeBrowser {
 			f.mu.Lock()
 			f.params[call.Method] = append(f.params[call.Method], call.Params)
 			f.mu.Unlock()
-			result := map[string]any{"product": "HeadlessChrome/159.0.8154.59"}
+			result := map[string]any{"product": "HeadlessChrome/159.0.8154.59", "targetId": "T1"}
 			if wsjson.Write(r.Context(), conn, map[string]any{"id": call.ID, "result": result}) != nil {
 				return
 			}

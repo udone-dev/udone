@@ -21,7 +21,7 @@ built /home/me/app/dist`;
 export default function Experiments() {
   return (
     <>
-      <p>
+      <p class="lead">
         An experiment is a feature that is not settled yet, turned on by name in{" "}
         <code>package.json</code>, as Go's <code>GOEXPERIMENT</code> does. It may change or go in
         any release. An unknown or retired name only warns.
@@ -32,8 +32,8 @@ export default function Experiments() {
       <p>
         <code>udone build</code> writes each page's first render into its HTML, so the page shows
         as soon as the HTML arrives; the scripts then load and take over. The app's own router
-        runs in a headless browser: chrome-headless-shell, which udone pins and downloads the
-        first time, or the Chromium whose DevTools endpoint <code>UDONE_BROWSER</code> names.
+        runs in a headless browser: chrome-headless-shell, which udone pins and downloads the first
+        time, or the Chromium whose DevTools endpoint <code>UDONE_BROWSER</code> names.
       </p>
       <CodeBlock code={output} label="Output" />
       <p>
@@ -46,17 +46,19 @@ export default function Experiments() {
         A page that throws, renders nothing or takes over 15 s is written as without the
         experiment, with a warning; the build does not fail.
       </p>
-      <p>
-        This is not hydration: the app draws its page anew over the written one, so your code
-        needs no change. Until the scripts run, clicks do nothing and typing is lost. The page is
-        rendered once, 800 px wide, so content that depends on the visitor, date or screen shows
-        as it was at build time. Styles added by CSS-in-JS at run time are not written.
-      </p>
 
-      <p data-since="0.6.0">
-        <code>packages</code>, dependencies on git tags, is no experiment since 0.6.0: udone does
-        it for every app. See <a href="/packages#git">Package management</a>.
-      </p>
+      <h2>Limits</h2>
+      <ul>
+        <li>
+          This is not hydration: the app draws its page anew over the written one, so your code
+          needs no change. Until the scripts run, clicks do nothing and typing is lost.
+        </li>
+        <li>
+          The page is rendered once, 800 px wide, so content that depends on the visitor, date or
+          screen shows as it was at build time.
+        </li>
+        <li>Styles added by CSS-in-JS at run time are not written.</li>
+      </ul>
     </>
   );
 }
