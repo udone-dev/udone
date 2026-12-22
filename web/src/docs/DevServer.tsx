@@ -85,6 +85,9 @@ export default function DevServer() {
           as with Vite. Without it, and for Preact, an edit reloads the page.
         </li>
         <li>A style sheet is swapped without a reload.</li>
+        <li data-since="0.7.0">
+          After a reload, the page goes back to where it was once the app has rendered that far.
+        </li>
         <li>A module that does not compile shows its error over the page.</li>
       </ul>
       <p>
