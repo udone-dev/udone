@@ -1,4 +1,3 @@
-import "./wasm/wasm_exec.js";
 import { concatBytes, runWasi } from "./wasm/wasi.js";
 
 const encoder = new TextEncoder();
@@ -20,6 +19,9 @@ async function ensureGoWasm() {
 
   goReadyPromise = (async () => {
     postMessage({ type: "status", status: "loading-go" });
+    // By URL, as the wasm below: it is generated, and a static import would
+    // keep udone from the other sites of this app where it is not.
+    await import(new URL("./wasm/wasm_exec.js", import.meta.url).href);
     const go = new globalThis.Go();
     let resolveReady;
     let rejectReady;

@@ -1,11 +1,11 @@
-// udone.dev: the static output of site/ (with the demos under demo/), served
+// udone.dev: the static output of web/index.html (with the demos under demo/), served
 // by a Worker with static assets and no script. A path with no file, such as
 // /milestones, gets index.html, and the site reads the path to show the page.
 // Deployed by .github/workflows/sites.yml.
 {
   "name": "udone-site",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "../site/dist", "not_found_handling": "single-page-application" },
+  "assets": { "directory": "../web/dist", "not_found_handling": "single-page-application" },
   "routes": [{ "pattern": "udone.dev", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false

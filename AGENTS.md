@@ -9,8 +9,8 @@ such a passage the version it will come in:
 <p data-since="0.3.0">…</p>
 ```
 
-A whole new page takes `since: "0.3.0"` in `docs/src/pages.tsx` instead. Both
-show once that version is released (see `docs/src/release.ts`). If the release
+A whole new page takes `since: "0.3.0"` in `web/src/docs/pages.tsx` instead. Both
+show once that version is released (see `web/src/docs/release.ts`). If the release
 gets another number, change them.
 
 ## Changelog and releases

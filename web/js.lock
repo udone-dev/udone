@@ -11,6 +11,7 @@
     "npm:@codemirror/search@6": "6.7.3",
     "npm:@codemirror/state@6": "6.7.6",
     "npm:@codemirror/view@6": "6.44.2",
+    "npm:@jsr/std__assert@1": "1.0.19",
     "npm:@lezer/highlight@1": "1.2.5",
     "npm:@solidjs/web@^2.0.5": "2.0.5_solid-js@2.0.5",
     "npm:solid-js@^2.0.5": "2.0.5"
@@ -122,6 +123,17 @@
         "style-mod",
         "w3c-keyname"
       ]
+    },
+    "@jsr/std__assert@1.0.19": {
+      "integrity": "sha512-pEj6RPkGbqlgRmyKwATp4cUs6+ijxtdrv3bq8v1d2I2CEcMEyPaO8cVKro61wGRDH4cNg8Zx6haztvK/9m7gkA==",
+      "dependencies": [
+        "@jsr/std__internal"
+      ],
+      "tarball": "https://npm.jsr.io/~/11/@jsr/std__assert/1.0.19.tgz"
+    },
+    "@jsr/std__internal@1.0.14": {
+      "integrity": "sha512-JT8b/t40WcR9q0GDwRZUooY7aXeXnFal8iidE/5TckdAFtvpVAsaJ71/Xgf1SfoChs41s6CZkuCYM8toaNgdvA==",
+      "tarball": "https://npm.jsr.io/~/11/@jsr/std__internal/1.0.14.tgz"
     },
     "@lezer/common@1.5.7": {
       "integrity": "sha512-3+3PN+M/3xSjrlQz8/wBPOl+JYGJ+G37ZszHfnhphFwj41qPUPxsz4WEic3ZyVpL23rX1qefaGqz0lA7jGUqwg=="

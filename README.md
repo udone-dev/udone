@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://udone.dev"><img src="site/src/components/logo.svg" alt="udone" width="300"></a>
+  <a href="https://udone.dev"><img src="web/src/brand/logo.svg" alt="udone" width="300"></a>
 </p>
 
 <p align="center"><strong>Instant web apps. Just add code.</strong></p>

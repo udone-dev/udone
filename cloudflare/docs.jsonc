@@ -1,11 +1,11 @@
-// docs.udone.dev: the static output of docs/, served by a Worker with static
+// docs.udone.dev: the static output of web/docs.index.html, served by a Worker with static
 // assets and no script. A path with no file, such as /commands, gets
 // index.html, and the docs read the path to show the page. Deployed by
 // .github/workflows/sites.yml.
 {
   "name": "udone-docs",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "../docs/dist", "not_found_handling": "single-page-application" },
+  "assets": { "directory": "../web/docs.dist", "not_found_handling": "single-page-application" },
   "routes": [{ "pattern": "docs.udone.dev", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false

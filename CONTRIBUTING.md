@@ -51,7 +51,7 @@ CARGO_TARGET_WASM32_WASIP1_RUNNER="go run github.com/tetratelabs/wazero/cmd/waze
 | `install/` | The installers udone.dev serves |
 | `examples/` | Small apps to try it with: `solid`, `react`, `preact` |
 | `bench/` | Benchmarks |
-| `site/`, `docs/`, `play/` | udone.dev, docs.udone.dev and play.udone.dev, built with udone |
+| `web/` | udone.dev (`index.html`), docs.udone.dev (`docs.index.html`) and play.udone.dev (`play.index.html`), one app built with udone |
 | `demos/` | The same task app in React, Solid and Preact, shown on udone.dev under `/demo/` |
 
 For docs about unreleased features and publishing the sites, see [AGENTS.md](AGENTS.md).
