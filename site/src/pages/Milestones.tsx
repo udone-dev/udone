@@ -1,15 +1,17 @@
-import { For, Show } from "solid-js";
+import { createMemo, For, onCleanup, Show } from "solid-js";
 import FeatureGrid from "../components/FeatureGrid.tsx";
 import type { Feature } from "../components/FeatureGrid.tsx";
+import { ClosedIssues } from "../features/roadmap/closed.ts";
 
 const repo = "https://github.com/udone-dev/udone";
 
 interface Item {
   readonly name: string;
-  // href is the item's issue, pull request or discussion, where its detail is.
+  // href is where the item's detail is, if not its first issue.
   readonly href?: string;
-  // done marks an item that is in main, ahead of its release.
-  readonly done?: boolean;
+  // issues are the item's issues in its milestone: it is done once GitHub says
+  // all of them are closed.
+  readonly issues?: readonly number[];
 }
 
 interface Milestone {
@@ -33,12 +35,12 @@ const milestones: readonly Milestone[] = [
     summary: "Tests you can trust.",
     milestone: 3,
     items: [
-      { name: "Deterministic tests for workers and audio", href: `${repo}/discussions/383`, done: true },
-      { name: "Debug a test in DevTools", href: `${repo}/pull/515`, done: true },
-      { name: "Benchmarks in the browser your users have", href: `${repo}/issues/510`, done: true },
-      { name: "Typed calls into workers", href: `${repo}/issues/385`, done: true },
-      { name: "Fixes from a production app" },
-      { name: "Fast as an app grows", href: `${repo}/issues/83` },
+      { name: "Deterministic tests for workers and audio", href: `${repo}/discussions/383`, issues: [384, 497] },
+      { name: "Debug a test in DevTools", issues: [511] },
+      { name: "Benchmarks in the browser your users have", issues: [510] },
+      { name: "Typed calls into workers", issues: [385] },
+      { name: "Fixes from a production app", issues: [498, 499, 528] },
+      { name: "Fast as an app grows", issues: [83, 335] },
     ],
   },
   {
@@ -46,10 +48,10 @@ const milestones: readonly Milestone[] = [
     summary: "The freeze: what 1.0 keeps is decided.",
     milestone: 4,
     items: [
-      { name: "Experiments graduate or go", href: `${repo}/issues/536` },
-      { name: "Commands and flags settled", href: `${repo}/issues/538` },
-      { name: "One spelling for each import", href: `${repo}/issues/537` },
-      { name: "Publish to npm and JSR", href: `${repo}/issues/380` },
+      { name: "Experiments graduate or go", issues: [536] },
+      { name: "Commands and flags settled", issues: [538] },
+      { name: "One spelling for each import", issues: [537] },
+      { name: "Publish to npm and JSR", issues: [380] },
     ],
   },
   {
@@ -57,10 +59,10 @@ const milestones: readonly Milestone[] = [
     summary: "A promise udone can keep. Nothing breaks.",
     milestone: 7,
     items: [
-      { name: "Your app names its udone", href: `${repo}/issues/539` },
-      { name: "Every 0.x app still builds", href: `${repo}/issues/540` },
-      { name: "A second app from Vite", href: `${repo}/issues/542` },
-      { name: "Errors that say what to do", href: `${repo}/issues/543` },
+      { name: "Your app names its udone", issues: [539] },
+      { name: "Every 0.x app still builds", issues: [540] },
+      { name: "A second app from Vite", issues: [542] },
+      { name: "Errors that say what to do", issues: [543] },
     ],
   },
   {
@@ -114,6 +116,18 @@ const direction: readonly Feature[] = [
   },
 ];
 
+// done reports whether GitHub says all of an item's issues are closed.
+function done(item: Item, closed: ReadonlySet<number> | undefined): boolean {
+  return closed !== undefined && item.issues !== undefined && item.issues.length > 0 &&
+    item.issues.every((issue) => closed.has(issue));
+}
+
+// link is where an item's detail is: its own href, or its first issue.
+function link(item: Item): string | undefined {
+  const issue = item.issues?.[0];
+  return item.href ?? (issue === undefined ? undefined : `${repo}/issues/${issue}`);
+}
+
 // stage names a stop by where it sits on the road.
 function stage(index: number): string {
   if (index === milestones.length - 1) return "The goal";
@@ -122,6 +136,26 @@ function stage(index: number): string {
 
 export default function Milestones() {
   document.title = "Milestones · udone";
+  // The releases' milestones, not the goal's: its items are what 1.0 promises.
+  const closed = new ClosedIssues(
+    milestones.slice(0, -1).map((milestone) => milestone.milestone),
+    (url) => fetch(url),
+    { getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) },
+    {
+      now: () => Date.now(),
+      setTimeout: (run, ms) => window.setTimeout(run, ms),
+      clearTimeout: (id) => window.clearTimeout(id),
+    },
+  );
+  void closed.refresh();
+  const onVisible = (): void => {
+    if (document.visibilityState === "visible") closed.settle();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  onCleanup(() => {
+    document.removeEventListener("visibilitychange", onVisible);
+    closed.stop();
+  });
   return (
     <>
       <section class="section ms-top" aria-labelledby="milestones-title">
@@ -146,8 +180,12 @@ export default function Milestones() {
           </li>
           <For each={milestones}>
             {(milestone, index) => {
-              const done = milestone.items.filter((item) => item.done).length;
               const goal = index() === milestones.length - 1;
+              const count = createMemo(() => {
+                const known = closed.closed();
+                if (known === undefined) return undefined;
+                return milestone.items.filter((item) => done(item, known)).length;
+              });
               return (
                 <li class={["road-stop", { "road-stop-goal": goal }]}>
                   <span class="road-mark" aria-hidden="true" />
@@ -159,22 +197,27 @@ export default function Milestones() {
                     {milestone.summary}
                     <Show when={!goal}>
                       <span class="road-progress">
-                        {done} of {milestone.items.length} done
+                        <Show when={count() !== undefined}>
+                          {count()} of {milestone.items.length} done
+                        </Show>
                       </span>
                     </Show>
                   </p>
                   <ul class="road-items">
                     <For each={milestone.items}>
-                      {(item) => (
-                        <li class={{ "road-item-done": item.done }}>
-                          <Show when={item.done}>
-                            <span class="visually-hidden">Done: </span>
-                          </Show>
-                          <Show when={item.href} fallback={item.name}>
-                            {(href) => <a href={href()}>{item.name}</a>}
-                          </Show>
-                        </li>
-                      )}
+                      {(item) => {
+                        const isDone = createMemo(() => done(item, closed.closed()));
+                        return (
+                          <li class={{ "road-item-done": isDone() }}>
+                            <Show when={isDone()}>
+                              <span class="visually-hidden">Done: </span>
+                            </Show>
+                            <Show when={link(item)} fallback={item.name}>
+                              {(href) => <a href={href()}>{item.name}</a>}
+                            </Show>
+                          </li>
+                        );
+                      }}
                     </For>
                   </ul>
                 </li>
