@@ -6,7 +6,8 @@
 //	udone dev [flags] [DIR]    serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone check [flags] [DIR]  check types and web features with udonels
+//	udone check [flags] [DIR]  check types, web features and format with udonels
+//	udone fmt [-check] [PATH...]  format TypeScript and JavaScript with udonels, as gofmt does
 //	udone test [flags] [DIR] [FILE...]
 //	                           run the app's tests in a headless browser
 //	udone shot [flags] [DIR] [ROUTE...]  write a PNG of each route, as a headless browser shows it
@@ -120,8 +121,13 @@ The app:
                        lit or vanilla)
   dev [flags] [DIR]    serve the app for development
   build [flags] [DIR]  write static files for production
-  check [flags] [DIR]  report the app's type errors (-baseline widely: and
-                       web features beyond it; -browsers: the browsers it needs)
+  check [flags] [DIR]  report the app's type errors and the files udone fmt
+                       would change (-fmt=false: not those; -baseline widely:
+                       and web features beyond it; -browsers: the browsers it
+                       needs)
+  fmt [-check] [PATH...]
+                       format the app's TypeScript and JavaScript in place, as
+                       gofmt formats Go (-check: list what differs, and fail)
   test [flags] [DIR] [FILE...]
                        run the app's tests, or those of each FILE, in a
                        headless browser
@@ -138,10 +144,6 @@ Packages:
   tidy [flags] [DIR]   match package.json and js.lock to the imports
                        (-u also takes the newest versions)
 
-Tools:
-  tool [NAME [ARG...]] run one of udone's tools, or list them:
-                       fmt formats the app's TypeScript and JavaScript
-
 udone itself:
   upgrade              replace udone with the latest release
   version              print the version
@@ -150,7 +152,7 @@ For editors and tools:
   env [flags] [DIR]    print the app as appenv JSON for udonels and other tools,
                        fetching its packages
 
-Flags of every command but tool, upgrade and version:
+Flags of every command but fmt, upgrade and version:
 ` + flags.String() + `
 Environment:
   UDONE_CACHE    the cache directory, where -cache is not given
@@ -196,9 +198,9 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
-	inspect                                                bool
+	inspect, fmt                                           bool
 	tests                                                  []string // the test files udone test names, if any
-	toolArgs                                               []string // udone tool's: the tool and its arguments
+	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
 	shot                                                   shotConfig
 	bench                                                  benchConfig
 }
@@ -257,8 +259,8 @@ func cli(args []string) int {
 	switch cfg.command {
 	case "upgrade":
 		err = upgradeSelf(ctx, os.Getenv("UDONE_VERSION"))
-	case "tool":
-		err = runTool(ctx, cfg, os.Stdout, os.Stderr)
+	case "fmt":
+		err = runFmt(ctx, cfg)
 	default:
 		err = run(ctx, cfg, log)
 	}
@@ -363,8 +365,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		}
 		return config{command: "upgrade"}, nil
 	}
-	if cfg.command == "tool" {
-		return config{command: "tool", toolArgs: args[1:], cache: defaultCache()}, nil
+	if cfg.command == "fmt" {
+		return config{command: "fmt", fmtArgs: args[1:], cache: defaultCache()}, nil
 	}
 	if cfg.command == "update" { // either may be meant
 		return config{}, errors.New("udone: there is no update command. Did you mean:\n  udone upgrade   to upgrade udone itself\n  udone tidy -u   to update your app's packages")
@@ -385,6 +387,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 		own.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
+		own.BoolVar(&cfg.fmt, "fmt", true, "also report each file whose format udone fmt would change")
 		own.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 		own.StringVar(&cfg.baseline, "baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	case "test":
@@ -867,6 +870,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		var args []string
+		if cfg.fmt {
+			args = append(args, "-fmt")
+		}
 		if cfg.browsers {
 			args = append(args, "-browsers")
 		}

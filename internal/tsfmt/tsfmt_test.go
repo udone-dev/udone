@@ -26,6 +26,12 @@ func TestFormat(t *testing.T) {
 			want: "const x = { a: 1, b: [1, 2] };\nif (x.a === 1 && !x.b) { f(x) }\n",
 		},
 		{
+			name: "a declaration after its decorators' lines continues none of them",
+			file: "a.ts",
+			src:  "@customElement(\"my-counter\")\nexport class C extends E {\n@property({ type: Number })\naccessor count = 0;\n@a @b\nm() {}\n}\n",
+			want: "@customElement(\"my-counter\")\nexport class C extends E {\n  @property({ type: Number })\n  accessor count = 0;\n  @a @b\n  m() {}\n}\n",
+		},
+		{
 			name: "keeps one blank line, none after an opening brace",
 			file: "a.ts",
 			src:  "function f() {\n\n  a();\n\n\n\n  b();\n\n}\n",

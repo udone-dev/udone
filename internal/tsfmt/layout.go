@@ -284,7 +284,7 @@ func (l *layouter) continued(it *item) int {
 	if n == nil {
 		n = it.owner
 	}
-	for n != nil && l.lineOf(tokenStart(n)) >= line {
+	for n != nil && l.lineOf(afterDecorators(n)) >= line {
 		n = n.Parent
 	}
 	if n == nil {
@@ -303,6 +303,25 @@ func (l *layouter) continued(it *item) int {
 		return base + 2 // deeper than the branches: a &&\n    b\n  ? c\n  : d
 	}
 	return base + 1
+}
+
+// afterDecorators is where n starts but for the decorators that begin it:
+// a declaration on the line after its @decorator lines continues none of
+// them.
+func afterDecorators(n *ast.Node) int {
+	end := -1
+	if mods := n.Modifiers(); mods != nil {
+		for _, m := range mods.Nodes {
+			if m.Kind != ast.KindDecorator {
+				break
+			}
+			end = m.End()
+		}
+	}
+	if end < 0 {
+		return tokenStart(n)
+	}
+	return scanner.SkipTrivia(fileText(n), end)
 }
 
 // isCondition is whether n is the condition of a conditional expression, or
@@ -364,7 +383,9 @@ func startsElement(it *item, top frame) bool {
 		}
 		n = it.owner
 	}
-	for n.Parent != nil && n.Parent != top.owner && tokenStart(n.Parent) == it.start {
+	// A declaration starts at its first decorator, and again at the token
+	// after its decorators' lines.
+	for n.Parent != nil && n.Parent != top.owner && (tokenStart(n.Parent) == it.start || afterDecorators(n.Parent) == it.start) {
 		n = n.Parent
 	}
 	p := n.Parent

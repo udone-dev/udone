@@ -6,6 +6,7 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone check [flags] [DIR]
+udone fmt [-check] [PATH...]
 udone test [flags] [DIR] [FILE...]
 udone shot [flags] [DIR] [ROUTE...]
 udone env [flags] [DIR]
@@ -62,9 +63,24 @@ const commandGroups: readonly CommandGroup[] = [
             Prints the app's type errors and exits with 1 when there are any. With -browsers or
             -baseline, also checks the web features the app uses against Baseline. See{" "}
             <a href="/getting-started#type-checking">Getting started</a>.
+            <span data-since="0.7.0">
+              {" "}
+              It also reports each file whose format udone fmt would change, unless -fmt=false.
+            </span>
           </>
         ),
         since: "0.5.0",
+      },
+      {
+        name: "fmt",
+        body: (
+          <>
+            Formats the app's TypeScript and JavaScript in place, as gofmt formats Go: one format,
+            no settings, whitespace only, and it leaves a file as it is rather than change what the
+            program reads. <code>-check</code> lists the files whose format differs, and fails.
+          </>
+        ),
+        since: "0.7.0",
       },
       {
         name: "test",
@@ -101,18 +117,6 @@ const commandGroups: readonly CommandGroup[] = [
         body:
           "Prints the app as JSON for udonels and other tools: where its packages are in the cache, its JSX types and its plugins.",
         since: "0.5.0",
-      },
-      {
-        name: "tool",
-        body: (
-          <>
-            Runs one of udone's tools, or lists them, as go tool does. <code>udone tool fmt</code>{" "}
-            formats the app's TypeScript and JavaScript as gofmt formats Go: one format, no
-            settings, whitespace only, and it leaves a file as it is rather than change what the
-            program reads. <code>-check</code> lists the files whose format differs, and fails.
-          </>
-        ),
-        since: "0.7.0",
       },
     ],
   },
@@ -228,6 +232,12 @@ const flagGroups: readonly FlagGroup[] = [
   {
     title: "check",
     items: [
+      {
+        name: "-fmt",
+        value: "false",
+        body: "Leave out the files whose format udone fmt would change.",
+        since: "0.7.0",
+      },
       {
         name: "-browsers",
         value: "",

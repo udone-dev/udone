@@ -13,8 +13,8 @@ import (
 	"github.com/foalk-inc/udone/internal/tsfmt"
 )
 
-// formatted is each extension udonels fmt formats.
-var formatted = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
+// extensions are those of the files udonels fmt formats.
+var extensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
 // format runs udonels fmt: it formats the TypeScript and JavaScript files of
 // each directory args name, or the files they name, in place; with -check,
@@ -90,7 +90,7 @@ func sourceFiles(path string) ([]string, error) {
 			}
 			return nil
 		}
-		for _, ext := range formatted {
+		for _, ext := range extensions {
 			if strings.HasSuffix(name, ext) {
 				files = append(files, p)
 				break
@@ -101,18 +101,74 @@ func sourceFiles(path string) ([]string, error) {
 	return files, err
 }
 
+// unformatted is a line for each file below app whose format differs, as
+// udonels check prints a type error: the file, from app, and the first line
+// that udonels fmt would change. A file that does not parse is left out: the
+// type errors name its syntax error.
+func unformatted(app string) ([]string, error) {
+	files, err := sourceFiles(app)
+	if err != nil {
+		return nil, err
+	}
+	var lines []string
+	for _, file := range files {
+		src, out, err := formatted(file)
+		if errors.Is(err, tsfmt.ErrSyntax) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if sameButLineEndings(src, out) {
+			continue
+		}
+		name := file
+		if rel, err := filepath.Rel(app, file); err == nil {
+			name = rel
+		}
+		lines = append(lines, fmt.Sprintf("%s:%d:1: not formatted: udone fmt formats it", filepath.ToSlash(name), firstChangedLine(strings.ReplaceAll(src, "\r\n", "\n"), out)))
+	}
+	return lines, nil
+}
+
+// firstChangedLine is the number, from 1, of the first line of src that out
+// changes.
+func firstChangedLine(src, out string) int {
+	a, b := strings.Split(src, "\n"), strings.Split(out, "\n")
+	n := min(len(a), len(b))
+	for i := range n {
+		if a[i] != b[i] {
+			return i + 1
+		}
+	}
+	return n + 1
+}
+
+// sameButLineEndings is whether out, which has LF line endings, is src but
+// for src's CRLF ones. Those are no format to change: git with core.autocrlf
+// writes them on Windows, and puts LF back in the repository.
+func sameButLineEndings(src, out string) bool {
+	return out == strings.ReplaceAll(src, "\r\n", "\n")
+}
+
+// formatted is file's text and the text udonels fmt makes of it.
+func formatted(file string) (src, out string, err error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", "", err
+	}
+	out, err = tsfmt.Format(file, string(b))
+	return string(b), out, err
+}
+
 // formatFile formats file, writing it unless check, and says whether its
 // format differed.
 func formatFile(file string, check bool) (bool, error) {
-	src, err := os.ReadFile(file)
+	src, out, err := formatted(file)
 	if err != nil {
 		return false, err
 	}
-	out, err := tsfmt.Format(file, string(src))
-	if err != nil {
-		return false, err
-	}
-	if out == string(src) {
+	if sameButLineEndings(src, out) {
 		return false, nil
 	}
 	if check {
