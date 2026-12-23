@@ -219,22 +219,48 @@ func TestBelow(t *testing.T) {
 	}
 }
 
-// TestRun_NoBrowser builds nothing when there is no browser to render in:
-// the pages stay as they were built, with a warning, and the build goes on.
+// TestRun_NoBrowser fails when there is no browser to render in, or, where
+// that is allowed, warns; the pages stay as they were built either way.
 func TestRun_NoBrowser(t *testing.T) {
-	dir := apptest.App(t, map[string]string{"index.html": testPage})
 	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
 	require.NoError(t, err)
+	for name, allow := range map[string]bool{"fails": false, "allowed": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := apptest.App(t, map[string]string{"index.html": testPage})
 
-	rep, err := Run(t.Context(), Options{OutDir: dir, Browser: browser.Options{Endpoint: nowhere}})
+			rep, err := Run(t.Context(), Options{OutDir: dir, AllowUnrendered: allow, Browser: browser.Options{Endpoint: nowhere}})
 
-	require.NoError(t, err)
-	assert.Zero(t, rep.Rendered)
-	require.Len(t, rep.Warnings, 1)
-	assert.Contains(t, rep.Warnings[0], "prerender: no browser to render the pages in, so they are written as they were built: ")
-	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
-	require.NoError(t, err)
-	assert.Equal(t, testPage, string(page))
+			if allow {
+				require.NoError(t, err)
+				require.Len(t, rep.Warnings, 1)
+				assert.Contains(t, rep.Warnings[0], "prerender: no browser to render the pages in, so they are written as they were built: ")
+			} else {
+				require.ErrorContains(t, err, "no browser to render the pages in (-allow-unrendered writes them as they were built): ")
+				assert.Empty(t, rep.Warnings)
+			}
+			assert.Zero(t, rep.Rendered)
+			page, err := os.ReadFile(filepath.Join(dir, "index.html"))
+			require.NoError(t, err)
+			assert.Equal(t, testPage, string(page))
+		})
+	}
+}
+
+func TestRun_Canceled(t *testing.T) {
+	for name, allow := range map[string]bool{"fails": false, "allowed": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := apptest.App(t, map[string]string{"index.html": testPage})
+			nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			rep, err := Run(ctx, Options{OutDir: dir, AllowUnrendered: allow, Browser: browser.Options{Endpoint: nowhere}})
+
+			assert.EqualError(t, err, context.Canceled.Error(), "not that there is no browser")
+			assert.Empty(t, rep.Warnings)
+		})
+	}
 }
 
 func TestRun_NoMount(t *testing.T) {
@@ -254,7 +280,8 @@ func TestRun_BadPath(t *testing.T) {
 
 	rep, err := Run(t.Context(), Options{OutDir: dir, Paths: []string{"about", "/robots.txt"}, Browser: browser.Options{Endpoint: nowhere}})
 
-	require.NoError(t, err)
+	require.ErrorContains(t, err, "no browser")
+	assert.Len(t, rep.Warnings, 2, "the paths are only warned of, and are when Run fails too")
 	assert.Contains(t, rep.Warnings, `prerender: udone.prerender: "about" is not the path of a page, as /404`)
 	assert.Contains(t, rep.Warnings, `prerender: udone.prerender: "/robots.txt" is not the path of a page, as /404`)
 }
@@ -279,7 +306,7 @@ func TestWrite(t *testing.T) {
 			}
 			var rep Report
 
-			require.NoError(t, write(Options{OutDir: dir, RendersInPlace: tt.inPlace}, s, results, &rep))
+			require.NoError(t, write(Options{OutDir: dir, RendersInPlace: tt.inPlace, AllowUnrendered: true}, s, results, &rep))
 
 			assert.Equal(t, 2, rep.Rendered)
 			assert.Equal(t, []string{"prerender: /broken was not rendered, so it is written as it was built: the page threw: x"}, rep.Warnings)
@@ -338,13 +365,41 @@ func TestWrite_TakeOverBase(t *testing.T) {
 	}
 }
 
+// TestWrite_NotRendered names every page that did not render, with why, and
+// writes none, not even those that did. A path that cannot be a file's is
+// not one of them.
+func TestWrite_NotRendered(t *testing.T) {
+	dir := apptest.App(t, map[string]string{"index.html": testPage})
+	s, err := newShell(testPage)
+	require.NoError(t, err)
+	threw := errors.New("the page threw: x")
+	results := []crawled{
+		{path: "/", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>home</p>"}}}},
+		{path: "/a:b", err: errors.New("the app rendered nothing into #root")},
+		{path: "/broken", err: threw},
+		{path: "/slow", err: errors.New("not rendered within 15s")},
+	}
+	var rep Report
+
+	err = write(Options{OutDir: dir}, s, results, &rep)
+
+	require.ErrorIs(t, err, threw)
+	assert.EqualError(t, err, "pages that did not render (-allow-unrendered writes them as they were built):\n/broken: the page threw: x\n/slow: not rendered within 15s")
+	assert.Zero(t, rep.Rendered)
+	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
+	require.NoError(t, err)
+	assert.Equal(t, testPage, string(page), "as it was built")
+	assert.NoDirExists(t, filepath.Join(dir, "broken"))
+	assert.NoDirExists(t, filepath.Join(dir, "udone"))
+}
+
 func TestWrite_RootNotRendered(t *testing.T) {
 	dir := apptest.App(t, map[string]string{"index.html": testPage})
 	s, err := newShell(testPage)
 	require.NoError(t, err)
 	var rep Report
 
-	require.NoError(t, write(Options{OutDir: dir}, s, []crawled{{path: "/", err: errors.New("not rendered within 15s")}}, &rep))
+	require.NoError(t, write(Options{OutDir: dir, AllowUnrendered: true}, s, []crawled{{path: "/", err: errors.New("not rendered within 15s")}}, &rep))
 
 	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
