@@ -26,9 +26,11 @@ type csp struct {
 // WriteCSP writes into outDir, as udone/csp.json, the script-src sources
 // that the pages of the output need, and returns them: 'self', for the
 // scripts the output holds, and the hash of each inline script of its HTML
-// files, as the import map, which a browser loads from no file. Run it once
-// nothing changes the pages any more, as after the prerender experiment,
-// whose pages below the top hold import maps of their own URLs.
+// files, as the import map, which a browser loads from no file, but for
+// structured data, which does not run and so needs none: a hash for that of
+// each page would outgrow a header. Run it once nothing changes the pages any
+// more, as after the prerender experiment, whose pages below the top hold
+// import maps of their own URLs.
 func WriteCSP(outDir string) ([]string, error) {
 	outDir = compat.Real(outDir) // WalkDir follows no link, even to start at
 	sources := []string{"'self'"}
@@ -41,6 +43,9 @@ func WriteCSP(outDir string) ([]string, error) {
 			return err
 		}
 		for _, script := range importmap.InlineScripts(page) {
+			if script.Type == "application/ld+json" {
+				continue
+			}
 			if source := scriptHash(script.Code); !slices.Contains(sources, source) {
 				sources = append(sources, source)
 			}

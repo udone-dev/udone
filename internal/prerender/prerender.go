@@ -72,8 +72,10 @@ type Report struct {
 // adds to it what it draws, before the browser paints: Solid's render, for
 // one, adds to an element rather than draw in place of what it holds. An
 // element of the head goes once the app adds one of its kind, as React does;
-// one the app takes for its own, as Solid's useHead does, stays. It runs
-// before the app's own scripts.
+// one the app takes for its own, as Solid's useHead does, stays. Structured
+// data is all of one kind, as an app that adds one adds all it had; but
+// useHead, whose elements have data-dh, takes those of a page one by one, and
+// there only the same text is a copy. It runs before the app's own scripts.
 const takeOverScript = `for (const el of document.querySelectorAll("body [data-udone-prerendered]")) {
   el.removeAttribute("data-udone-prerendered");
   const prerendered = [...el.childNodes];
@@ -86,7 +88,7 @@ const takeOverScript = `for (const el of document.querySelectorAll("body [data-u
 }
 const written = new Set(document.head.querySelectorAll("[data-udone-prerendered]"));
 if (written.size > 0) {
-  const kind = (el) => [el.localName, ...["name", "property", "http-equiv", "rel", "hreflang", "type", "media", "sizes"].map((a) => el.getAttribute(a))].join("\n");
+  const kind = (el) => [el.localName, ...["name", "property", "http-equiv", "rel", "hreflang", "type", "media", "sizes"].map((a) => el.getAttribute(a)), el.hasAttribute("data-dh") ? el.textContent : ""].join("\n");
   for (const el of written) el.removeAttribute("data-udone-prerendered");
   const o = new MutationObserver((records) => {
     const added = new Set(records.flatMap((r) => [...r.addedNodes]).filter((n) => n instanceof Element && !written.has(n)).map(kind));
