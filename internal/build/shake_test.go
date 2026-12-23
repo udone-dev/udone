@@ -257,9 +257,7 @@ func TestJoinESModules_Shaken(t *testing.T) {
 
 // A file that several entries import keeps a module of its own, and that
 // module keeps only what the entries take from it once they are shaken
-// themselves. A name an entry still imports and never reads, as esbuild
-// keeps such an import of a module outside the one it writes, is there with
-// its code, as the package wrote it.
+// themselves: not one that only code left out of an entry used.
 func TestJoinESModules_ShakenShared(t *testing.T) {
 	codes := map[string]string{
 		"p@1.0.0/a.js":      `import{x,unusedByA}from"./shared.js";export const a=x;export const a2=()=>unusedByA;`,
@@ -288,9 +286,61 @@ func TestJoinESModules_ShakenShared(t *testing.T) {
 	assert.Contains(t, shared, "x-mark")
 	assert.Contains(t, shared, "y-mark")
 	assert.NotContains(t, shared, "z-mark", "no entry imports z")
-	assert.Contains(t, shared, "unusedByA", "a still imports it, so that it links")
-	assert.Contains(t, shared, "a2-mark", "a still imports it, and gets the value the package exports")
-	assert.NotContains(t, shared, "void 0", "no name is exported as undefined")
+	assert.NotContains(t, shared, "a2-mark", "only a2, which a leaves out, used it")
+	assert.NotContains(t, string(files["p@1.0.0/a.js"]), "unusedByA", "shared.js exports it no more, so importing it would not link")
+}
+
+func TestDropUnusedImports(t *testing.T) {
+	tests := map[string]struct {
+		code string
+		want string
+	}{
+		"some of the names": {
+			code: `import{a as x,b as y,c}from"m";use(y);`,
+			want: `import{b as y}from"m";use(y);`,
+		},
+		"every name, which leaves the module loaded, in its place": {
+			code: `import{a}from"m";import"n";import{b}from"o";use(b);`,
+			want: `import"m";import"n";import{b}from"o";use(b);`,
+		},
+		"a default": {
+			code: `import d,{a}from"m";use(a);`,
+			want: `import{a as a}from"m";use(a);`,
+		},
+		"a default that is used": {
+			code: `import d,{a}from"m";use(d);`,
+			want: `import{default as d}from"m";use(d);`,
+		},
+		"none unused": {
+			code: `import d,{a}from"m";use(a,d);`,
+			want: `import d,{a}from"m";use(a,d);`,
+		},
+		"a name only exported": {
+			code: `import{a as x,b}from"m";export{x as a};`,
+			want: `import{a as x}from"m";export{x as a};`,
+		},
+		"a name only in a template": {
+			code: "import{a as $x,b}from\"m\";f(`${$x}`);",
+			want: "import{a as $x}from\"m\";f(`${$x}`);",
+		},
+		"a name beyond ASCII": {
+			code: `import{a as é,b}from"m";use(é);`,
+			want: `import{a as é}from"m";use(é);`,
+		},
+		"a whole module, and a name that is also a property's": {
+			code: `import*as n from"m";import{a}from"o";use(n.a.b);`,
+			want: `import*as n from"m";import{a}from"o";use(n.a.b);`,
+		},
+		"an import() and what a string holds stay": {
+			code: "import{a}from\"m\";import(\"n\");s=`\nimport{b}from\"o\";`;",
+			want: "import\"m\";import(\"n\");s=`\nimport{b}from\"o\";`;",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, string(dropUnusedImports([]byte(tt.code))))
+		})
+	}
 }
 
 // A file that several entries import is dropped once the shaken entries no

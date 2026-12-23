@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import Window from "../../components/Window.tsx";
+import Window from "@/www/components/Window.tsx";
 import { bench, type Row } from "./bench.data.ts";
 import { disk, page } from "./Benchmarks.tsx";
 

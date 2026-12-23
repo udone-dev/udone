@@ -1,5 +1,5 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
-import Window from "../../components/Window.tsx";
+import Window from "@/www/components/Window.tsx";
 
 export type Line = { kind: "cmd" | "out" | "ok" | "dim"; text: string };
 

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `build` preloads every package the page's file imports, so the browser asks for them all at once. A package that only a lazy module in that file imports, and the module that adds a package's style sheet, as `import "@fontsource-variable/inter"` does, were asked for only once the file had arrived, a round trip later.
+- `build` sends less of the packages it shakes: a module no longer imports the names that only its left-out code used, so the package it took them from leaves them out too. An app with Solid downloads less of `solid-js` and `@solidjs/signals`, whose hydration code it kept for nothing.
 
 ## [v0.7.0] - 2026-12-23
 
