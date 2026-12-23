@@ -544,6 +544,40 @@ func jsString(s string) string {
 	return string(quoted)
 }
 
+// preloadPackages is the function by which an import() of a chunk asks for
+// the packages the chunk imports, by their specifiers, when it asks for the
+// chunk: the browser would find them only once the chunk has arrived. It
+// loads them without running them, which waits for the chunk's own imports.
+const preloadPackages = `function $udonePreload(...s){for(const n of s)if(!$udonePreload[n]){$udonePreload[n]=1;const l=document.createElement("link");l.rel="modulepreload";l.href=import.meta.resolve(n);document.head.append(l)}}
+`
+
+// packageImport matches the import or export from statement of a package,
+// marked, and not an import() of one, which has a parenthesis.
+var packageImport = regexp.MustCompile(`(?:import|from)\s*"` + regexp.QuoteMeta(packageMark) + `([^"]*)"`)
+
+// chunkPackages are, for each chunk of plan, from 1, the specifiers of the
+// packages that it and the shared chunks it needs import, and the page's
+// file does not, sorted, each as a string of JavaScript. codes are the
+// files' as esbuild wrote them, which mark each package's.
+func chunkPackages(plan *splitPlan, codes []string) map[int][]string {
+	imported := make([][]string, len(codes))
+	for file, code := range codes {
+		for _, m := range packageImport.FindAllStringSubmatch(code, -1) {
+			imported[file] = append(imported[file], jsString(m[1]))
+		}
+	}
+	packages := map[int][]string{}
+	for file := 1; file < len(codes); file++ {
+		of := slices.Clone(imported[file])
+		for _, need := range plan.needs[file] {
+			of = append(of, imported[need]...)
+		}
+		slices.Sort(of)
+		packages[file] = slices.DeleteFunc(slices.Compact(of), func(name string) bool { return slices.Contains(imported[0], name) })
+	}
+	return packages
+}
+
 // split writes made's files as plan has them: the page's, as script, and a
 // chunk for each of plan.chunks, which the import map maps chunkSpecifier
 // and its name to, and the workers they start. options are those of the
@@ -568,7 +602,9 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		}
 		codes[file] = string(result.OutputFiles[0].Contents)
 	}
+	packages := chunkPackages(plan, codes)
 	finish := func(code, out string) (string, error) {
+		preloads := false
 		code, err := made.finish(ctx, code, out, options, workers)
 		if err != nil {
 			return "", err
@@ -579,6 +615,10 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 			var early strings.Builder
 			if home := plan.home[key]; home > 0 {
 				from = chunkSpecifier + plan.chunks[home-1]
+				if len(packages[home]) > 0 {
+					preloads = true
+					early.WriteString("$udonePreload(" + strings.Join(packages[home], ",") + "),")
+				}
 				for _, need := range plan.needs[home] {
 					// Asked for now, not once the chunk has run; its own
 					// import reports a failure.
@@ -587,6 +627,9 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 			}
 			return "(" + early.String() + "import(" + jsString(from) + ")).then(m=>m." + plan.loaders[key] + "())"
 		})
+		if preloads {
+			code += preloadPackages
+		}
 		return mainImport.ReplaceAllLiteralString(code, jsString(relativeURL(path.Dir(out), made.script))), nil
 	}
 	// The page's file first: the chunks name it by its hash.

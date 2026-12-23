@@ -84,6 +84,7 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.NotContains(t, large, `"shared"`)
 	assert.Contains(t, large, `from"./main.`, "the chunk takes the page's modules from its file")
 	assert.Contains(t, large, `from"greet"`, "the chunk imports its packages itself")
+	assert.Contains(t, main, `$udonePreload("greet"),import("@udone/chunk/src/Large.js")`, "the import() of the chunk asks for them with it")
 	assert.NoFileExists(t, filepath.Join(out, "src", "Small.js"))
 	workFile, _ := readHashed(t, out, "src/work.js")
 	assert.Contains(t, large, `"./`+path.Base(workFile)+`"`, "the chunk names the bundle of the worker it starts")
@@ -126,6 +127,9 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.JSONEq(t, `"greet@1.0.0/index.js"`, string(got.Large[2]))
 	assert.JSONEq(t, `"shared's default"`, string(got.Large[3]))
 	assert.Equal(t, 2, got.Small)
+	var preloaded []string
+	require.NoError(t, p.Eval(ctx, `[...document.querySelectorAll("link[rel=modulepreload]:not([integrity])")].map((l) => l.href.split("/").slice(-3).join("/"))`, &preloaded))
+	assert.Equal(t, []string{"greet/1.0.0/index.js"}, preloaded, "beside the links of index.html, which have a hash")
 }
 
 // Below splitAt of lazy code, the app is one file, as before.
@@ -428,4 +432,16 @@ export const three = () => ticks;`,
 	assert.Equal(t, []int{2, 2, splitAt / 2}, got.One, "One reads the count Two bumped and the ticks Three made: one module each, live")
 	assert.Equal(t, []int{2, splitAt / 2}, got.Two)
 	assert.Equal(t, 2, got.Three)
+}
+
+func TestChunkPackages(t *testing.T) {
+	plan := &splitPlan{chunks: []string{"a.js", "b.js", "shared.js"}, needs: map[int][]int{1: {3}}}
+	codes := []string{
+		`import{h}from"udone-package:page";h();`,
+		`import"udone-package:page";import{x}from"udone-package:a";import y from"./other.js";x(y);`,
+		`export{z}from"udone-package:b";import("udone-package:lazy");`,
+		`import*as s from"udone-package:shared";import{x}from"udone-package:a";s.t(x);`,
+	}
+
+	assert.Equal(t, map[int][]string{1: {`"a"`, `"shared"`}, 2: {`"b"`}, 3: {`"a"`, `"shared"`}}, chunkPackages(plan, codes))
 }
