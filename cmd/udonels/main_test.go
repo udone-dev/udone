@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -200,4 +201,102 @@ Safari   none  Document.startViewTransition (View transitions)  src/main.ts:8:12
 Firefox  128   @property                                        the tailwind plugin
 Edge     any
 `, out.String())
+}
+
+func TestCli_Fmt(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"src/a.ts":                "const a={b:1};\n",
+		"src/b.tsx":               "export const B = () => <p>b</p>;\n",
+		"node_modules/x/index.js": "const x={};\n",
+		"dist/a.js":               "const a={};\n",
+		"src/README.md":           "not code\n",
+	})
+	t.Chdir(app)
+
+	var out bytes.Buffer
+	exit, err := cli([]string{"fmt", "-check"}, nil, &out)
+	require.NoError(t, err)
+	assert.Equal(t, exitFound, exit)
+	assert.Equal(t, "src/a.ts\n", out.String())
+
+	out.Reset()
+	exit, err = cli([]string{"fmt"}, nil, &out)
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+	assert.Empty(t, out.String())
+	got, err := os.ReadFile(filepath.Join(app, "src", "a.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "const a = { b: 1 };\n", string(got))
+	untouched, err := os.ReadFile(filepath.Join(app, "node_modules", "x", "index.js"))
+	require.NoError(t, err)
+	assert.Equal(t, "const x={};\n", string(untouched))
+
+	exit, err = cli([]string{"fmt", "-check"}, nil, &out)
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+}
+
+func TestCli_FmtSyntaxError(t *testing.T) {
+	app := apptest.App(t, map[string]string{"src/a.ts": "const = ;\n"})
+	t.Chdir(app)
+
+	exit, err := cli([]string{"fmt"}, nil, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, exitFailed, exit)
+	got, err := os.ReadFile(filepath.Join(app, "src", "a.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "const = ;\n", string(got))
+}
+
+// With -fmt, udonels check also reports each file udonels fmt would change,
+// at its first changed line, and leaves a file that does not parse to the
+// type errors.
+func TestCli_CheckFmt(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"src/main.ts":    "const n: number = 1;\nconsole.log(n,{a:1});\n",
+		"src/ok.ts":      "export const ok = 1;\n",
+		"src/bom.ts":     "\uFEFFexport const bom = 1;\r\n",
+		"out/app.min.js": "var a=1;function b(){return a}\n", // built, outside src
+	})
+	var in, out bytes.Buffer
+	require.NoError(t, appenv.Write(&in, appenv.Env{App: filepath.ToSlash(app), Packages: filepath.ToSlash(t.TempDir())}))
+
+	exit, err := cli([]string{"check", "-env", "-", "-fmt"}, &in, &out)
+
+	require.NoError(t, err)
+	assert.Equal(t, exitFound, exit)
+	assert.Equal(t, "src/main.ts:2:1: not formatted: udone fmt formats it\n", out.String())
+}
+
+// A file whose only difference is CRLF line endings, as git with
+// core.autocrlf writes on Windows, is formatted, and udonels fmt leaves it.
+func TestCli_FmtCRLF(t *testing.T) {
+	app := apptest.App(t, map[string]string{"src/a.ts": "const a = 1;\r\nconsole.log(a);\r\n"})
+	t.Chdir(app)
+
+	exit, err := cli([]string{"fmt", "-check"}, nil, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+
+	exit, err = cli([]string{"fmt"}, nil, io.Discard)
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+	got, err := os.ReadFile(filepath.Join(app, "src", "a.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "const a = 1;\r\nconsole.log(a);\r\n", string(got))
+}
+
+// udonels fmt keeps a file's byte order mark, as its editor saved it.
+func TestCli_FmtKeepsBOM(t *testing.T) {
+	app := apptest.App(t, map[string]string{"src/a.ts": "\uFEFFconst a={b:1};\n"})
+	t.Chdir(app)
+
+	exit, err := cli([]string{"fmt"}, nil, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+	got, err := os.ReadFile(filepath.Join(app, "src", "a.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "\uFEFFconst a = { b: 1 };\n", string(got))
 }
