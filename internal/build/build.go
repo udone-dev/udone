@@ -332,8 +332,9 @@ func pageLinks(app fs.FS) (warnings []string, err error) {
 // them one import at a time. That includes udone's own modules, the wrappers
 // of barrels, and the CommonJS files, which hostPackages made modules; those
 // the record lists to fetch; and the modules that add the style sheets of
-// packages the page's file imports, by their specifiers, styles. packageURL gives the URL of a package file, and
-// the others start with base. The page's own scripts need no preload.
+// packages, those of styles, the specifiers the page's file imports them by.
+// packageURL gives the URL of a package file, and the others start with
+// base. The page's own scripts need no preload.
 func preloads(base string, packageURL func(file string) string, scripts *bundled, made *importmap.Map, styles []string, own ownModules) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
