@@ -360,7 +360,9 @@ bench("sums", () => { for (let i = 0; i < 1000; i++) kept += i; });
 	assert.Less(t, took, 3*benchtime, out)
 }
 
-// TestRun_BenchCPUThrottle slows the CPU the benchmarks run on.
+// TestRun_BenchCPUThrottle slows the CPU the benchmarks run on, by far more
+// than is asserted: Chrome slows a page less while other programs keep the
+// machine's cores busy.
 func TestRun_BenchCPUThrottle(t *testing.T) {
 	app := map[string]string{
 		"src/a_test.ts": `import { bench } from "udone:test";
@@ -372,12 +374,12 @@ bench("sums", () => { for (let i = 0; i < 10000; i++) kept += i; });
 		out, err := runBench(t, app, []string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{D: 200 * time.Millisecond}, CPUThrottle: throttle})
 		require.NoError(t, err, out)
 		if throttle > 1 {
-			assert.Contains(t, out, "cpu-throttle: 4\n")
+			assert.Contains(t, out, "cpu-throttle: 20\n")
 		}
 		return benchResults(t, out)["sums"][0].values["ns/op"]
 	}
 
-	fast, slow := nsPerOp(1), nsPerOp(4)
+	fast, slow := nsPerOp(1), nsPerOp(20)
 
 	assert.Greater(t, slow, 2*fast)
 }
