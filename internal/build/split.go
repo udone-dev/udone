@@ -548,7 +548,9 @@ func jsString(s string) string {
 // the packages the chunk imports, by their specifiers, when it asks for the
 // chunk: the browser would find them only once the chunk has arrived. It
 // loads them without running them, which waits for the chunk's own imports.
-const preloadPackages = `function $udonePreload(...s){for(const n of s)if(!$udonePreload[n]){$udonePreload[n]=1;const l=document.createElement("link");l.rel="modulepreload";l.href=import.meta.resolve(n);document.head.append(l)}}
+// Chrome has import maps from 89 and import.meta.resolve from 105: between
+// them, the packages load once the chunk has arrived.
+const preloadPackages = `function $udonePreload(...s){if(import.meta.resolve)for(const n of s)if(!$udonePreload[n]){$udonePreload[n]=1;const l=document.createElement("link");l.rel="modulepreload";l.href=import.meta.resolve(n);document.head.append(l)}}
 `
 
 // packageImport matches the import or export from statement of a package,

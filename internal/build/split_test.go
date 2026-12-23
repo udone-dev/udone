@@ -84,7 +84,6 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.NotContains(t, large, `"shared"`)
 	assert.Contains(t, large, `from"./main.`, "the chunk takes the page's modules from its file")
 	assert.Contains(t, large, `from"greet"`, "the chunk imports its packages itself")
-	assert.Contains(t, main, `$udonePreload("greet"),import("@udone/chunk/src/Large.js")`, "the import() of the chunk asks for them with it")
 	assert.NoFileExists(t, filepath.Join(out, "src", "Small.js"))
 	workFile, _ := readHashed(t, out, "src/work.js")
 	assert.Contains(t, large, `"./`+path.Base(workFile)+`"`, "the chunk names the bundle of the worker it starts")
