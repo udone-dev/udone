@@ -111,6 +111,72 @@ func TestBuild_Prerender_Base(t *testing.T) {
 	})
 }
 
+// TestBuild_Prerender_NotFound builds an app that lists /404, and loads the
+// 404.html it wrote at a missing URL two segments deep, as a host answers one:
+// its URLs must name the files from there too.
+func TestBuild_Prerender_NotFound(t *testing.T) {
+	const main = `import { createRoot } from "react-dom/client";
+
+createRoot(document.getElementById("root")!).render(
+  <main><h1>{location.pathname === "/" ? "The home page" : "No such page"}</h1></main>,
+);
+`
+	t.Run("written", func(t *testing.T) {
+		app := exampleApp(t, "react", main, []string{"prerender"})
+		listPages(t, app, "/404")
+		require.NoError(t, buildApp(t, app))
+		out := filepath.Join(app, "dist")
+
+		page, err := os.ReadFile(filepath.Join(out, "404.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(page), `<h1>No such page</h1>`)
+		assert.Contains(t, string(page), `"react":"/udone/npm/`)
+		assert.NoDirExists(t, filepath.Join(out, "404"))
+		files := http.FileServer(http.Dir(out))
+		host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/no/such" {
+				// Not its status, which the browser logs as an error.
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, err := w.Write(page)
+				assert.NoError(t, err)
+				return
+			}
+			if path.Ext(r.URL.Path) == ".js" {
+				w.Header().Set("Content-Type", "text/javascript")
+			}
+			files.ServeHTTP(w, r)
+		}))
+		t.Cleanup(host.Close)
+		assertTakesOver(t, host.URL, "/no/such", "#root > main")
+	})
+	t.Run("the app's own", func(t *testing.T) {
+		app := exampleApp(t, "react", main, []string{"prerender"})
+		listPages(t, app, "/404")
+		const own = "<!doctype html><title>Mine</title>"
+		require.NoError(t, os.WriteFile(filepath.Join(app, "404.html"), []byte(own), 0o644))
+		require.NoError(t, buildApp(t, app))
+
+		page, err := os.ReadFile(filepath.Join(app, "dist", "404.html"))
+		require.NoError(t, err)
+		assert.Equal(t, own, string(page))
+		assert.NoDirExists(t, filepath.Join(app, "dist", "404"))
+	})
+}
+
+// listPages lists pages in the udone.prerender of app's package.json.
+func listPages(t *testing.T, app string, pages ...string) {
+	t.Helper()
+	file := filepath.Join(app, "package.json")
+	manifest, err := os.ReadFile(file)
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(manifest, &m))
+	m["udone"].(map[string]any)["prerender"] = pages
+	manifest, err = json.Marshal(m)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(file, manifest, 0o644))
+}
+
 // TestBuild_DeepRoute builds an app that shows the path it is at, and loads
 // it at a route two segments deep from a host that answers a route with
 // index.html, as udone's deploy guide sets Cloudflare up: the page's URLs

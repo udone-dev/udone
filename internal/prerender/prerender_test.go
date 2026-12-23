@@ -286,6 +286,19 @@ func TestRun_BadPath(t *testing.T) {
 	assert.Contains(t, rep.Warnings, `prerender: udone.prerender: "/robots.txt" is not the path of a page, as /404`)
 }
 
+// TestRun_OwnFile keeps a file of the app's where a listed page would be
+// written, and says so.
+func TestRun_OwnFile(t *testing.T) {
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "404.html": "the app's own"})
+	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
+	require.NoError(t, err)
+
+	rep, err := Run(t.Context(), Options{OutDir: dir, Paths: []string{"/", "/404"}, Browser: browser.Options{Endpoint: nowhere}})
+
+	require.ErrorContains(t, err, "no browser")
+	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file the output has already, as an app's own 404.html, so that is kept and the page is not rendered`}, rep.Warnings)
+}
+
 func TestWrite(t *testing.T) {
 	tests := map[string]struct {
 		inPlace  bool

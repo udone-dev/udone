@@ -42,6 +42,15 @@ export default function Experiments() {
         <code>udone.prerender</code>:
       </p>
       <CodeBlock code={unlinked} label="package.json" />
+      <p data-since="0.8.0">
+        <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a
+        path with no file with; Cloudflare Workers does with{" "}
+        <code>"not_found_handling": "404-page"</code>. Cloudflare Pages then no longer answers
+        such a path with <code>index.html</code>, so list <code>/404</code> only if every route is
+        written. For a part of the site with its own, on hosts that look for one there, list{" "}
+        <code>/en/404.html</code>. A <code>404.html</code> of your own beside{" "}
+        <code>index.html</code> is kept, with a warning.
+      </p>
       <p data-since="0.7.0">
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.

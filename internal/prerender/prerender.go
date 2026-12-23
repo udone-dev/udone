@@ -123,6 +123,10 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: udone.prerender: %q is not the path of a page, as /404", p))
 			continue
 		}
+		if page != "/" && isFile(o.OutDir, page) {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: udone.prerender: %q is a file the output has already, as an app's own 404.html, so that is kept and the page is not rendered", p))
+			continue
+		}
 		seeds = append(seeds, page)
 	}
 
