@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -167,71 +166,59 @@ func (c *Client) Resolve(ctx context.Context, reqs []string, lock []byte, frozen
 }
 
 func (c *Client) resolveNPM(ctx context.Context, reqs []string, lock []byte, frozen bool) ([]Package, []byte, error) {
-	if frozen && lock != nil {
-		if packages, written, ok := lockAnswer(reqs, lock, c.registries.JSR); ok {
-			c.log.Info("resolved", "packages", len(packages), "rounds", 0, "documents", 0)
+	if lock != nil {
+		if packages, written, ok := lockAnswer(reqs, lock, c.registries.JSR, frozen); ok {
+			c.log.Info("resolved", "packages", len(packages), "documents", 0)
 			return packages, written, nil
 		}
 	}
+	if !frozen {
+		return c.resolveNew(ctx, reqs, lock)
+	}
+	return c.resolveFrozen(ctx, reqs, lock)
+}
+
+// resolveFrozen has the resolver in the WASM read a lock that lockAnswer does
+// not, or say what is wrong with it.
+func (c *Client) resolveFrozen(ctx context.Context, reqs []string, lock []byte) ([]Package, []byte, error) {
 	if reqs == nil {
 		reqs = []string{} // no dependencies: the resolver expects a list, not null
 	}
 	input := map[string]any{
-		"reqs": reqs, "frozen": frozen,
+		"reqs": reqs, "frozen": true, "packuments": map[string]any{},
 		// js.lock records the tarball of each package of JSR's registry.
 		"registries": map[string]string{strings.TrimSuffix(jsrScope, "/"): c.registries.JSR},
 	}
 	if lock != nil {
 		input["lock"] = string(lock)
 	}
-	accept := "application/vnd.npm.install-v1+json"
-	if c.minAge > 0 {
-		input["publishedBefore"] = time.Now().Add(-c.minAge).UTC().Format(time.RFC3339)
-		accept = "application/json" // only the full document has publish times
-	}
-	kept := c.keptPath(reqs, lock, frozen)
+	kept := c.keptPath(reqs, lock)
 	if kept != "" {
 		if response, err := os.ReadFile(kept); err == nil {
 			var result resolution
-			if err := json.Unmarshal(response, &result); err == nil && len(result.Missing) == 0 {
-				c.log.Info("resolved", "packages", len(result.Packages), "rounds", 0, "documents", 0)
+			if err := json.Unmarshal(response, &result); err == nil {
+				c.log.Info("resolved", "packages", len(result.Packages), "documents", 0)
 				return result.Packages, []byte(result.Lock), nil
 			}
 		}
 	}
-	packuments := map[string]json.RawMessage{}
-	for round := 1; ; round++ {
-		input["packuments"] = packuments
-		request, err := json.Marshal(input)
-		if err != nil {
-			return nil, nil, err
-		}
-		response, err := c.resolver.Resolve(ctx, request, len(packuments) == 0)
-		if err != nil {
-			return nil, nil, err
-		}
-		var result resolution
-		if err := json.Unmarshal(response, &result); err != nil {
-			return nil, nil, err
-		}
-		if len(result.Missing) == 0 {
-			c.log.Info("resolved", "packages", len(result.Packages), "rounds", round, "documents", len(packuments))
-			if kept != "" {
-				keep(kept, response)
-			}
-			return result.Packages, []byte(result.Lock), nil
-		}
-		for _, name := range result.Missing {
-			if _, ok := packuments[name]; ok {
-				return nil, nil, fmt.Errorf("resolver asked for %s twice", name)
-			}
-			body, err := c.get(ctx, c.registries.of(name)+url.PathEscape(name), accept)
-			if err != nil {
-				return nil, nil, notOnNPM(name, err)
-			}
-			packuments[name] = body
-		}
+	request, err := json.Marshal(input)
+	if err != nil {
+		return nil, nil, err
 	}
+	response, err := c.resolver.Resolve(ctx, request, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	var result resolution
+	if err := json.Unmarshal(response, &result); err != nil {
+		return nil, nil, err
+	}
+	c.log.Info("resolved", "packages", len(result.Packages), "documents", 0)
+	if kept != "" {
+		keep(kept, response)
+	}
+	return result.Packages, []byte(result.Lock), nil
 }
 
 // notOnNPM says, of a scoped package that the npm registry does not have, how
@@ -259,12 +246,11 @@ type resolution struct {
 }
 
 // keptPath is where Resolve keeps what resolving reqs with lock gives, or ""
-// if it keeps nothing. Only a frozen lock is kept: the resolver then answers
-// from the lock alone, so the answer depends on nothing else, not even the
-// time, which bounds a resolution that asks the registry.
-func (c *Client) keptPath(reqs []string, lock []byte, frozen bool) string {
+// if it keeps nothing. The resolver answers a frozen resolve from the lock
+// alone, so the answer depends on nothing else.
+func (c *Client) keptPath(reqs []string, lock []byte) string {
 	r, ok := c.resolver.(named)
-	if !ok || !frozen || lock == nil || c.kept == "" {
+	if !ok || lock == nil || c.kept == "" {
 		return ""
 	}
 	key := sha256.New()
