@@ -224,7 +224,25 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			mayChunk[target] = true
 		}
 	}
-	shared := sharedChunks(reachers, sizes, mayChunk)
+	// A shared .mjs or .mts module stays in the page's file with all it
+	// reaches, as before shared chunks: in a chunk, what it imports from
+	// another file would come from a stub, whose exports Node.js would take
+	// as a CommonJS module's.
+	pinned := map[string]bool{}
+	for key, by := range reachers {
+		if ext := path.Ext(key); len(by) > 1 && (ext == ".mjs" || ext == ".mts") {
+			for _, k := range reach(key, page) {
+				pinned[k] = true
+			}
+		}
+	}
+	shareable := map[string][]string{}
+	for key, by := range reachers {
+		if !pinned[key] {
+			shareable[key] = by
+		}
+	}
+	shared := sharedChunks(shareable, sizes, mayChunk)
 	inShared := map[string]bool{}
 	for _, c := range shared {
 		for _, key := range c.modules {

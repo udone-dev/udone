@@ -289,6 +289,18 @@ func TestPlanSplit_Shared(t *testing.T) {
 	assert.Equal(t, 0, plan.home["src/helper.ts"], "D has no chunk, and reaches helper")
 	assert.Equal(t, 0, plan.home["src/C.ts"], "C shares only helper, in the page's file")
 	assert.Equal(t, 3, plan.home["src/feed.ts"])
+
+	imports["src/main.ts"] = append(imports["src/main.ts"], [2]string{static, "src/core.ts"})
+	imports["src/feed.ts"] = append(imports["src/feed.ts"], [2]string{static, "src/chart.mjs"})
+	imports["src/chart.mjs"] = [][2]string{{static, "src/core.ts"}, {static, "src/item.ts"}}
+	sizes["src/core.ts"], sizes["src/chart.mjs"] = 100, 100
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	require.NotNil(t, plan, "a shared .mjs module that imports the page's code")
+	assert.Equal(t, 0, plan.home["src/chart.mjs"], "a shared .mjs module stays in the page's file")
+	assert.Equal(t, 0, plan.home["src/item.ts"], "with what it reaches")
+	assert.Equal(t, 3, plan.home["src/feed.ts"])
 }
 
 // testSplitMeta is a metafile of modules of sizes, each with its imports, as
