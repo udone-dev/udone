@@ -151,7 +151,7 @@ type rendered struct {
 	Dir  *string `json:"dir"`
 	// The meta and link elements of the head: how many were built, those of
 	// them the app changed, by their index, "" for one it removed, and those
-	// it added.
+	// it added, with its structured data.
 	Tags    int            `json:"tags"`
 	Changed map[int]string `json:"changed"`
 	Added   []string       `json:"added"`
@@ -250,8 +250,8 @@ func addToHead(page string, elements []string, marked bool) string {
 	var b strings.Builder
 	for _, element := range elements {
 		if marked {
-			// <meta and <link are as long.
-			element = element[:len("<meta")] + " data-udone-prerendered" + element[len("<meta"):]
+			name := strings.IndexAny(element, " >") // where the tag's name ends
+			element = element[:name] + " data-udone-prerendered" + element[name:]
 		}
 		b.WriteString(element)
 	}

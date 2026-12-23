@@ -239,6 +239,10 @@ export default function Deploying() {
             Every inline script of the pages is listed, yours too, as one in{" "}
             <code>index.html</code>; a page the <code>prerender</code> experiment writes below the
             top has an import map of its own, and its hash is listed as well.
+            <span data-since="0.8.0">
+              {" "}
+              Structured data (<code>application/ld+json</code>) does not run, so it needs no hash.
+            </span>
           </li>
           <li>
             With the <code>commonjs</code> plugin, the <code>process.env.NODE_ENV</code> that

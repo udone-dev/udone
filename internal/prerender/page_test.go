@@ -243,6 +243,7 @@ func TestShell_Write_Head(t *testing.T) {
     <meta name="description" content="a > b">
     <link rel="icon" href="/favicon.svg">
     <meta name="robots" content="noindex">
+    <script type="application/ld+json">{"@type":"Organization","slogan":"<meta name='x'>"}</script>
     <noscript><link rel="stylesheet" href="/plain.css"></noscript>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.js"></script></body>
@@ -270,7 +271,7 @@ func TestShell_Write_Head(t *testing.T) {
 		},
 		"elements changed and removed": {
 			rendered: rendered{Tags: 3, Changed: map[int]string{0: `<meta name="description" content="new">`, 2: ""}},
-			want:     []string{`<meta name="description" content="new">`, `<link rel="icon" href="/favicon.svg">`, `<!-- <meta name="old"> -->`},
+			want:     []string{`<meta name="description" content="new">`, `<link rel="icon" href="/favicon.svg">`, `<!-- <meta name="old"> -->`, `{"@type":"Organization","slogan":"<meta name='x'>"}`},
 			wantNot:  []string{`a > b`, `noindex`},
 		},
 		"elements a script had added to": {
@@ -281,6 +282,10 @@ func TestShell_Write_Head(t *testing.T) {
 		"elements added": {
 			rendered: rendered{Tags: 3, Added: []string{canonical}},
 			want:     []string{`<link data-udone-prerendered rel="canonical" href="https://example.com/"></head>`, `<script type="module" src="/udone/prerender.js"></script>`},
+		},
+		"structured data added": {
+			rendered: rendered{Tags: 3, Added: []string{`<script type="application/ld+json">{"name":"a & b"}</script>`}},
+			want:     []string{`<script data-udone-prerendered type="application/ld+json">{"name":"a & b"}</script></head>`},
 		},
 		"elements added, drawn in place": {
 			rendered: rendered{Tags: 3, Mounts: mounts, Added: []string{canonical}},
@@ -315,11 +320,12 @@ func TestRendered_DropLocal(t *testing.T) {
 	local := `<link rel="canonical" href="http://127.0.0.1:5000/a">`
 	image := `<meta property="og:image" content="http://127.0.0.1:5000/a.png">`
 	public := `<link rel="canonical" href="https://example.com/a">`
-	r := rendered{Added: []string{local, public}, Changed: map[int]string{0: image, 1: ""}}
+	data := `<script type="application/ld+json">{"url":"http:\/\/127.0.0.1:5000\/a"}</script>`
+	r := rendered{Added: []string{local, public, data}, Changed: map[int]string{0: image, 1: ""}}
 
 	dropped := r.dropLocal("127.0.0.1:5000")
 
-	assert.Equal(t, []string{local, image}, dropped)
+	assert.Equal(t, []string{local, data, image}, dropped)
 	assert.Equal(t, []string{public}, r.Added)
 	assert.Equal(t, map[int]string{1: ""}, r.Changed)
 }

@@ -14,7 +14,8 @@ import (
 
 // watchScript runs in each page before the app: it notes when the DOM last
 // changed, the errors nothing caught, and, once the HTML is parsed and before
-// the app's module scripts run, the page's language and head as it was built.
+// the app's module scripts run, the page's language and head as it was built:
+// its meta and link elements, and all of them, to tell those the app adds.
 const watchScript = `(() => {
   const w = { errors: [], changed: 0, built: null };
   Object.defineProperty(window, "__udonePrerender", { value: w });
@@ -23,7 +24,7 @@ const watchScript = `(() => {
   document.addEventListener("readystatechange", () => {
     if (w.built) return;
     const { lang, dir } = document.documentElement;
-    w.built = { lang, dir, tags: [...document.head.querySelectorAll("meta, link")].map((el) => ({ el, html: el.outerHTML })) };
+    w.built = { lang, dir, own: new Set(document.head.querySelectorAll("*")), tags: [...document.head.querySelectorAll("meta, link")].map((el) => ({ el, html: el.outerHTML })) };
   });
   new MutationObserver(() => { w.changed = performance.now(); })
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -38,14 +39,21 @@ const stateScript = `(() => {
   return { complete: Boolean(w && loaded), quiet: w && loaded ? performance.now() - Math.max(w.changed, nav.loadEventEnd) : 0, errors: w ? w.errors : [] };
 })()`
 
+// jsonLD selects the scripts that hold structured data, which do not run.
+const jsonLD = `script[type="application/ld+json"]`
+
 // headTags selects the elements of the head that say something about the page.
 // The links that load files are the build's, or the app's own to add again.
-const headTags = `meta, link:not([rel~="stylesheet"], [rel~="modulepreload"], [rel~="preload"])`
+const headTags = `meta, link:not([rel~="stylesheet"], [rel~="modulepreload"], [rel~="preload"]), ` + jsonLD
 
 // collectScript gives what the page shows, in the elements of the ids
 // %s lists, what the app made of its language and head, and where its links
-// go.
+// go. A script's text is not escaped in HTML, where "</script>" in it would
+// end it early, so a "<" in structured data is written as JSON's \u003C.
 const collectScript = `((ids) => {
+  for (const el of document.querySelectorAll(` + "'" + jsonLD + "'" + `)) {
+    el.textContent = el.textContent.replaceAll("<", "\\u003C");
+  }
   const mounts = {};
   for (const id of ids) {
     const el = document.getElementById(id);
@@ -59,8 +67,7 @@ const collectScript = `((ids) => {
     const now = document.head.contains(el) ? el.outerHTML : "";
     if (now !== html) changed[i] = now;
   });
-  const own = new Set(built.tags.map(({ el }) => el));
-  const added = [...document.head.querySelectorAll(` + "'" + headTags + "'" + `)].filter((el) => !own.has(el)).map((el) => el.outerHTML);
+  const added = [...document.head.querySelectorAll(` + "'" + headTags + "'" + `)].filter((el) => !built.own.has(el)).map((el) => el.outerHTML);
   return {
     rendered: {
       mounts, title: document.title,

@@ -15,6 +15,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/browser/browsertest"
+	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,12 +48,13 @@ createRoot(document.getElementById("root")!).render(
 );
 `
 
-// watchFrames notes, at each frame, whether #root is empty, and the errors
-// and console errors of the page.
+// watchFrames notes, at each frame, whether #root is empty, and the errors,
+// console errors and Content Security Policy violations of the page.
 const watchFrames = `(() => {
   const w = { frames: 0, empty: 0, errors: [] };
   window.__watch = w;
   addEventListener("error", (e) => w.errors.push(String(e.message)));
+  addEventListener("securitypolicyviolation", (e) => w.errors.push("policy: " + e.violatedDirective + " " + e.blockedURI));
   const error = console.error;
   console.error = (...args) => { w.errors.push(args.join(" ")); error(...args); };
   const frame = () => {
@@ -163,15 +165,30 @@ func TestBuild_Prerender_Runtimes(t *testing.T) {
 
 // The heads of two pages, written in components as each framework has it:
 // React moves <title>, <meta> and <link> to the head, and Solid has useHead.
+// React leaves structured data where it is, so an effect adds that to the head.
+// The Product's text is another at each load.
 const (
-	reactHead = `import { createRoot } from "react-dom/client";
+	reactHead = `import { useEffect } from "react";
+import { createRoot } from "react-dom/client";
 
 const en = location.pathname.startsWith("/en");
 document.documentElement.lang = en ? "en" : "ja";
 
+function addData(data: object) {
+  const script = document.createElement("script");
+  script.type = "application/ld+json";
+  script.textContent = JSON.stringify(data);
+  document.head.append(script);
+}
+
 function Page() {
+  useEffect(() => {
+    addData({ "@type": "Organization", name: '</script><!--<script> & "店"' });
+    addData({ "@type": "Product", sku: String(performance.timeOrigin) });
+  }, []);
   return (
     <main>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: '{"@type":"BreadcrumbList","name":"</script>"}' }} />
       <title>{en ? "Shop" : "店"}</title>
       <meta name="description" content={en ? "A shop" : "お店"} />
       <link rel="canonical" href={"https://example.com" + (en ? "/en/" : "/")} />
@@ -194,6 +211,9 @@ function Page() {
     { tag: "meta", props: { name: "description", content: en ? "A shop" : "お店" } },
     { tag: "link", props: { rel: "canonical", href: "https://example.com" + (en ? "/en/" : "/") } },
     { tag: "meta", props: { property: "og:url", content: location.href } },
+    { tag: "script", props: { type: "application/ld+json", children: JSON.stringify({ "@type": "Organization", name: '</script><!--<script> & "店"' }) } },
+    { tag: "script", props: { type: "application/ld+json", children: JSON.stringify({ "@type": "Product", sku: "a" }) } },
+    { tag: "script", props: { type: "application/ld+json", children: JSON.stringify({ "@type": "Product", sku: String(performance.timeOrigin) }) } },
   ]);
   return <main><a href="/en">English</a></main>;
 }
@@ -204,11 +224,25 @@ render(() => <Page />, document.getElementById("root")!);
 
 // TestBuild_Prerender_Head writes the head each page's components give it,
 // and its language, but for an element with the address it was rendered at,
-// and checks that the page has each element once when the app has drawn it.
+// and checks that the page has each element once when the app has drawn it,
+// under the Content Security Policy the build gives.
 func TestBuild_Prerender_Head(t *testing.T) {
-	for example, main := range map[string]string{"react": reactHead, "solid": solidHead} {
+	tests := map[string]struct {
+		main string
+		data []string // the @type of each of the page's structured data
+	}{
+		"react": {main: reactHead, data: []string{"WebSite", "BreadcrumbList", "Organization", "Product"}},
+		"solid": {main: solidHead, data: []string{"WebSite", "Organization", "Product", "Product"}},
+	}
+	const built = `<script type="application/ld+json">{"@type":"WebSite","name":"<meta>"}</script>`
+	for example, tt := range tests {
 		t.Run(example, func(t *testing.T) {
-			out := buildPrerendered(t, example, main)
+			app := exampleApp(t, example, tt.main, []string{"prerender"})
+			index, err := os.ReadFile(filepath.Join(app, "index.html"))
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(strings.Replace(string(index), "</head>", built+"</head>", 1)), 0o644))
+			require.NoError(t, buildApp(t, app))
+			out := filepath.Join(app, "dist")
 
 			page, err := os.ReadFile(filepath.Join(out, "en", "index.html"))
 			require.NoError(t, err)
@@ -217,6 +251,23 @@ func TestBuild_Prerender_Head(t *testing.T) {
 			assert.Regexp(t, `<meta[^>]* name="description"[^>]* content="A shop"`, string(page))
 			assert.Regexp(t, `<link[^>]* rel="canonical"[^>]* href="https://example.com/en/"`, string(page))
 			assert.NotContains(t, string(page), "127.0.0.1")
+			assert.Contains(t, string(page), built, "index.html's own is as it was")
+			var written []string
+			for _, script := range importmap.InlineScripts(page) {
+				if script.Type != "application/ld+json" {
+					continue
+				}
+				var data struct {
+					Type string `json:"@type"`
+					Name string `json:"name"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(script.Code), &data), script.Code)
+				written = append(written, data.Type)
+				if data.Type == "Organization" {
+					assert.Equal(t, `</script><!--<script> & "店"`, data.Name)
+				}
+			}
+			assert.ElementsMatch(t, tt.data, written)
 			b := browsertest.Launch(t)
 			defer func() { assert.NoError(t, b.Stop()) }()
 			p, err := b.Open(t.Context(), staticHost(t, out, "")+"/en/", watchFrames, nil)
@@ -229,6 +280,11 @@ func TestBuild_Prerender_Head(t *testing.T) {
 			var counts []int
 			require.NoError(t, p.Eval(t.Context(), `['meta[name="description"]', 'link[rel="canonical"]', '[data-udone-prerendered]'].map((s) => document.head.querySelectorAll(s).length)`, &counts))
 			assert.Equal(t, []int{1, 1, 0}, counts, "each element once: the app's, or what was written if the app took it for its own")
+			var data, errors []string
+			require.NoError(t, p.Eval(t.Context(), `[...document.querySelectorAll('script[type="application/ld+json"]')].map((el) => JSON.parse(el.textContent)["@type"])`, &data))
+			assert.ElementsMatch(t, tt.data, data, "and structured data")
+			require.NoError(t, p.Eval(t.Context(), "window.__watch.errors", &errors))
+			assert.Empty(t, errors)
 		})
 	}
 }
@@ -332,9 +388,14 @@ func buildApp(t *testing.T, app string, flags ...string) error {
 // staticHost serves the output out at the path root, as "/app", or at the
 // root of the host for "", as a static host does with a single-page
 // application fallback: a file as it is, a directory's index.html, and
-// index.html for any other page. It returns the host's URL.
+// index.html for any other page, under the script-src the build wrote. It
+// returns the host's URL.
 func staticHost(t *testing.T, out, root string) string {
 	t.Helper()
+	content, err := os.ReadFile(filepath.Join(out, "udone", "csp.json"))
+	require.NoError(t, err)
+	var policy map[string][]string
+	require.NoError(t, json.Unmarshal(content, &policy))
 	files := http.FileServer(http.Dir(out))
 	host := httptest.NewServer(http.StripPrefix(root, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if info, err := os.Stat(filepath.Join(out, filepath.FromSlash(path.Clean("/"+r.URL.Path)))); err != nil && path.Ext(r.URL.Path) == "" {
@@ -342,6 +403,7 @@ func staticHost(t *testing.T, out, root string) string {
 		} else if err == nil && info.IsDir() && !strings.HasSuffix(r.URL.Path, "/") {
 			r.URL.Path += "/"
 		}
+		w.Header().Set("Content-Security-Policy", "script-src "+strings.Join(policy["script-src"], " "))
 		// Whatever Windows' table says: it has .mjs, as Preact's files are,
 		// as text/plain, which a browser will not run as a module.
 		if ext := path.Ext(r.URL.Path); ext == ".js" || ext == ".mjs" {
