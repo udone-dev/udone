@@ -216,30 +216,3 @@ func oneLocked(name, tarball string) string {
 }
 `
 }
-
-func TestInRange(t *testing.T) {
-	tests := map[string]struct {
-		text, version string
-		in, ok        bool
-	}{
-		"in a caret range":          {text: "^2.0.4", version: "2.1.0", in: true, ok: true},
-		"below it":                  {text: "^2.0.4", version: "2.0.3", ok: true},
-		"at its end":                {text: "^2.0.4", version: "3.0.0", ok: true},
-		"a caret range below 1":     {text: "^0.31.0", version: "0.32.0", ok: true},
-		"a tilde range":             {text: "~1.2.3", version: "1.2.9", in: true, ok: true},
-		"an exact version":          {text: "1.2.3", version: "1.2.3", in: true, ok: true},
-		"another exact version":     {text: "1.2.3", version: "1.2.4", ok: true},
-		"any":                       {text: "*", version: "9.9.9", in: true, ok: true},
-		"a major alone":             {text: "2", version: "2.9.0", in: true, ok: true},
-		"a range udone cannot read": {text: ">=1 <2", version: "1.5.0"},
-		"a prerelease":              {text: "^1.0.0", version: "1.1.0-beta.1"},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			in, ok := InRange(tt.text, tt.version)
-
-			assert.Equal(t, tt.ok, ok)
-			assert.Equal(t, tt.in, in)
-		})
-	}
-}

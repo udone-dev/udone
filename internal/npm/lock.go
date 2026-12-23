@@ -492,29 +492,6 @@ func rangeBounds(text string) (start, end version, ok bool) {
 	return start, end, true
 }
 
-// InRange reports whether the version v, as "1.2.3", is in the range text,
-// as package.json writes one. ok is false for a range or a version that is
-// not of the common forms rangeForm takes, as one with a prerelease.
-func InRange(text, v string) (in, ok bool) {
-	start, end, ok := rangeBounds(text)
-	m := lockVersion.FindStringSubmatch(v)
-	if !ok || m == nil || m[4] != "" {
-		return false, false
-	}
-	var got version
-	for i, field := range []*uint64{&got.major, &got.minor, &got.patch} {
-		n, err := strconv.ParseUint(m[i+1], 10, 64)
-		if err != nil {
-			return false, false
-		}
-		*field = n
-	}
-	if end == (version{}) {
-		return got == start, true
-	}
-	return !got.less(start) && got.less(end), true
-}
-
 // less reports whether v comes before w.
 func (v version) less(w version) bool {
 	if v.major != w.major {

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `tidy` warns when a local package's range does not take the version the app has for every range npm knows, as `>=1.2 <3`, `1.x || 2.x` or `^2.0.0-beta.1`, where it left out all but the common forms.
 - `build` sends less of the packages it shakes: a module no longer imports the names that only its left-out code used, so the package it took them from leaves them out too. An app with Solid downloads less of `solid-js` and `@solidjs/signals`, whose hydration code it kept for nothing.
 
 ## [v0.7.0] - 2026-12-23
