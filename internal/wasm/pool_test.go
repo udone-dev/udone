@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,9 +21,11 @@ func testHelper(tb testing.TB, instances int) *Helper {
 	tb.Helper()
 	h := NewPublished(context.Background(), filepath.Join("..", "..", "target", "wazero-test"), func(string) {}, slog.New(slog.DiscardHandler))
 	var netErr net.Error
-	if err := h.load(); errors.As(err, &netErr) {
+	err := h.load(context.Background())
+	if errors.As(err, &netErr) && os.Getenv("CI") == "" { // as wasmtest.Helper, which cannot be imported here
 		tb.Skip(err)
 	}
+	require.NoError(tb, err)
 	h.slots = make(chan struct{}, instances)
 	tb.Cleanup(func() { assert.NoError(tb, h.Close(context.Background())) })
 	return h
@@ -32,7 +35,7 @@ func TestHelper_Compile_Overlaps(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := testHelper(t, 2)
-	require.NoError(t, h.load())
+	require.NoError(t, h.load(ctx))
 	held, err := h.acquire(ctx) // a compile in flight
 	require.NoError(t, err)
 	defer h.release(held)
@@ -51,7 +54,7 @@ func TestHelper_Compile_AtMostInstances(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := testHelper(t, 1)
-	require.NoError(t, h.load())
+	require.NoError(t, h.load(ctx))
 	held, err := h.acquire(ctx)
 	require.NoError(t, err)
 
@@ -71,7 +74,7 @@ func TestHelper_Close_WaitsForCompiles(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := testHelper(t, 2)
-	require.NoError(t, h.load())
+	require.NoError(t, h.load(ctx))
 	held, err := h.acquire(ctx)
 	require.NoError(t, err)
 	closed := make(chan error)

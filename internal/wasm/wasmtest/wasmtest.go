@@ -28,12 +28,13 @@ var shared = sync.OnceValues(func() (*wasm.Helper, error) {
 
 // Helper is the compiler, shared by the tests of one package. It is left
 // running until the process exits. The first one ever downloads the compiler:
-// the test is skipped if there is no network.
+// the test is skipped if there is no network,
+// but in CI, where that would hide what it is to find.
 func Helper(tb testing.TB) *wasm.Helper {
 	tb.Helper()
 	h, err := shared()
 	var netErr net.Error
-	if errors.As(err, &netErr) {
+	if errors.As(err, &netErr) && os.Getenv("CI") == "" {
 		tb.Skip(err)
 	}
 	require.NoError(tb, err)

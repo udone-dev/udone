@@ -35,22 +35,23 @@ import (
 // does not need it, as a build of a React app, does not pay for it.
 type Helper struct {
 	ctx      context.Context
-	read     func() ([]byte, error) // gives the module, on first use
+	read     func(ctx context.Context) ([]byte, error) // gives the module, on first use
 	cacheDir string
 	log      *slog.Logger
 	id       string
 
-	loading sync.Mutex // guards what load sets
+	// Set by a loading that succeeded.
 	runtime wazero.Runtime
 	cache   wazero.CompilationCache
-	host    *nodeAPIHost // once it is loaded
+	host    *nodeAPIHost
 
 	slots chan struct{}  // one per compile in flight, as many as there may be instances
 	busy  sync.WaitGroup // the compiles in flight, which Close waits for
 
-	mu     sync.Mutex // guards what follows
-	closed bool
-	idle   []*instance
+	mu      sync.Mutex // guards what follows
+	closed  bool
+	idle    []*instance
+	loading *loading // the last one started, or nil
 }
 
 // maxInstances is the most compile instances a helper runs at once. Each
@@ -70,10 +71,10 @@ var errClosed = errors.New("compiler closed")
 // started, on first Compile. Close releases them.
 func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) *Helper {
 	sum := sha256.Sum256(binary)
-	return newHelper(ctx, hex.EncodeToString(sum[:]), func() ([]byte, error) { return binary, nil }, cacheDir, log)
+	return newHelper(ctx, hex.EncodeToString(sum[:]), func(context.Context) ([]byte, error) { return binary, nil }, cacheDir, log)
 }
 
-func newHelper(ctx context.Context, id string, read func() ([]byte, error), cacheDir string, log *slog.Logger) *Helper {
+func newHelper(ctx context.Context, id string, read func(context.Context) ([]byte, error), cacheDir string, log *slog.Logger) *Helper {
 	return &Helper{
 		ctx: ctx, read: read, cacheDir: cacheDir, log: log, id: id,
 		slots: make(chan struct{}, min(goruntime.GOMAXPROCS(0), maxInstances)),
@@ -83,25 +84,61 @@ func newHelper(ctx context.Context, id string, read func() ([]byte, error), cach
 // ID names the module: two helpers with the same ID answer alike.
 func (h *Helper) ID() string { return h.id }
 
-// load compiles the module, unless it has been. It is tried again after it
-// failed: a dev server may have been without a network for a while.
-func (h *Helper) load() error {
-	h.loading.Lock()
-	defer h.loading.Unlock()
-	if h.host != nil {
-		return nil
-	}
-	h.mu.Lock()
-	closed := h.closed
-	h.mu.Unlock()
-	if closed {
-		return errClosed
-	}
-	return h.compileModule()
+// loading is one attempt to have the module ready, which every compile that
+// needs it waits for.
+type loading struct {
+	cancel context.CancelFunc
+	done   chan struct{} // closed when it has ended
+	err    error         // then
+	ended  time.Time     // then
 }
 
-func (h *Helper) compileModule() error {
-	binary, err := h.read()
+// loadAgainAfter is how long a failed load stands for the compiles that need
+// it: a walk of an app asks for all its files, one after another, and must
+// not wait for a network that is not there once for each. After that it is
+// tried again, for a dev server that was without one for a while.
+const loadAgainAfter = 5 * time.Second
+
+// load waits for the module to be ready, or for ctx.
+func (h *Helper) load(ctx context.Context) error {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return errClosed
+	}
+	l := h.loading
+	if l == nil || l.failed(loadAgainAfter) {
+		of, cancel := context.WithCancel(h.ctx)
+		l = &loading{cancel: cancel, done: make(chan struct{})}
+		h.loading = l
+		go func() {
+			defer close(l.done)
+			defer cancel()
+			l.err = h.compileModule(of)
+			l.ended = time.Now()
+		}()
+	}
+	h.mu.Unlock()
+	select {
+	case <-l.done:
+		return l.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// failed reports whether l failed longer ago than that.
+func (l *loading) failed(ago time.Duration) bool {
+	select {
+	case <-l.done:
+		return l.err != nil && time.Since(l.ended) > ago
+	default:
+		return false
+	}
+}
+
+func (h *Helper) compileModule(ctx context.Context) error {
+	binary, err := h.read(ctx)
 	if err != nil {
 		return err
 	}
@@ -196,10 +233,13 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 func (h *Helper) Close(ctx context.Context) error {
 	h.mu.Lock()
 	h.closed = true
+	l := h.loading
 	h.mu.Unlock()
+	if l != nil {
+		l.cancel() // a download, which no one waits for any more
+		<-l.done
+	}
 	h.busy.Wait() // no compile acquires an instance after closed is set
-	h.loading.Lock() // a load in progress ends first, and none starts after
-	defer h.loading.Unlock()
 	if h.runtime == nil {
 		return nil
 	}
@@ -445,7 +485,7 @@ func (h *Helper) compileSource(ctx context.Context, name string, source []byte, 
 	if err := ctx.Err(); err != nil {
 		return "", err // before the module is compiled, which takes seconds
 	}
-	if err := h.load(); err != nil {
+	if err := h.load(ctx); err != nil {
 		return "", err
 	}
 	if err := ctx.Err(); err != nil {

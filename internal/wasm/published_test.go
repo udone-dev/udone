@@ -3,23 +3,31 @@ package wasm
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/foalk-inc/udone/internal/offline"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// fakeRegistry answers every request with an archive that has files.
+// fakeRegistry answers every request with an archive that has files, or with
+// status.
 type fakeRegistry struct {
-	files map[string][]byte
-	asked int
+	files  map[string][]byte
+	status int // 0 for 200
+	asked  int
 }
 
 var _ http.RoundTripper = (*fakeRegistry)(nil)
@@ -43,7 +51,8 @@ func (f *fakeRegistry) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := zipped.Close(); err != nil {
 		return nil, err
 	}
-	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(&body), Request: req}, nil
+	status := cmp.Or(f.status, http.StatusOK)
+	return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(&body), Request: req}, nil
 }
 
 // use puts transport in place of net/http's default, as -offline does.
@@ -107,20 +116,86 @@ func TestNewPublished_Refused(t *testing.T) {
 	}
 }
 
-// A dev server that was without a network goes on once there is one.
-func TestNewPublished_Again(t *testing.T) {
-	kept := PublishedFile(filepath.Join("..", "..", "target", "wazero-test"))
-	testHelper(t, 1)
-	module, err := os.ReadFile(kept)
-	require.NoError(t, err)
+// waitingTransport answers nothing until the request is cancelled.
+type waitingTransport struct{ asked chan struct{} }
+
+var _ http.RoundTripper = (*waitingTransport)(nil)
+
+func (w *waitingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	w.asked <- struct{}{}
+	<-req.Context().Done()
+	return nil, req.Context().Err()
+}
+
+// Every file of an app needs the compiler: that there is none is found out
+// once for them all, and again after a while, for a dev server.
+func TestHelper_load_Again(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tries := 0
+		h := newHelper(t.Context(), "x", func(context.Context) ([]byte, error) {
+			tries++
+			time.Sleep(30 * time.Second)
+			return nil, errors.New("no network")
+		}, "", slog.New(slog.DiscardHandler))
+		start := time.Now()
+		var wg sync.WaitGroup
+		for range 200 {
+			wg.Go(func() { assert.EqualError(t, h.load(t.Context()), "no network") })
+		}
+		wg.Wait()
+		assert.EqualError(t, h.load(t.Context()), "no network", "one that comes just after")
+		assert.Equal(t, 1, tries)
+		assert.Equal(t, 30*time.Second, time.Since(start))
+
+		time.Sleep(loadAgainAfter + time.Second)
+		require.Error(t, h.load(t.Context()))
+		assert.Equal(t, 2, tries, "tried again after a while")
+		require.NoError(t, h.Close(t.Context()))
+	})
+}
+
+// Neither a compile that is cancelled nor Close waits for a download that
+// stalls.
+func TestNewPublished_Stalled(t *testing.T) {
+	stalled := &waitingTransport{asked: make(chan struct{}, 1)}
+	use(t, stalled)
 	h := NewPublished(t.Context(), t.TempDir(), func(string) {}, slog.New(slog.DiscardHandler))
-	use(t, offline.Transport{})
-	_, err = h.Compile(t.Context(), "a.tsx", source)
-	require.ErrorIs(t, err, offline.Err)
-	use(t, &fakeRegistry{files: map[string][]byte{publishedFile: module}})
+	ctx, cancel := context.WithCancel(t.Context())
+	compiled := make(chan error)
+	go func() {
+		_, err := h.Compile(ctx, "a.tsx", source)
+		compiled <- err
+	}()
+	<-stalled.asked
 
-	_, err = h.Compile(t.Context(), "a.tsx", source)
+	cancel()
 
-	assert.NoError(t, err)
+	assert.ErrorIs(t, <-compiled, context.Canceled)
 	assert.NoError(t, h.Close(t.Context()))
+	_, err := h.Compile(t.Context(), "a.tsx", source)
+	assert.ErrorIs(t, err, errClosed)
+}
+
+// A connection that is cut, or a registry in trouble, is asked again.
+func TestDownload_Again(t *testing.T) {
+	tests := map[string]struct {
+		status int
+		want   int // requests
+	}{
+		"in trouble": {status: http.StatusBadGateway, want: downloadAttempts},
+		"not there":  {status: http.StatusNotFound, want: 1},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				registry := &fakeRegistry{status: tt.status}
+				use(t, registry)
+
+				_, err := download(t.Context())
+
+				assert.ErrorContains(t, err, http.StatusText(tt.status))
+				assert.Equal(t, tt.want, registry.asked)
+			})
+		})
+	}
 }

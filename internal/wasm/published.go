@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/foalk-inc/udone/internal/files"
+	"github.com/foalk-inc/udone/internal/offline"
 )
 
 // The compiler that Solid publishes on npm (ADR 0019). A new version is taken
@@ -38,7 +40,7 @@ func PublishedFile(cacheDir string) string {
 // not there, and calls downloading before.
 func NewPublished(ctx context.Context, cacheDir string, downloading func(version string), log *slog.Logger) *Helper {
 	name := PublishedFile(cacheDir)
-	return newHelper(ctx, publishedSHA256, func() ([]byte, error) {
+	return newHelper(ctx, publishedSHA256, func(ctx context.Context) ([]byte, error) {
 		module, err := os.ReadFile(name)
 		if err == nil && isPublished(module) {
 			return module, nil
@@ -69,40 +71,67 @@ func keep(name string, module []byte) error {
 	return err
 }
 
-// download gives the compiler from the npm registry, or an error if it is not
-// the one of publishedSHA256.
+// registry has a time limit, for a connection that stalls. Its transport is
+// net/http's default, which -offline replaces.
+var registry = &http.Client{Timeout: 2 * time.Minute}
+
+const downloadAttempts = 3
+
+// download gives the compiler from the npm registry, asking again after what
+// may go better the next time: a network error, a 5xx and a 429.
 func download(ctx context.Context) (module []byte, err error) {
+	for attempt := range downloadAttempts {
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(err, ctx.Err())
+		case <-time.After(time.Duration(attempt) * time.Second):
+		}
+		var again bool
+		if module, again, err = downloadOnce(ctx); err == nil || !again {
+			return module, err
+		}
+	}
+	return nil, err
+}
+
+// downloadOnce also reports whether asking again may give another answer.
+func downloadOnce(ctx context.Context) (module []byte, again bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, publishedArchive, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := registry.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, !errors.Is(err, offline.Err), err
 	}
 	defer func() { err = errors.Join(err, res.Body.Close()) }()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download %s: %s", publishedArchive, res.Status)
+		again := res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests
+		return nil, again, fmt.Errorf("download %s: %s", publishedArchive, res.Status)
 	}
-	unzipped, err := gzip.NewReader(res.Body)
+	module, err = extract(res.Body)
 	if err != nil {
-		return nil, fmt.Errorf("download %s: %w", publishedArchive, err)
+		return nil, true, fmt.Errorf("download %s: %w", publishedArchive, err)
 	}
-	for archive := tar.NewReader(unzipped); ; {
-		header, err := archive.Next()
+	if !isPublished(module) {
+		return nil, false, fmt.Errorf("%s is not the file udone knows by its hash, so it was not run", publishedArchive)
+	}
+	return module, false, nil
+}
+
+// extract gives publishedFile of an archive.
+func extract(archive io.Reader) ([]byte, error) {
+	unzipped, err := gzip.NewReader(archive)
+	if err != nil {
+		return nil, err
+	}
+	for files := tar.NewReader(unzipped); ; {
+		header, err := files.Next()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %s: %w", publishedArchive, publishedFile, err)
+			return nil, fmt.Errorf("%s: %w", publishedFile, err)
 		}
-		if header.Name != publishedFile {
-			continue
+		if header.Name == publishedFile {
+			return io.ReadAll(io.LimitReader(files, publishedMaxSize))
 		}
-		module, err := io.ReadAll(io.LimitReader(archive, publishedMaxSize))
-		if err != nil {
-			return nil, fmt.Errorf("download %s: %w", publishedArchive, err)
-		}
-		if !isPublished(module) {
-			return nil, fmt.Errorf("%s is not the file udone knows by its hash, so it was not run", publishedArchive)
-		}
-		return module, nil
 	}
 }
