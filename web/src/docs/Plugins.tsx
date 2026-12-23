@@ -89,7 +89,12 @@ export default function Plugins() {
           transform.
         </li>
         <li>
-          <code>solid</code>: the Solid compiler built into udone.
+          <code>solid</code>: the Solid compiler.
+          <span data-since="0.8.0">
+            {" "}
+            It is the one Solid publishes on npm. udone downloads it, about 2 MB, the first time
+            an app needs it, checks its hash and keeps it in the cache.
+          </span>
         </li>
         <li>
           None: TSX only loses its types. Importing <code>react</code>, <code>preact</code>,{" "}

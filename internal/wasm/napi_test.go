@@ -2,6 +2,7 @@ package wasm_test
 
 import (
 	"context"
+	"flag"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -16,18 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// published is a helper with the compiler that Solid publishes, of the
-// version that the one built here is of.
-func published(tb testing.TB) *wasm.Helper {
-	tb.Helper()
-	path, cache := wasmtest.Published(tb)
-	binary, err := os.ReadFile(path)
-	require.NoError(tb, err)
-	h := wasm.New(tb.Context(), binary, cache, slog.New(slog.DiscardHandler))
-	tb.Cleanup(func() { assert.NoError(tb, h.Close(context.Background())) })
-	return h
-}
 
 // solidSources are the TSX files of this repository's apps with Solid.
 func solidSources(tb testing.TB) map[string][]byte {
@@ -48,53 +37,77 @@ func solidSources(tb testing.TB) map[string][]byte {
 	return sources
 }
 
-// The compiler that Solid publishes gives what the one built here does, on
-// every file of the repository, several at once, as a build compiles.
-func TestPublished_AsBuilt(t *testing.T) {
+// Every file of the repository compiles, several at once, as in a build, and
+// to the same as one by one.
+func TestHelper_Compile_Sources(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
-	official, built := published(t), wasmtest.Helper(t)
+	h := wasmtest.Helper(t)
+	sources := solidSources(t)
+	var together sync.Map
 	var wg sync.WaitGroup
-	for name, source := range solidSources(t) {
+	for name, source := range sources {
 		wg.Go(func() {
-			for mode, compilers := range map[string][2]interface {
-				Compile(ctx context.Context, name string, source []byte) (string, error)
-			}{"development": {official, built}, "production": {official.Production(), built.Production()}} {
-				got, err := compilers[0].Compile(ctx, name, source)
-				assert.NoError(t, err, "%s, %s", name, mode)
-				want, err := compilers[1].Compile(ctx, name, source)
-				assert.NoError(t, err, "%s, %s", name, mode)
-				assert.Equal(t, want, got, "%s, %s", name, mode)
-			}
+			code, err := h.Compile(ctx, name, source)
+			assert.NoError(t, err, name)
+			together.Store(name, code)
 		})
 	}
 	wg.Wait()
+	for name, source := range sources {
+		alone, err := h.Compile(ctx, name, source)
+		require.NoError(t, err, name)
+		code, _ := together.Load(name)
+		assert.Equal(t, alone, code, name)
+	}
 }
 
-func TestPublished_SyntaxError(t *testing.T) {
+// What the example's component compiles to, which a new version of the
+// compiler may change: look at the difference, then run with -update.
+func TestHelper_Compile_Golden(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
-	h := published(t)
+	h := wasmtest.Helper(t)
+	source, err := os.ReadFile(filepath.Join("..", "..", "examples", "solid", "src", "Counter.tsx"))
+	require.NoError(t, err)
+	source = []byte(strings.ReplaceAll(string(source), "\r\n", "\n"))
+	development, err := h.Compile(ctx, "src/Counter.tsx", source)
+	require.NoError(t, err)
+	production, err := h.Production().Compile(ctx, "src/Counter.tsx", source)
+	require.NoError(t, err)
+
+	for name, got := range map[string]string{"development.js": development, "production.js": production} {
+		file := filepath.Join("testdata", name)
+		if *update {
+			require.NoError(t, os.WriteFile(file, []byte(got), 0o644))
+		}
+		want, err := os.ReadFile(file)
+		require.NoError(t, err)
+		assert.Equal(t, strings.ReplaceAll(string(want), "\r\n", "\n"), got, name)
+	}
+}
+
+var update = flag.Bool("update", false, "write testdata from what the compiler gives")
+
+func TestHelper_Compile_SyntaxError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	h := wasmtest.Helper(t)
 
 	_, err := h.Compile(ctx, "bad.tsx", []byte(`const a = <div>`))
-	require.Error(t, err)
-	_, want := wasmtest.Helper(t).Compile(ctx, "bad.tsx", []byte(`const a = <div>`))
-	assert.EqualError(t, err, want.Error())
+	assert.EqualError(t, err, "Unexpected token")
 
-	source := []byte("export const a: string = 'é\u00a0日本';")
-	code, err := h.Compile(ctx, "good.tsx", source)
+	code, err := h.Compile(ctx, "good.tsx", []byte("export const a: string = 'é\u00a0日本';"))
 	require.NoError(t, err, "the instance is still good")
-	same, err := wasmtest.Helper(t).Compile(ctx, "good.tsx", source)
-	require.NoError(t, err)
-	assert.Equal(t, same, code)
+	assert.Equal(t, `export const a = "\xE9\xA0\u65E5\u672C";`+"\n", code)
 }
 
 // The machine code of what the compiler needs beside it is cached too, and an
 // entry that cannot be used does not fail the load, as for the compiler's own.
-func TestPublished_CacheEntriesUnusable(t *testing.T) {
+func TestHelper_Compile_CacheEntriesUnusable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
-	path, _ := wasmtest.Published(t)
+	path, _ := wasmtest.Paths(t)
 	binary, err := os.ReadFile(path)
 	require.NoError(t, err)
 	filled := t.TempDir()
@@ -124,7 +137,7 @@ func TestPublished_CacheEntriesUnusable(t *testing.T) {
 
 // A module that is not what udone takes it for is an error, not a crash, and
 // leaves nothing that Close would wait for.
-func TestPublished_AnotherModule(t *testing.T) {
+func TestHelper_Compile_AnotherModule(t *testing.T) {
 	// (module (import "env" "f" (func)) (import "env" "memory" (memory 1)))
 	module := []byte("\x00asm\x01\x00\x00\x00" + "\x01\x04\x01\x60\x00\x00" + "\x02\x17\x02" + "\x03env\x01f\x00\x00" + "\x03env\x06memory\x02\x00\x01")
 	h := wasm.New(t.Context(), module, "", slog.New(slog.DiscardHandler))

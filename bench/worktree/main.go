@@ -7,7 +7,7 @@
 // same Counter. Every tool starts from files in git, lockfile included.
 //
 //	go build -o udone.exe ./cmd/udone
-//	go run ./bench/worktree -udone udone.exe -wasm target/wasm32-wasip1/release/solid.wasm
+//	go run ./bench/worktree -udone udone.exe
 package main
 
 import (
@@ -38,7 +38,6 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 5, "runs per tool and cache state")
 	many := flag.Int("worktrees", 10, "worktrees made at once, in the last measurement")
@@ -46,13 +45,9 @@ func main() {
 	only := flag.String("only", "", "measure just these tools, separated by commas")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
-	if *bin == "" || *wasm == "" || *chrome == "" {
+	if *bin == "" || *chrome == "" {
 		flag.Usage()
 		os.Exit(2)
-	}
-	// udone takes the Solid compiler from UDONE_WASM, in every command run here.
-	if err := os.Setenv("UDONE_WASM", *wasm); err != nil {
-		log.Fatal(err)
 	}
 	root, err := output(context.Background(), ".", "git", "rev-parse", "--show-toplevel")
 	if err != nil {

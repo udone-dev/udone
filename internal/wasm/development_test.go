@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// closedHelper is a helper of the module binary that compiles nothing: what a
-// Development of it gives comes from its pack.
-func closedHelper(tb testing.TB, binary []byte) *Helper {
+// closedHelper is a helper of the module of that ID that compiles nothing:
+// what a Development of it gives comes from its pack.
+func closedHelper(tb testing.TB, id string) *Helper {
 	tb.Helper()
-	h := New(tb.Context(), binary, "", slog.New(slog.DiscardHandler))
+	h := newHelper(tb.Context(), id, nil, "", slog.New(slog.DiscardHandler))
 	require.NoError(tb, h.Close(tb.Context()))
 	return h
 }
@@ -40,11 +40,11 @@ func TestDevelopment_Compile_Kept(t *testing.T) {
 		source  []byte
 		kept    bool
 	}{
-		"same module, esbuild, file": {helper: closedHelper(t, h.binary), esbuild: "esbuild 1", name: "A.tsx", source: source, kept: true},
-		"another module":             {helper: closedHelper(t, append([]byte("x"), h.binary...)), esbuild: "esbuild 1", name: "A.tsx", source: source},
-		"another esbuild":            {helper: closedHelper(t, h.binary), esbuild: "esbuild 2", name: "A.tsx", source: source},
-		"another name":               {helper: closedHelper(t, h.binary), esbuild: "esbuild 1", name: "B.tsx", source: source},
-		"another source":             {helper: closedHelper(t, h.binary), esbuild: "esbuild 1", name: "A.tsx", source: append(source, '\n')},
+		"same module, esbuild, file": {helper: closedHelper(t, h.id), esbuild: "esbuild 1", name: "A.tsx", source: source, kept: true},
+		"another module":             {helper: closedHelper(t, "another"), esbuild: "esbuild 1", name: "A.tsx", source: source},
+		"another esbuild":            {helper: closedHelper(t, h.id), esbuild: "esbuild 2", name: "A.tsx", source: source},
+		"another name":               {helper: closedHelper(t, h.id), esbuild: "esbuild 1", name: "B.tsx", source: source},
+		"another source":             {helper: closedHelper(t, h.id), esbuild: "esbuild 1", name: "A.tsx", source: append(source, '\n')},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -86,7 +86,7 @@ func TestDevelopment_Compile_NotKept(t *testing.T) {
 				_, err := os.Stat(tt.pack)
 				assert.ErrorIs(t, err, os.ErrNotExist, "nothing kept")
 			}
-			restarted := &Development{helper: closedHelper(t, h.binary), pack: tt.pack, esbuild: tt.esbuild}
+			restarted := &Development{helper: closedHelper(t, h.id), pack: tt.pack, esbuild: tt.esbuild}
 			_, err := restarted.Compile(ctx, "a.tsx", tt.source)
 			assert.ErrorIs(t, err, errClosed, "compiled again")
 		})
@@ -112,7 +112,7 @@ func TestDevelopment_Compile_CutShort(t *testing.T) {
 	_, err = second.Compile(ctx, "b.tsx", b)
 	require.NoError(t, err)
 
-	third := &Development{helper: closedHelper(t, h.binary), pack: pack, esbuild: "esbuild 1"}
+	third := &Development{helper: closedHelper(t, h.id), pack: pack, esbuild: "esbuild 1"}
 	code, err := third.Compile(ctx, "a.tsx", a)
 	require.NoError(t, err, "what was before the cut is kept")
 	assert.Equal(t, want, code)
@@ -141,7 +141,7 @@ func TestDevelopment_Compile_CutShortThenAppended(t *testing.T) {
 	_, err = first.Compile(ctx, "b.tsx", b) // first read the pack before the cut
 	require.NoError(t, err)
 
-	third := &Development{helper: closedHelper(t, h.binary), pack: pack, esbuild: "esbuild 1"}
+	third := &Development{helper: closedHelper(t, h.id), pack: pack, esbuild: "esbuild 1"}
 	_, err = third.Compile(ctx, "c.tsx", c)
 
 	assert.Error(t, err, "c is compiled again, not read from the cut entry")

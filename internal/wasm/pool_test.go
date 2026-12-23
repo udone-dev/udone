@@ -2,8 +2,9 @@ package wasm
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"os"
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -17,13 +18,11 @@ import (
 // imports this package.
 func testHelper(tb testing.TB, instances int) *Helper {
 	tb.Helper()
-	path := os.Getenv("UDONE_WASM")
-	if path == "" {
-		path = filepath.Join("..", "..", "target", "wasm32-wasip1", "release", "solid.wasm")
+	h := NewPublished(context.Background(), filepath.Join("..", "..", "target", "wazero-test"), func(string) {}, slog.New(slog.DiscardHandler))
+	var netErr net.Error
+	if err := h.load(); errors.As(err, &netErr) {
+		tb.Skip(err)
 	}
-	binary, err := os.ReadFile(path)
-	require.NoError(tb, err, "build the WASM first (see README), or set UDONE_WASM")
-	h := New(context.Background(), binary, filepath.Join("..", "..", "target", "wazero-test"), slog.New(slog.DiscardHandler))
 	h.slots = make(chan struct{}, instances)
 	tb.Cleanup(func() { assert.NoError(tb, h.Close(context.Background())) })
 	return h
@@ -36,7 +35,7 @@ func TestHelper_Compile_Overlaps(t *testing.T) {
 	require.NoError(t, h.load())
 	held, err := h.acquire(ctx) // a compile in flight
 	require.NoError(t, err)
-	defer h.release(held, false)
+	defer h.release(held)
 
 	compiling, stop := context.WithTimeout(ctx, time.Minute)
 	defer stop()
@@ -44,7 +43,8 @@ func TestHelper_Compile_Overlaps(t *testing.T) {
 
 	require.NoError(t, err, "a compile must not wait for another in flight")
 	assert.Contains(t, code, "export const a = 1;")
-	assert.Len(t, h.all, 2, "the compile ran on an instance of its own")
+	require.Len(t, h.idle, 1)
+	assert.NotSame(t, held, h.idle[0], "the compile ran on an instance of its own")
 }
 
 func TestHelper_Compile_AtMostInstances(t *testing.T) {
@@ -60,10 +60,11 @@ func TestHelper_Compile_AtMostInstances(t *testing.T) {
 	_, err = h.Compile(waiting, "a.tsx", []byte(`export const a = 1;`))
 
 	assert.ErrorIs(t, err, context.DeadlineExceeded, "with every instance busy, a compile waits")
-	h.release(held, false)
+	h.release(held)
 	_, err = h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
 	assert.NoError(t, err, "a released instance takes the next compile")
-	assert.Len(t, h.all, 1)
+	require.Len(t, h.idle, 1)
+	assert.Same(t, held, h.idle[0])
 }
 
 func TestHelper_Close_WaitsForCompiles(t *testing.T) {
@@ -84,9 +85,9 @@ func TestHelper_Close_WaitsForCompiles(t *testing.T) {
 	}, time.Minute, time.Millisecond)
 	_, err = h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
 	assert.ErrorIs(t, err, errClosed)
-	status, _, err := held.compile("a.tsx", []byte(`export const a = 1;`), false)
+	code, err := h.compileWith(held, "a.tsx", []byte(`export const a = 1;`), false)
 	assert.NoError(t, err, "the compile in flight finishes")
-	assert.Equal(t, "ok", status)
-	h.release(held, false)
+	assert.Contains(t, code, "export const a = 1;")
+	h.release(held)
 	assert.NoError(t, <-closed)
 }

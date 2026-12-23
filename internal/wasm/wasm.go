@@ -1,15 +1,12 @@
-// Package wasm runs solid.wasm, the Solid compiler, which is Rust, inside
-// wazero.
+// Package wasm runs the Solid compiler, a WebAssembly module, inside wazero.
 package wasm
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -38,24 +35,21 @@ import (
 // does not need it, as a build of a React app, does not pay for it.
 type Helper struct {
 	ctx      context.Context
-	binary   []byte
+	read     func() ([]byte, error) // gives the module, on first use
 	cacheDir string
 	log      *slog.Logger
 	id       string
 
-	once    sync.Once
-	loadErr error // why the module is not loaded, once once has run
+	loading sync.Mutex // guards what load sets
 	runtime wazero.Runtime
 	cache   wazero.CompilationCache
-	module  wazero.CompiledModule
-	nodeAPI *nodeAPIHost // for the compiler Solid publishes; nil for the one built here
+	host    *nodeAPIHost // once it is loaded
 
 	slots chan struct{}  // one per compile in flight, as many as there may be instances
 	busy  sync.WaitGroup // the compiles in flight, which Close waits for
 
 	mu     sync.Mutex // guards what follows
 	closed bool
-	all    []*instance // the compile instances started, which Close waits for
 	idle   []*instance
 }
 
@@ -64,27 +58,24 @@ type Helper struct {
 // rarely has more files ready to compile than this.
 const maxInstances = 8
 
-// instance is a long-lived compile instance: one with Node-API, or else the
-// pipes to one that serves.
-type instance struct {
-	nodeAPI *nodeAPI
-
-	stdin  *io.PipeWriter
-	stdout *bufio.Reader
-	out    *io.PipeReader // under stdout: closed to stop an instance that failed
-	done   chan struct{}  // closed when the instance has exited
-}
+// instance is a long-lived compile instance. The module is started in it by
+// the first compile it is given, and again after one that failed.
+type instance struct{ nodeAPI *nodeAPI }
 
 // errClosed is why a closed helper refuses work.
 var errClosed = errors.New("compiler closed")
 
-// New returns the helper for the module binary, nil for none, which it compiles on first
-// use, caching the machine code in cacheDir when it is not empty. The compile
-// instance is started on first Compile. Close releases them.
+// New returns the helper for the module binary, whose machine code is cached in
+// cacheDir when it is not empty. The module is compiled, and an instance of it
+// started, on first Compile. Close releases them.
 func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) *Helper {
 	sum := sha256.Sum256(binary)
+	return newHelper(ctx, hex.EncodeToString(sum[:]), func() ([]byte, error) { return binary, nil }, cacheDir, log)
+}
+
+func newHelper(ctx context.Context, id string, read func() ([]byte, error), cacheDir string, log *slog.Logger) *Helper {
 	return &Helper{
-		ctx: ctx, binary: binary, cacheDir: cacheDir, log: log, id: hex.EncodeToString(sum[:]),
+		ctx: ctx, read: read, cacheDir: cacheDir, log: log, id: id,
 		slots: make(chan struct{}, min(goruntime.GOMAXPROCS(0), maxInstances)),
 	}
 }
@@ -92,25 +83,37 @@ func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) 
 // ID names the module: two helpers with the same ID answer alike.
 func (h *Helper) ID() string { return h.id }
 
-// load compiles the module, once.
+// load compiles the module, unless it has been. It is tried again after it
+// failed: a dev server may have been without a network for a while.
 func (h *Helper) load() error {
-	h.once.Do(func() { h.loadErr = h.compileModule() })
-	return h.loadErr
+	h.loading.Lock()
+	defer h.loading.Unlock()
+	if h.host != nil {
+		return nil
+	}
+	h.mu.Lock()
+	closed := h.closed
+	h.mu.Unlock()
+	if closed {
+		return errClosed
+	}
+	return h.compileModule()
 }
 
 func (h *Helper) compileModule() error {
-	if h.binary == nil {
-		return errors.New("this udone was built without the Solid compiler: set UDONE_WASM to a solid.wasm")
+	binary, err := h.read()
+	if err != nil {
+		return err
 	}
 	start := time.Now()
 	// It takes the instructions for threads, which the compiler that Solid
 	// publishes is built with, though it starts none here.
 	config := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads)
-	err := errors.New("no directory for it")
+	err = errors.New("no directory for it")
 	if h.cacheDir != "" {
 		h.cache, err = wazero.NewCompilationCacheWithDir(h.cacheDir)
 		if err == nil {
-			if err = h.open(config.WithCompilationCache(h.cache)); err != nil {
+			if err = h.open(binary, config.WithCompilationCache(h.cache)); err != nil {
 				err = errors.Join(err, h.cache.Close(h.ctx))
 			}
 		}
@@ -122,7 +125,7 @@ func (h *Helper) compileModule() error {
 		// cannot be replaced.
 		h.log.Debug("wasm cache not used", "error", err)
 		h.cache = nil
-		if err := h.open(config); err != nil {
+		if err := h.open(binary, config); err != nil {
 			return fmt.Errorf("compile wasm: %w", err)
 		}
 	}
@@ -132,38 +135,18 @@ func (h *Helper) compileModule() error {
 
 // open compiles, in a runtime of its own, the module and what its instances
 // need of a host, whose machine code is cached beside the module's.
-func (h *Helper) open(config wazero.RuntimeConfig) error {
+func (h *Helper) open(binary []byte, config wazero.RuntimeConfig) error {
 	runtime := wazero.NewRuntimeWithConfig(h.ctx, config)
-	module, err := compile(h.ctx, runtime, h.binary)
+	module, err := compile(h.ctx, runtime, binary)
 	var host *nodeAPIHost
-	if err == nil && forNodeAPI(module) {
+	if err == nil {
 		host, err = newNodeAPIHost(h.ctx, runtime, module)
 	}
 	if err != nil {
 		return errors.Join(err, runtime.Close(h.ctx))
 	}
-	h.runtime, h.module, h.nodeAPI = runtime, module, host
+	h.runtime, h.host = runtime, host
 	return nil
-}
-
-// startServe starts a compile instance.
-func (h *Helper) startServe() *instance {
-	stdinR, stdinW := io.Pipe()
-	stdoutR, stdoutW := io.Pipe()
-	in := &instance{stdin: stdinW, stdout: bufio.NewReader(stdoutR), out: stdoutR, done: make(chan struct{})}
-	go func() {
-		defer close(in.done)
-		// The instance runs until its stdin closes, or the runtime does.
-		_, err := h.runtime.InstantiateModule(h.ctx, h.module, wazero.NewModuleConfig().WithName("").
-			WithArgs("solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
-		exited := errors.New("compiler exited")
-		if err != nil {
-			exited = fmt.Errorf("compiler exited: %w", err)
-		}
-		stdoutW.CloseWithError(exited)
-		stdinR.CloseWithError(exited)
-	}()
-	return in
 }
 
 // acquire takes an idle compile instance, or starts one if there is none,
@@ -186,33 +169,13 @@ func (h *Helper) acquire(ctx context.Context) (*instance, error) {
 		h.idle = h.idle[:n-1]
 		return in, nil
 	}
-	in := &instance{done: make(chan struct{})}
-	if h.nodeAPI == nil {
-		in = h.startServe()
-	} else {
-		close(in.done) // nothing runs between its calls
-	}
-	h.all = append(h.all, in)
-	return in, nil
+	return &instance{}, nil
 }
 
-// release gives back an instance that acquire gave. One that failed is
-// stopped, since what it answers next may be the rest of an earlier answer:
-// its input ends, and what it still writes fails, so that it exits, and
-// Close, which waits for every instance in all, need not wait long.
-func (h *Helper) release(in *instance, failed bool) {
+// release gives back an instance that acquire gave.
+func (h *Helper) release(in *instance) {
 	h.mu.Lock()
-	switch {
-	case failed && h.nodeAPI != nil:
-		in.nodeAPI = nil // started again by the next compile it is given
-		h.idle = append(h.idle, in)
-	case failed:
-		err := errors.New("compiler stopped: it failed")
-		in.out.CloseWithError(err)
-		in.stdin.CloseWithError(err)
-	default:
-		h.idle = append(h.idle, in)
-	}
+	h.idle = append(h.idle, in)
 	h.mu.Unlock()
 	h.busy.Done()
 	<-h.slots
@@ -227,39 +190,23 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 	return runtime.CompileModule(experimental.WithCompilationWorkers(ctx, goruntime.GOMAXPROCS(0)), unshared(binary))
 }
 
-// Close waits for the compiles in flight, stops the compile instances and
-// releases the runtime, if they were started; a helper never used has nothing
-// to release. Either way it refuses work after. An instance ends at the end of
-// its input; it is only stopped by force when ctx is done first, since closing
-// the runtime under a running instance races with it.
+// Close waits for the compiles in flight and releases the runtime, with its
+// instances, if it was started; a helper never used has nothing to release.
+// Either way it refuses work after.
 func (h *Helper) Close(ctx context.Context) error {
-	h.once.Do(func() { h.loadErr = errClosed })
 	h.mu.Lock()
 	h.closed = true
 	h.mu.Unlock()
 	h.busy.Wait() // no compile acquires an instance after closed is set
-	all := h.all
+	h.loading.Lock() // a load in progress ends first, and none starts after
+	defer h.loading.Unlock()
 	if h.runtime == nil {
 		return nil
 	}
-	var err error
-	for _, in := range all {
-		if in.stdin != nil {
-			err = errors.Join(err, in.stdin.Close())
-		}
-	}
-	for _, in := range all {
-		select {
-		case <-in.done:
-		case <-ctx.Done():
-		}
-	}
-	err = errors.Join(err, h.runtime.Close(context.WithoutCancel(ctx)))
-	for _, in := range all {
-		<-in.done
-	}
+	ctx = context.WithoutCancel(ctx)
+	err := h.runtime.Close(ctx)
 	if h.cache != nil {
-		err = errors.Join(err, h.cache.Close(context.WithoutCancel(ctx)))
+		err = errors.Join(err, h.cache.Close(ctx))
 	}
 	return err
 }
@@ -509,7 +456,7 @@ func (h *Helper) compileSource(ctx context.Context, name string, source []byte, 
 		return "", err
 	}
 	body, err := h.compileWith(in, name, source, production)
-	h.release(in, err != nil && !errors.As(err, new(thrownError)))
+	h.release(in)
 	if err != nil {
 		return "", err
 	}
@@ -521,51 +468,19 @@ func (h *Helper) compileSource(ctx context.Context, name string, source []byte, 
 }
 
 // compileWith compiles one file on the instance. A thrownError is of the
-// file; the instance has failed with any other.
+// file; any other leaves the instance to be started again.
 func (h *Helper) compileWith(in *instance, name string, source []byte, production bool) (code string, err error) {
-	if h.nodeAPI == nil {
-		status, body, err := in.compile(name, source, production)
-		if err == nil && status != "ok" {
-			return "", thrownError{body}
-		}
-		return body, err
-	}
 	if in.nodeAPI == nil {
-		if in.nodeAPI, err = h.nodeAPI.start(h.ctx); err != nil {
+		if in.nodeAPI, err = h.host.start(h.ctx); err != nil {
 			return "", err
 		}
 	}
 	code, err = in.nodeAPI.compile(h.ctx, name, string(source), production)
 	if err != nil && !errors.As(err, new(thrownError)) {
 		err = errors.Join(err, in.nodeAPI.close(context.WithoutCancel(h.ctx)))
+		in.nodeAPI = nil
 	}
 	return code, err
-}
-
-// compile sends one file to the instance and reads its answer: the status,
-// "ok" or not, and the code or the error.
-func (in *instance) compile(name string, source []byte, production bool) (status, body string, err error) {
-	mode := ""
-	if production {
-		mode = "\tproduction"
-	}
-	if _, err := fmt.Fprintf(in.stdin, "%s\t%d%s\n%s", name, len(source), mode, source); err != nil {
-		return "", "", err
-	}
-	header, err := in.stdout.ReadString('\n')
-	if err != nil {
-		return "", "", err
-	}
-	status, size, _ := strings.Cut(strings.TrimSuffix(header, "\n"), "\t")
-	n, err := strconv.Atoi(size)
-	if err != nil {
-		return "", "", err
-	}
-	out := make([]byte, n)
-	if _, err := io.ReadFull(in.stdout, out); err != nil {
-		return "", "", err
-	}
-	return status, string(out), nil
 }
 
 // transformOptions are the esbuild options that the module's output for name

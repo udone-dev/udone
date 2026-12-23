@@ -1,5 +1,4 @@
 /target/
-/cmd/udone/embed/*.wasm
 /web/src/play/wasm/*.wasm
 /web/src/play/wasm/wasm_exec.js
 /udone

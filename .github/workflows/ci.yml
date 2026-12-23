@@ -144,7 +144,6 @@ jobs:
       # Built the way the release builds it, with the WASM inside.
       - name: Build udone
         run: |
-          cp target/wasm32-wasip1/release/solid.wasm cmd/udone/embed/
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
           go build -o "$RUNNER_TEMP/udonels" ./cmd/udonels # beside udone, where it looks first
           "$RUNNER_TEMP/udone" version

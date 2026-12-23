@@ -25,7 +25,7 @@
 // can answer.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/build -udone ./udone -wasm solid.wasm
+//	go run ./bench/build -udone ./udone
 package main
 
 import (
@@ -49,7 +49,6 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	port := flag.Int("port", 8443, "port of the server for the page loads")
 	builds := flag.Int("builds", 10, "builds per tool")
@@ -58,13 +57,9 @@ func main() {
 	commit := flag.String("commit", "", "revision of udone, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
-	if *bin == "" || *wasm == "" || *chrome == "" {
+	if *bin == "" || *chrome == "" {
 		flag.Usage()
 		os.Exit(2)
-	}
-	// udone takes the Solid compiler from UDONE_WASM, in every command run here.
-	if err := os.Setenv("UDONE_WASM", *wasm); err != nil {
-		log.Fatal(err)
 	}
 	ctx := context.Background()
 	root, err := lab.Output(ctx, ".", "git", "rev-parse", "--show-toplevel")

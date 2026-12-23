@@ -92,7 +92,7 @@ jobs:
           RUNS: ${{ inputs.runs || '2' }}
           MANY_RUNS: ${{ inputs.runs && '5' || '1' }}
         run: |
-          go run ./bench/worktree -udone "$RUNNER_TEMP/udone" -wasm "$WASM" \
+          go run ./bench/worktree -udone "$RUNNER_TEMP/udone" \
             -n "$RUNS" -many-runs "$MANY_RUNS" -json "$RUNNER_TEMP/worktrees.json"
       - name: Production build, against Vite
         if: inputs.only == '' || inputs.only == 'build'
@@ -100,7 +100,7 @@ jobs:
           BUILDS: ${{ inputs.runs && '10' || '2' }}
           LOADS: ${{ inputs.runs && '40' || '2' }}
         run: |
-          go run ./bench/build -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -builds "$BUILDS" -n "$LOADS" \
+          go run ./bench/build -udone "$RUNNER_TEMP/udone" -builds "$BUILDS" -n "$LOADS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/build.json"
       - name: Production build of a large app, against Vite
         if: inputs.only == '' || inputs.only == 'build-large'
@@ -108,33 +108,33 @@ jobs:
           BUILDS: ${{ inputs.runs && '5' || '1' }}
           LOADS: ${{ inputs.runs && '20' || '2' }}
         run: |
-          go run ./bench/build -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -modules 1000 -builds "$BUILDS" -n "$LOADS" \
+          go run ./bench/build -udone "$RUNNER_TEMP/udone" -modules 1000 -builds "$BUILDS" -n "$LOADS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/build-large.json"
       - name: Dev server on large apps, against Vite
         if: inputs.only == '' || inputs.only == 'large'
         env:
           STARTS: ${{ inputs.runs && '10' || '1' }}
         run: |
-          go run ./bench/large -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -modules 100,1000 -n "$STARTS" \
+          go run ./bench/large -udone "$RUNNER_TEMP/udone" -modules 100,1000 -n "$STARTS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/large.json"
       - name: Edits in the dev server, against Vite
         if: inputs.only == '' || inputs.only == 'hmr'
         env:
           EDITS: ${{ inputs.runs && '30' || '2' }}
         run: |
-          go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -n "$EDITS" \
+          go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -n "$EDITS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr.json"
       - name: Edits in the dev server on a large app, against Vite
         if: inputs.only == '' || inputs.only == 'hmr-large'
         env:
           EDITS: ${{ inputs.runs && '30' || '2' }}
         run: |
-          go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -modules 1000 -n "$EDITS" \
+          go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -modules 1000 -n "$EDITS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr-large.json"
       - name: Footprint of each tool
         if: inputs.only == '' || inputs.only == 'footprint'
         run: |
-          go run ./bench/footprint -udone "$RUNNER_TEMP/udone" -wasm "$WASM" \
+          go run ./bench/footprint -udone "$RUNNER_TEMP/udone" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/footprint.json"
       - name: Browser playground, against Sandpack and WebContainer
         if: inputs.only == '' || inputs.only == 'playground'
