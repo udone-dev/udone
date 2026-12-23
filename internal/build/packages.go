@@ -235,6 +235,93 @@ func (h *hostedPackages) shake(app [][]byte) error {
 	return hostFiles(hosted, codes)
 }
 
+// preload adds to the record's Preload the modules that page, the code of
+// the page's file, loads through static imports. The record lists those the
+// app's modules reach so, with what they import in turn; a package that only
+// a lazy module imports is among them too once the bundle holds that module,
+// as the page's file then imports the package itself. It returns, sorted,
+// the specifiers of the style sheets page imports, each of which a module of
+// udone's own adds.
+func (h *hostedPackages) preload(page string) ([]string, error) {
+	var styles []string
+	listed := map[string]bool{}
+	for _, file := range slices.Concat(h.made.Preload, h.made.Fetch) {
+		listed[file] = true
+	}
+	var follow func(importer, code string) error
+	follow = func(importer, code string) error {
+		specifiers, err := staticImports(code)
+		if err != nil {
+			return err
+		}
+		for _, specifier := range specifiers {
+			if barrel, ok := h.made.BarrelModule(specifier); ok {
+				// preloads lists the wrapper itself.
+				if err := follow("", barrel); err != nil {
+					return err
+				}
+				continue
+			}
+			if slices.Contains(h.made.Styles, specifier) {
+				styles = append(styles, specifier)
+				continue
+			}
+			file, ok := h.made.Imports[specifier]
+			if !ok {
+				file, ok = relativeFile(h.made, importer, specifier)
+			}
+			if !ok || listed[file] || !isScript(file) {
+				continue // not a package's, listed with what it imports, or JSON
+			}
+			listed[file] = true
+			h.made.Preload = append(h.made.Preload, file)
+			if err := follow(file, string(h.codes[file])); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := follow("", page); err != nil {
+		return nil, err
+	}
+	slices.Sort(h.made.Preload)
+	slices.Sort(styles)
+	return slices.Compact(styles), nil
+}
+
+// staticImports are the specifiers of code's import and export from
+// statements.
+func staticImports(code string) ([]string, error) {
+	var mu sync.Mutex
+	var specifiers []string
+	result := api.Build(api.BuildOptions{
+		Stdin:    &api.StdinOptions{Contents: code, Loader: api.LoaderJS},
+		Bundle:   true,
+		Write:    false,
+		Format:   api.FormatESModule,
+		LogLevel: api.LogLevelSilent,
+		Plugins: []api.Plugin{{Name: "udone-static", Setup: func(b api.PluginBuild) {
+			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				if args.Kind == api.ResolveJSImportStatement {
+					mu.Lock()
+					defer mu.Unlock()
+					specifiers = append(specifiers, args.Path)
+				}
+				return api.OnResolveResult{Path: args.Path, External: true}, nil
+			})
+		}}},
+	})
+	for _, m := range result.Errors {
+		// esbuild resolves an import() by a pattern itself, and cannot here
+		// (see esImports): it is no static import.
+		if !strings.HasPrefix(m.Text, "Could not resolve ") {
+			return nil, fmt.Errorf("reading the imports of a module: %s", m.Text)
+		}
+	}
+	slices.Sort(specifiers)
+	return specifiers, nil
+}
+
 // legalOfOutput is the legal comments of the packages the output holds a
 // file of, as licenses takes them: all of a package's comments, as its
 // license covers the package and not the file that states it.

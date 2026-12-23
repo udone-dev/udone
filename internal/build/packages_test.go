@@ -630,3 +630,100 @@ func TestJoinESModules_Canceled(t *testing.T) {
 
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+// The page's file may import packages that the app's modules reach only
+// through an import(), as the bundle holds those modules too: they, and what
+// they import in turn, are preloaded with the rest.
+func TestHostedPackages_Preload(t *testing.T) {
+	tests := map[string]struct {
+		page    string
+		preload []string
+		styles  []string
+	}{
+		"a package and what it imports": {
+			page:    `import{a}from"a";console.log(a);`,
+			preload: []string{"a/1.0.0/index.js", "b/1.0.0/index.js", "b/1.0.0/inner.js", "listed/1.0.0/index.js"},
+		},
+		"a package only an import() reaches": {
+			page:    `import("a");`,
+			preload: []string{"listed/1.0.0/index.js"},
+		},
+		"one the record lists": {
+			page:    `import"listed";`,
+			preload: []string{"listed/1.0.0/index.js"},
+		},
+		"a CommonJS file the record fetches": {
+			page:    `import"fetched";`,
+			preload: []string{"listed/1.0.0/index.js"},
+		},
+		"a package's style sheet": {
+			page:    `import"font";import"font";`,
+			preload: []string{"listed/1.0.0/index.js"},
+			styles:  []string{"font"},
+		},
+		"what a barrel's wrapper imports": {
+			page:    `import{one}from"icons";console.log(one);`,
+			preload: []string{"icons/1.0.0/one.js", "listed/1.0.0/index.js"},
+		},
+		"a package that loads files by a pattern": {
+			page:    `import"patterned";`,
+			preload: []string{"b/1.0.0/index.js", "b/1.0.0/inner.js", "listed/1.0.0/index.js", "patterned/1.0.0/index.js"},
+		},
+		"a package's JSON, which is no JavaScript module": {
+			page:    `import"data";`,
+			preload: []string{"data/1.0.0/index.js", "listed/1.0.0/index.js"},
+		},
+		"a file imported without its extension": {
+			page:    `import"short";`,
+			preload: []string{"b/1.0.0/index.js", "b/1.0.0/inner.js", "listed/1.0.0/index.js", "short/1.0.0/index.js", "short/1.0.0/util.js"},
+		},
+		"what is no package's": {
+			page:    `import"https://example.test/x.js";import"./other.js";`,
+			preload: []string{"listed/1.0.0/index.js"},
+		},
+	}
+	codes := map[string][]byte{
+		"a/1.0.0/index.js":         []byte(`import{b}from"b";import("c");export const a=b;`),
+		"b/1.0.0/index.js":         []byte(`export{b}from"./inner.js";`),
+		"b/1.0.0/inner.js":         []byte(`import"./index.js";export const b=1;`),
+		"listed/1.0.0/index.js":    []byte(`export const l=1;`),
+		"fetched/1.0.0/index.js":   []byte(`export default 1;`),
+		"font/1.0.0/index.css":     []byte(`a{}`),
+		"icons/1.0.0/one.js":       []byte(`export const one=1;`),
+		"patterned/1.0.0/index.js": []byte("import\"../../b/1.0.0/inner.js\";export const load=n=>import(`./locale/${n}.js`);"),
+		"data/1.0.0/index.js":      []byte(`import d from"./data.json"with{type:"json"};export default d;`),
+		"data/1.0.0/data.json":     []byte(`{}`),
+		"short/1.0.0/index.js":     []byte(`import"./util";`),
+		"short/1.0.0/util.js":      []byte(`import"../../b/1.0.0/inner.js";`),
+	}
+	integrity := map[string]string{}
+	for file := range codes {
+		integrity[file] = ""
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			hosted := &hostedPackages{
+				made: &importmap.Map{
+					Imports: map[string]string{
+						"a": "a/1.0.0/index.js", "b": "b/1.0.0/index.js", "listed": "listed/1.0.0/index.js", "fetched": "fetched/1.0.0/index.js",
+						"font": "font/1.0.0/index.css", "icons": "icons/1.0.0/index.js", "udone:one": "icons/1.0.0/one.js",
+						"patterned": "patterned/1.0.0/index.js", "data": "data/1.0.0/index.js", "short": "short/1.0.0/index.js",
+					},
+					Integrity: integrity,
+					Redirects: map[string]string{"short/1.0.0/util": "short/1.0.0/util.js"},
+					Styles:    []string{"font"},
+					Barrels:   map[string]importmap.Barrel{"icons": {Module: `export{one}from"udone:one";`}},
+					Preload:   []string{"listed/1.0.0/index.js"},
+					Fetch:     []string{"fetched/1.0.0/index.js"},
+				},
+				codes: codes,
+			}
+
+			styles, err := hosted.preload(tt.page)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.preload, hosted.made.Preload)
+			assert.Equal(t, tt.styles, styles)
+		})
+	}
+}
