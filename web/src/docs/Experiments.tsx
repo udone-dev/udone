@@ -56,6 +56,12 @@ export default function Experiments() {
         <code>document.documentElement.lang</code>. An element with the address the page was
         rendered at is left out, with a warning: write your site's own address in it.
       </p>
+      <p data-since="0.8.0">
+        The build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
+        if there is no browser to render in. A link of your app's to a URL of your server's, as{" "}
+        <code>/api/logout</code>, is followed too, and fails if the app shows nothing there. To have
+        the build succeed all the same, use <code>-allow-unrendered</code>:
+      </p>
       <p>
         A page that throws, renders nothing or takes over 15 s is written as without the
         experiment, with a warning; the build does not fail.

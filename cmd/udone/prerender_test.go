@@ -233,6 +233,45 @@ func TestBuild_Prerender_Head(t *testing.T) {
 	}
 }
 
+// TestBuild_Prerender_Throws builds an app whose second page throws: the
+// build fails, naming that page, and writes no page rendered; with
+// -allow-unrendered it succeeds, and that page is the shell.
+func TestBuild_Prerender_Throws(t *testing.T) {
+	const throws = `import { createRoot } from "react-dom/client";
+
+function Broken(): never {
+  throw new Error("broken on purpose");
+}
+
+createRoot(document.getElementById("root")!).render(
+  location.pathname.startsWith("/broken") ? <Broken /> : <a href="/broken">Broken</a>,
+);
+`
+	const empty = `<div id="root"></div>`
+	t.Run("fails", func(t *testing.T) {
+		app := exampleApp(t, "react", throws, []string{"prerender"})
+
+		err := buildApp(t, app)
+
+		require.ErrorContains(t, err, "\n/broken: the page threw: Error: broken on purpose")
+		assert.NotContains(t, err.Error(), "\n/: ", "the page that rendered is not named")
+		home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(home), empty, "as it was built")
+		assert.NoDirExists(t, filepath.Join(app, "dist", "broken"))
+	})
+	t.Run("allowed", func(t *testing.T) {
+		out := buildPrerendered(t, "react", throws, "-allow-unrendered")
+
+		home, err := os.ReadFile(filepath.Join(out, "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(home), `<div id="root"><a href="/broken">Broken</a></div>`)
+		broken, err := os.ReadFile(filepath.Join(out, "broken", "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(broken), empty)
+	})
+}
+
 // buildPrerendered builds a copy of the example app, with main as its
 // src/main.tsx unless it is "", with the prerender experiment and flags, and
 // returns the output.
@@ -246,9 +285,15 @@ func buildPrerendered(t *testing.T, example, main string, flags ...string) strin
 // output. It skips the test without a browser.
 func buildExample(t *testing.T, example, main string, experiments []string, flags ...string) string {
 	t.Helper()
-	// Only to skip the test without a browser: one at a time.
-	require.NoError(t, browsertest.Launch(t).Stop())
-	wasm, _ := wasmtest.Paths(t)
+	app := exampleApp(t, example, main, experiments)
+	require.NoError(t, buildApp(t, app, flags...))
+	return filepath.Join(app, "dist")
+}
+
+// exampleApp is a copy of the example app, with main as its src/main.tsx
+// unless it is "", with experiments.
+func exampleApp(t *testing.T, example, main string, experiments []string) string {
+	t.Helper()
 	app := t.TempDir()
 	require.NoError(t, os.CopyFS(app, os.DirFS(filepath.Join("..", "..", "examples", example))))
 	if main != "" {
@@ -262,6 +307,16 @@ func buildExample(t *testing.T, example, main string, experiments []string, flag
 	manifest, err = json.Marshal(m)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), manifest, 0o644))
+	return app
+}
+
+// buildApp runs udone build on app with flags. It skips the test without a
+// browser, or the packages.
+func buildApp(t *testing.T, app string, flags ...string) error {
+	t.Helper()
+	// Only to skip the test without a browser: one at a time.
+	require.NoError(t, browsertest.Launch(t).Stop())
+	wasm, _ := wasmtest.Paths(t)
 	t.Setenv("UDONE_WASM", wasm)
 	cfg, err := parse(slices.Concat([]string{"build", "-cache", browsertest.Cache(t)}, flags, []string{app}), os.Stderr)
 	require.NoError(t, err)
@@ -271,8 +326,7 @@ func buildExample(t *testing.T, example, main string, experiments []string, flag
 	if browsertest.Unreachable(err) {
 		t.Skip(err)
 	}
-	require.NoError(t, err)
-	return filepath.Join(app, "dist")
+	return err
 }
 
 // staticHost serves the output out at the path root, as "/app", or at the

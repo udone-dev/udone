@@ -187,28 +187,9 @@ export default function name() { return ""; }`)
 }
 
 // planSplit gives a chunk to each import()ed module that alone reaches
-// chunkAt, and leaves in the page's file what two of them reach and what a
-// smaller one reaches.
+// chunkAt, puts what two of them reach in a shared chunk, and leaves in the
+// page's file what a smaller one reaches.
 func TestPlanSplit(t *testing.T) {
-	meta := func(sizes map[string]int, imports map[string][][2]string) string {
-		type imp struct {
-			Path string `json:"path"`
-			Kind string `json:"kind"`
-		}
-		inputs := map[string]any{}
-		outputInputs := map[string]any{}
-		for key, size := range sizes {
-			var list []imp
-			for _, i := range imports[key] {
-				list = append(list, imp{Path: i[1], Kind: i[0]})
-			}
-			inputs[key] = map[string]any{"imports": list}
-			outputInputs[key] = map[string]int{"bytesInOutput": size}
-		}
-		raw, err := json.Marshal(map[string]any{"inputs": inputs, "outputs": map[string]any{"src/main.js": map[string]any{"inputs": outputInputs}}})
-		require.NoError(t, err)
-		return string(raw)
-	}
 	const static, dynamic = "import-statement", "dynamic-import"
 	imports := map[string][][2]string{
 		"src/main.ts":   {{static, "src/state.ts"}, {dynamic, "src/A.ts"}, {dynamic, "src/B.ts"}, {dynamic, "src/C.ts"}},
@@ -222,36 +203,37 @@ func TestPlanSplit(t *testing.T) {
 		"src/B.ts": chunkAt, "src/C.ts": 10, "src/shared.ts": 1000, "udone-style:src/c.css": 0,
 	}
 
-	plan, err := planSplit(meta(sizes, imports), "src/main.ts")
+	plan, err := planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
 
 	require.NoError(t, err)
 	require.NotNil(t, plan)
-	assert.Equal(t, []string{"src/A.js", "src/B.js"}, plan.chunks)
+	assert.Equal(t, []string{"src/A.js", "src/B.js", "udone/chunk/3.js"}, plan.chunks, "what A and B share, too small alone, is the pool")
 	assert.Equal(t, map[string]int{
-		"src/main.ts": 0, "src/state.ts": 0, "src/shared.ts": 0, "src/C.ts": 0,
-		"src/A.ts": 1, "src/a-big.ts": 1, "src/B.ts": 2,
+		"src/main.ts": 0, "src/state.ts": 0, "src/C.ts": 0,
+		"src/A.ts": 1, "src/a-big.ts": 1, "src/B.ts": 2, "src/shared.ts": 3,
 	}, plan.home)
-	assert.Equal(t, []string{"src/shared.ts", "src/state.ts"}, plan.stubs, "what the chunks take of the page's file")
+	assert.Equal(t, []string{"src/shared.ts", "src/state.ts"}, plan.stubs, "what the chunks take of the page's file and of the shared chunk")
+	assert.Equal(t, map[int][]int{1: {3}, 2: {3}}, plan.needs)
 	assert.ElementsMatch(t, []string{"src/A.ts", "src/B.ts", "src/main.ts"}, slices.Collect(maps.Keys(plan.loaders)), "what another file import()s")
 
 	sizes["src/A.tsx"] = chunkAt
 	imports["src/main.ts"] = append(imports["src/main.ts"], [2]string{dynamic, "src/A.tsx"})
-	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"src/A.js", "udone/chunk/2.js", "src/B.js"}, plan.chunks, "a chunk whose built name another has is below udone's files")
+	assert.Equal(t, []string{"src/A.js", "udone/chunk/2.js", "src/B.js", "udone/chunk/4.js"}, plan.chunks, "a chunk whose built name another has is below udone's files")
 
 	delete(sizes, "src/A.tsx")
 	imports["src/main.ts"] = imports["src/main.ts"][:len(imports["src/main.ts"])-1]
 	sizes["src/a.mjs"] = 10
 	imports["src/A.ts"] = append(imports["src/A.ts"], [2]string{static, "src/a.mjs"})
-	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
 
 	require.NoError(t, err)
 	assert.NotNil(t, plan, "a chunk's .mjs module that imports nothing of the page's file")
 
 	imports["src/a.mjs"] = [][2]string{{static, "src/shared.ts"}}
-	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
 
 	require.NoError(t, err)
 	assert.Nil(t, plan, "a chunk's .mjs module would take a stub's exports as Node.js does")
@@ -259,8 +241,191 @@ func TestPlanSplit(t *testing.T) {
 	delete(sizes, "src/a.mjs")
 	imports["src/A.ts"] = imports["src/A.ts"][:len(imports["src/A.ts"])-1]
 	sizes["src/a-big.ts"] = splitAt - 6000
-	plan, err = planSplit(meta(sizes, imports), "src/main.ts")
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
 
 	require.NoError(t, err)
 	assert.Nil(t, plan, "less lazy code than splitAt is one file")
+}
+
+// planSplit gives each set of targets whose shared modules come to chunkAt a
+// chunk, named after its largest module; a small target that shares one has
+// a chunk too, loaded with it; and what a target without a chunk reaches
+// stays in the page's file.
+func TestPlanSplit_Shared(t *testing.T) {
+	const static, dynamic = "import-statement", "dynamic-import"
+	imports := map[string][][2]string{
+		"src/main.ts":   {{dynamic, "src/A.ts"}, {dynamic, "src/B.ts"}, {dynamic, "src/C.ts"}, {dynamic, "src/D.ts"}},
+		"src/A.ts":      {{static, "src/a-big.ts"}, {static, "src/feed.ts"}},
+		"src/B.ts":      {{static, "src/b-big.ts"}, {static, "src/feed.ts"}},
+		"src/C.ts":      {{static, "src/helper.ts"}},
+		"src/feed.ts":   {{static, "src/helper.ts"}, {static, "src/item.ts"}},
+		"src/D.ts":      {{static, "src/note.ts"}},
+		"src/note.ts":   nil,
+		"src/helper.ts": nil,
+		"src/item.ts":   nil,
+	}
+	sizes := map[string]int{
+		"src/main.ts": 100, "src/A.ts": 100, "src/a-big.ts": splitAt / 2, "src/B.ts": 100, "src/b-big.ts": splitAt / 2,
+		"src/feed.ts": chunkAt, "src/item.ts": 100, "src/helper.ts": chunkAt, "src/C.ts": 10, "src/D.ts": 10, "src/note.ts": 10,
+	}
+	plan, err := planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	require.NotNil(t, plan)
+	assert.Equal(t, []string{"src/A.js", "src/B.js", "src/C.js", "src/feed.js", "src/helper.js"}, plan.chunks)
+	assert.Equal(t, map[string]int{
+		"src/main.ts": 0, "src/D.ts": 0, "src/note.ts": 0,
+		"src/A.ts": 1, "src/a-big.ts": 1, "src/B.ts": 2, "src/b-big.ts": 2, "src/C.ts": 3,
+		"src/feed.ts": 4, "src/item.ts": 4, "src/helper.ts": 5,
+	}, plan.home, "C, small, shares helper, so has a chunk; D, small, shares nothing, so stays")
+	assert.Equal(t, map[int][]int{1: {4, 5}, 2: {4, 5}, 3: {5}, 4: {5}}, plan.needs, "A needs helper through feed")
+	assert.Equal(t, []string{"src/feed.ts", "src/helper.ts"}, plan.stubs)
+
+	imports["src/D.ts"] = append(imports["src/D.ts"], [2]string{static, "src/helper.ts"})
+	sizes["src/helper.ts"] = 100
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, plan.home["src/helper.ts"], "D has no chunk, and reaches helper")
+	assert.Equal(t, 0, plan.home["src/C.ts"], "C shares only helper, in the page's file")
+	assert.Equal(t, 3, plan.home["src/feed.ts"])
+
+	imports["src/main.ts"] = append(imports["src/main.ts"], [2]string{static, "src/core.ts"})
+	imports["src/feed.ts"] = append(imports["src/feed.ts"], [2]string{static, "src/chart.mjs"})
+	imports["src/chart.mjs"] = [][2]string{{static, "src/core.ts"}, {static, "src/item.ts"}}
+	sizes["src/core.ts"], sizes["src/chart.mjs"] = 100, 100
+	plan, err = planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	require.NotNil(t, plan, "a shared .mjs module that imports the page's code")
+	assert.Equal(t, 0, plan.home["src/chart.mjs"], "a shared .mjs module stays in the page's file")
+	assert.Equal(t, 0, plan.home["src/item.ts"], "with what it reaches")
+	assert.Equal(t, 3, plan.home["src/feed.ts"])
+}
+
+// testSplitMeta is a metafile of modules of sizes, each with its imports, as
+// kinds and paths, in one output.
+func testSplitMeta(t *testing.T, sizes map[string]int, imports map[string][][2]string) string {
+	t.Helper()
+	type imp struct {
+		Path string `json:"path"`
+		Kind string `json:"kind"`
+	}
+	inputs := map[string]any{}
+	outputInputs := map[string]any{}
+	for key, size := range sizes {
+		var list []imp
+		for _, i := range imports[key] {
+			list = append(list, imp{Path: i[1], Kind: i[0]})
+		}
+		inputs[key] = map[string]any{"imports": list}
+		outputInputs[key] = map[string]int{"bytesInOutput": size}
+	}
+	raw, err := json.Marshal(map[string]any{"inputs": inputs, "outputs": map[string]any{"src/main.js": map[string]any{"inputs": outputInputs}}})
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// What two large lazy modules share is a chunk of its own, not in the
+// page's file, and what that shares with a small one is another, which the
+// small one's chunk and the first take it from. An import() asks for a
+// chunk's shared chunks at once. Every module runs once, in the order it
+// would unbundled, and the chunks share its state.
+func TestBuild_SplitsSharedLazyCode(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	big := func(c string) string { return strings.Repeat(c, splitAt/2) }
+	app := testBuildApp(t, map[string]string{
+		"index.html":   `<!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
+		"src/state.ts": `export const runs: string[] = [];`,
+		"src/main.tsx": `import { runs } from "./state.ts";
+runs.push("main");
+(window as any).result = (async () => {
+  const one = await import("./One.ts");
+  const two = await import("./Two.ts");
+  const three = await import("./Three.ts");
+  return { runs, one: one.one(), two: two.two(), three: three.three() };
+})();`,
+		"src/feed.ts": `import { runs } from "./state.ts";
+import { tick, ticks } from "./helper.ts";
+runs.push("feed");
+tick();
+export let count = 0;
+export function bump() { count++; }
+(window as any).feed = "` + big("f") + `";
+export const ticked = () => ticks;`,
+		"src/helper.ts": `import { runs } from "./state.ts";
+runs.push("helper");
+export let ticks = 0;
+export function tick() { ticks++; }
+(window as any).helper = "` + big("h")[:chunkAt*2] + `";`,
+		"src/One.ts": `import { runs } from "./state.ts";
+import { bump, count, ticked } from "./feed.ts";
+runs.push("one");
+bump();
+(window as any).one = "` + big("1") + `";
+export const one = () => [count, ticked(), (window as any).one.length];`,
+		"src/Two.ts": `import { runs } from "./state.ts";
+import { bump, count } from "./feed.ts";
+runs.push("two");
+bump();
+(window as any).two = "` + big("2") + `";
+export const two = () => [count, (window as any).two.length];`,
+		"src/Three.ts": `import { runs } from "./state.ts";
+import { tick, ticks } from "./helper.ts";
+runs.push("three");
+tick();
+export const three = () => ticks;`,
+	})
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
+
+	_, main := readHashed(t, out, "src/main.js")
+	_, one := readHashed(t, out, "src/One.js")
+	_, feed := readHashed(t, out, "src/feed.js")
+	_, helper := readHashed(t, out, "src/helper.js")
+	_, three := readHashed(t, out, "src/Three.js")
+	assert.NotContains(t, main, "fff", "what One and Two share is not in the page's file")
+	assert.NotContains(t, main, "hhh")
+	assert.Contains(t, feed, "fff")
+	assert.NotContains(t, one, "fff")
+	assert.Contains(t, helper, "hhh")
+	assert.NotContains(t, feed, "hhh")
+	assert.Contains(t, feed, `from"@udone/chunk/src/helper.js"`, "feed takes helper from its chunk")
+	assert.Contains(t, three, `from"@udone/chunk/src/helper.js"`)
+	assert.Contains(t, main, `import("@udone/chunk/src/helper.js").catch(()=>{}),import("@udone/chunk/src/feed.js").catch(()=>{}),import("@udone/chunk/src/One.js")`, "One's import() asks for its shared chunks at once")
+
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	files := http.FileServer(http.Dir(out))
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if path.Ext(r.URL.Path) == ".js" {
+			w.Header().Set("Content-Type", "text/javascript") // whatever the system's table says
+		}
+		files.ServeHTTP(w, r)
+	}))
+	defer host.Close()
+	p, err := b.Open(ctx, host.URL+"/", "", nil)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, p.Close()) }()
+	var got struct {
+		Runs  []string `json:"runs"`
+		One   []int    `json:"one"`
+		Two   []int    `json:"two"`
+		Three int      `json:"three"`
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := p.Eval(ctx, `window.result`, &got)
+		if err == nil && got.Runs != nil {
+			break
+		}
+		require.True(t, time.Now().Before(deadline), "the page never had a result: %v", err)
+		time.Sleep(50 * time.Millisecond)
+	}
+	assert.Equal(t, []string{"main", "helper", "feed", "one", "two", "three"}, got.Runs, "the order the modules run in unbundled")
+	assert.Equal(t, []int{2, 2, splitAt / 2}, got.One, "One reads the count Two bumped and the ticks Three made: one module each, live")
+	assert.Equal(t, []int{2, splitAt / 2}, got.Two)
+	assert.Equal(t, 2, got.Three)
 }
