@@ -44,6 +44,21 @@ docs.index.html     docs.example.com   -> docs.dist/
 favicon.ico         both
 src/brand/logo.svg  import logo from "@/brand/logo.svg"`;
 
+const dockerMultiStage = `FROM ghcr.io/udone-dev/udone:0.8 AS frontend
+WORKDIR /app
+COPY . .
+RUN --mount=type=cache,target=/root/.cache/udone udone build
+
+FROM nginx:alpine
+COPY --from=frontend /app/dist /usr/share/nginx/html`;
+
+const dockerCopyFrom = `FROM golang:1.26 AS build
+COPY --from=ghcr.io/udone-dev/udone:0.8 /usr/local/bin/udone /usr/local/bin/udone
+WORKDIR /app
+COPY . .
+RUN --mount=type=cache,target=/root/.cache/udone udone build ./web
+RUN go build -o /server ./cmd/server`;
+
 export default function Deploying() {
   return (
     <>
@@ -275,6 +290,31 @@ export default function Deploying() {
         pages of their own need no such rule.
       </p>
       <CodeBlock code={rsync} label="Shell" />
+
+      <section data-since="0.8.0">
+        <h2 id="docker">Docker</h2>
+        <p>
+          The official image, <code>ghcr.io/udone-dev/udone</code>, ships udone for{" "}
+          <code>linux/amd64</code> and <code>linux/arm64</code> on Alpine.
+        </p>
+        <p>
+          Because <code>udone build</code> reads <code>js.lock</code> straight into its cache with
+          no <code>node_modules</code>, there is no separate install step or{" "}
+          <code>COPY package.json</code> layer split. Mount <code>/root/.cache/udone</code> with
+          BuildKit so packages and compiled files are reused across builds:
+        </p>
+        <CodeBlock code={dockerMultiStage} label="Dockerfile" />
+        <p>
+          If your backend already builds in a container, such as Go with <code>embed.FS</code>, copy
+          the single binary into that stage instead of adding a frontend stage:
+        </p>
+        <CodeBlock code={dockerCopyFrom} label="Dockerfile" />
+        <p>
+          Each release tags <code>0.8.0</code>, <code>0.8</code> and <code>latest</code>, with build
+          provenance you can verify with{" "}
+          <code>gh attestation verify oci://ghcr.io/udone-dev/udone:0.8.0 --repo udone-dev/udone</code>.
+        </p>
+      </section>
 
       <h2>S3 and other object stores</h2>
       <p>

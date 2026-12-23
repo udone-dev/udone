@@ -33,6 +33,7 @@ import (
 
 // Options say what to prerender and with which browser.
 type Options struct {
+	App    fs.FS  // what it was built from, with the site's own files as in the output
 	OutDir string // the built app
 	// Base is the path the app is built to be served at, as udone build
 	// -base gives it: "/", a path such as "/app/", or "./" for URLs
@@ -125,6 +126,10 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: udone.prerender: %q is not the path of a page, as /404", p))
 			continue
 		}
+		if page != "/" && isFile(o.App, o.OutDir, page) {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: udone.prerender: %q is a file of the app's own, which is kept, so the page is not rendered", p))
+			continue
+		}
 		seeds = append(seeds, page)
 	}
 
@@ -160,7 +165,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	}
 	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
 		return render(ctx, b, at+p, s.mounts)
-	}, at, o.OutDir)
+	}, at, o.App, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
 	// a warning, not a failed build.
 	if err := b.Stop(); err != nil {
@@ -189,10 +194,10 @@ type crawled struct {
 // crawl renders the pages at seeds, then those their links point at, and so
 // on, until there is no new one or max have been taken, a few at once. Each
 // page's links are followed as soon as it is rendered, so a slow page holds
-// up no other. A link to a file below dir that is not index.html is not a
-// page. Links are read against at, the URL the app is served at (see
+// up no other. A link to a file of app's below dir, the output, that is not
+// index.html is not a page. Links are read against at, the URL the app is served at (see
 // pageLink). The results are in the order of their paths.
-func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at, dir string) ([]crawled, []string) {
+func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
 	var queue []string
 	taken := 0 // pages queued or rendered
@@ -202,7 +207,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 			return
 		}
 		seen[p] = true
-		if p != "/" && isFile(dir, p) {
+		if p != "/" && isFile(app, dir, p) {
 			return
 		}
 		if taken == maxPages {
@@ -247,16 +252,20 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 	return results, warnings
 }
 
-// isFile reports whether the page path p names a file below dir, not a
-// page of the app's.
-func isFile(dir, p string) bool {
+// isFile reports whether the page path p names a file of app's that build put
+// below dir, not a page. A file only the output has is a page an earlier
+// build wrote: an output outside the app is not emptied.
+func isFile(app fs.FS, dir, p string) bool {
 	file, _, err := outputFile(p)
 	if err != nil {
 		return false
 	}
 	file = strings.TrimSuffix(file, "/index.html")
-	info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(file)))
-	return err == nil && !info.IsDir()
+	if info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(file))); err != nil || info.IsDir() {
+		return false
+	}
+	_, err = fs.Stat(app, file)
+	return err == nil
 }
 
 // root is the path the app is served at, without its trailing slash: "" for

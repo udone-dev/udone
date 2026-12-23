@@ -49,6 +49,22 @@ func TestMinifier_PackageFile(t *testing.T) {
 	assert.FileExists(t, pack)
 }
 
+func TestMinifier_PackageFile_FoldsBranches(t *testing.T) {
+	tests := map[string]string{
+		"development code":        `if (process.env.NODE_ENV !== "production") { exports.dropped = 1; } exports.kept = 1;`,
+		"Solid server components": `if (typeof __SOLID_SERVER_COMPONENTS__ !== "undefined" && __SOLID_SERVER_COMPONENTS__) { exports.dropped = 1; } exports.kept = 1;`,
+	}
+	for name, source := range tests {
+		t.Run(name, func(t *testing.T) {
+			code, _, err := (&minifier{}).packageFile("a@1.0.0/index.js", "sha384-a", api.FormatCommonJS, true, (&fakeTree{source: []byte(source)}).read)
+
+			require.NoError(t, err)
+			assert.Contains(t, string(code), "kept")
+			assert.NotContains(t, string(code), "dropped", "a branch that never runs in a browser")
+		})
+	}
+}
+
 func TestMinifier_PackageFile_Kept(t *testing.T) {
 	pack := filepath.Join(t.TempDir(), "app.pack")
 	first := minifyFile(t, &minifier{pack: pack, esbuild: "v1"}, "sha384-a", &fakeTree{source: []byte(testMinifySource)})
