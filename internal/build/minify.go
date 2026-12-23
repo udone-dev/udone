@@ -84,7 +84,11 @@ func minifyOptions(file string, format api.Format, whitespace bool) api.Transfor
 		Charset:          api.CharsetUTF8,
 		MinifyWhitespace: whitespace, MinifyIdentifiers: true, MinifySyntax: true,
 		LegalComments: api.LegalCommentsExternal,
-		Define:        map[string]string{"process.env.NODE_ENV": `"production"`},
+		// What the app's code reads as it is in a browser, so that code that
+		// never runs there folds away: Solid's router keeps its server-forms
+		// code, and what it imports from @solidjs/web/server-functions, behind
+		// a check of __SOLID_SERVER_COMPONENTS__, which only a server sets.
+		Define: map[string]string{"process.env.NODE_ENV": `"production"`, "__SOLID_SERVER_COMPONENTS__": "false"},
 		LogLevel:      api.LogLevelSilent,
 	}
 }
