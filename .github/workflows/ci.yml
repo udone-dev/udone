@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/wasm32-wasip1/release/udone-solid.wasm
-          key: solid-wasm-1.100-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'src/**', 'go.mod', '.github/workflows/ci.yml') }}
+          key: solid-wasm-1.100-${{ hashFiles('internal/solid/**', '.cargo/config.toml', 'go.mod', '.github/workflows/ci.yml') }}
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -40,24 +40,24 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('internal/solid/Cargo.lock') }}
       - if: steps.built.outputs.cache-hit != 'true'
         run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1 --component rustfmt,clippy
       - if: steps.built.outputs.cache-hit != 'true'
         name: Format
-        run: cargo +1.100 fmt --check
+        run: cargo +1.100 fmt --manifest-path internal/solid/Cargo.toml --check
       - if: steps.built.outputs.cache-hit != 'true'
         name: Lint
-        run: cargo +1.100 clippy --locked --target wasm32-wasip1 --all-targets -- -D warnings
+        run: cargo +1.100 clippy --manifest-path internal/solid/Cargo.toml --locked --target wasm32-wasip1 --all-targets -- -D warnings
       # Tests run as WASM, the way the code is used, with wazero as the runner.
       - if: steps.built.outputs.cache-hit != 'true'
         name: Test
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: go run github.com/tetratelabs/wazero/cmd/wazero run # the version in go.mod
-        run: cargo +1.100 test --locked --target wasm32-wasip1
+        run: cargo +1.100 test --manifest-path internal/solid/Cargo.toml --locked --target wasm32-wasip1
       - if: steps.built.outputs.cache-hit != 'true'
         name: Build
-        run: cargo +1.100 build --locked --release --target wasm32-wasip1
+        run: cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
       - if: github.event_name == 'push' && steps.cargo.outputs.cache-hit != 'true' && steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
