@@ -216,8 +216,8 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
 	}
-	workerCompiler := c
-	if r, ok := c.(jsx.Compiler); ok {
+	workerCompiler := o.Compiler
+	if r, ok := workerCompiler.(jsx.Compiler); ok {
 		r.Refresh = false // registers components with a runtime only the page has
 		workerCompiler = r
 	}

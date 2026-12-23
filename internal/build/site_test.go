@@ -174,6 +174,13 @@ func TestBuild_SitesSheets(t *testing.T) {
 		"a module names it": {
 			"src/www/main.ts": `import { shared } from "shared"; console.log(shared, new URL("../print.css", import.meta.url).href);`,
 		},
+		"a module names it by a pattern": {
+			"src/www/main.ts": "import { shared } from \"shared\"; console.log(new URL(`../${shared}.css`, import.meta.url).href);",
+		},
+		"a worker names it": {
+			"src/www/main.ts": `import { shared } from "shared"; console.log(shared); new Worker(new URL("./w.ts", import.meta.url), { type: "module" });`,
+			"src/www/w.ts":    `self.postMessage(new URL("../print.css", import.meta.url).href);`,
+		},
 	}
 	for name, files := range tests {
 		t.Run(name, func(t *testing.T) {

@@ -237,35 +237,53 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 		}
 		return minifiedSheet(name, css)
 	}
-	leftOut, err = copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base, prerender)
+	leftOut, rooted, err := copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base, prerender)
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(links, env.env.Unset(), unjoined, workers.warnings), leftOut, nil
+	return slices.Concat(links, env.env.Unset(), unjoined, workers.warnings, rooted), leftOut, nil
 }
 
 // siteSheets are the style sheets that the files of a site refer to: its
 // pages, as index.html and 404.html, and, by new URL(), the modules its
-// entries reach. Those the modules import, the walk of the site finds.
+// entries and the workers they start reach. Those the modules import, the
+// walk of the site finds.
 func siteSheets(ctx context.Context, c compiler, app fs.FS, appDir string, entries []string) ([]string, error) {
-	walked, err := importmap.WalkApp(ctx, c, compat.NewResolver(appDir), entries)
-	if err != nil {
-		return nil, err
-	}
 	seeds := []string{"index.html"}
-	for _, file := range slices.Sorted(maps.Keys(walked.Files)) {
-		if !module(file) {
-			continue
-		}
-		code, err := fs.ReadFile(app, file)
+	read := map[string]bool{}
+	for len(entries) > 0 {
+		walked, err := importmap.WalkApp(ctx, c, compat.NewResolver(appDir), entries)
 		if err != nil {
-			continue // a local package's, which names no sheet of the app
+			return nil, err
 		}
-		files, _ := reach.Module(file, string(code))
-		seeds = append(seeds, files...)
+		entries = nil
+		for _, file := range slices.Sorted(maps.Keys(walked.Files)) {
+			if !module(file) || read[file] {
+				continue
+			}
+			read[file] = true
+			code, err := fs.ReadFile(app, file)
+			if err != nil {
+				continue // a local package's, which names no sheet of the app
+			}
+			files, patterns := reach.Module(file, string(code))
+			for _, pattern := range patterns {
+				matched, err := reach.Glob(app, pattern)
+				if err != nil {
+					return nil, err
+				}
+				files = append(files, matched...)
+			}
+			seeds = append(seeds, files...)
+			for _, named := range files {
+				if info, err := fs.Stat(app, named); module(named) && !read[named] && err == nil && !info.IsDir() {
+					entries = append(entries, filepath.Join(appDir, filepath.FromSlash(named))) // a worker's
+				}
+			}
+		}
 	}
 	var sheets []string
-	err = reach.Walk(app, seeds, func(file string, read bool) (reach.File, error) {
+	err := reach.Walk(app, seeds, func(file string, read bool) (reach.File, error) {
 		if path.Ext(file) == ".css" {
 			sheets = append(sheets, file)
 		}
@@ -477,7 +495,7 @@ func ownPath(path string) string {
 // It returns what it left out at the top of the app, a directory with a
 // trailing /, but for what udone and the tools before it read
 // (compat.HiddenAppPath): the user may have meant the page to have it.
-func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, app fs.FS, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string, prerender bool) ([]string, error) {
+func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, app fs.FS, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string, prerender bool) (leftOut, warnings []string, err error) {
 	c := &copier{
 		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: app, base: base,
 		written: map[string]string{}, reserved: map[string]string{}, done: map[string]copied{},
@@ -493,26 +511,27 @@ func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *com
 	}
 	page, err := fs.ReadFile(app, "index.html")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
 	var seeds []string
 	if page != nil {
 		if seeds, err = c.page(string(page), head, scripts, sheetOf, prerender); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	seeds = append(seeds, scripts.refs...)
 	for _, pattern := range scripts.patterns {
 		files, err := reach.Glob(c.app, pattern)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		seeds = append(seeds, files...)
 	}
 	if err := reach.Walk(c.app, seeds, c.visit); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c.leftOut()
+	leftOut, err = c.leftOut()
+	return leftOut, c.warnings, err
 }
 
 // copier writes the files of the app that the page refers to.
@@ -542,6 +561,8 @@ type copier struct {
 	// done holds what content made of each app file, which may be written
 	// under two names.
 	done map[string]copied
+	// warnings are for the URLs that base does not reach.
+	warnings []string
 }
 
 // copied is what copier.content made of an app file.
@@ -647,8 +668,16 @@ func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifie
 		return nil, err
 	}
 	built = faceLinks(built, faceSheets, c.base)
-	c.done["index.html"] = copied{content: []byte(built)}
-	return wrote, c.write("index.html", "index.html", c.done["index.html"])
+	if c.base != "/" && pageRootURL.MatchString(page) {
+		c.warnings = append(c.warnings, fmt.Sprintf("index.html names a file from the root of the host in srcset, poster or CSS, which -base %s does not change: write the URL with the path the app is served at", c.base))
+	}
+	// reach.Walk finds the files by the URLs they have with no base.
+	rooted, err := builtPage(page, head, hashed, "/")
+	if err != nil {
+		return nil, err
+	}
+	c.done["index.html"] = copied{content: []byte(rooted)}
+	return wrote, c.write("index.html", "index.html", copied{content: []byte(built)})
 }
 
 // visit writes the output's file at name, as reach.Walk visits it, and
@@ -785,31 +814,20 @@ func (c *copier) content(name string) (copied, error) {
 // holds content.
 func (c *copier) sheet(name string, content []byte) ([]byte, error) {
 	css, err := c.compiledSheet(name, content)
-	if err != nil {
-		return nil, err
+	if err == nil && c.base != "/" && cssRootURL.Match(css) {
+		c.warnings = append(c.warnings, fmt.Sprintf("%s names a file from the root of the host, by url(/...), which -base %s does not change: name it from the sheet, as url(../...)", name, c.base))
 	}
-	// The host may serve the app below a path, which a sheet does not know.
-	return rootURLs(css, func(file string) string {
-		if info, err := fs.Stat(c.app, file); err != nil || info.IsDir() {
-			return "/" + file // the host's
-		}
-		return relativeURL(path.Dir(name), file)
-	}), nil
+	return css, err
 }
 
-// cssRootURL matches a url() in CSS of a path from the root of the host, and
-// what it has of the path up to a query or a fragment.
-var cssRootURL = regexp.MustCompile(`(url\(\s*["']?)/([^/"')\s?#][^"')\s?#]*)`)
+// cssRootURL matches a url() in CSS of a path from the root of the host.
+var cssRootURL = regexp.MustCompile(`url\(\s*["']?/[^/]`)
 
-// rootURLs is css with to's URL for each url() of a path from the root.
-func rootURLs(css []byte, to func(file string) string) []byte {
-	return cssRootURL.ReplaceAllFunc(css, func(found []byte) []byte {
-		m := cssRootURL.FindSubmatch(found)
-		return append(slices.Clone(m[1]), to(string(m[2]))...)
-	})
-}
+// pageRootURL matches what of a page's URLs from the root build leaves as it
+// is: those in an attribute that lists or styles, and in a <style>.
+var pageRootURL = regexp.MustCompile(`(?i)\s(?:poster|(?:image)?srcset)\s*=\s*(?:["']\s*|["'][^"']*,\s*)?/[^/]|url\(\s*(?:["']|&quot;|&#39;)?/[^/]`)
 
-// compiledSheet is sheet with the URLs as the sheet has them.
+// compiledSheet is sheet, without its warning.
 func (c *copier) compiledSheet(name string, content []byte) ([]byte, error) {
 	usesTailwind, err := tailwind.UsesFile(c.app, name)
 	if err != nil {
@@ -942,13 +960,7 @@ func builtPage(page, head string, hashed map[string]string, base string) (string
 	var built strings.Builder
 	last := 0
 	for _, at := range tagURLs([]byte(page)) {
-		raw := page[at.start:at.end]
-		if at.key != "src" && at.key != "href" {
-			built.WriteString(page[last:at.start])
-			built.WriteString(basedURLs(at.key, raw, base))
-			last = at.end
-			continue
-		}
+		raw := page[at[0]:at[1]]
 		url, quote := raw, `"`
 		if n := len(raw); n >= 2 && (raw[0] == '"' || raw[0] == '\'') && raw[n-1] == raw[0] {
 			url, quote = raw[1:n-1], raw[:1]
@@ -956,80 +968,40 @@ func builtPage(page, head string, hashed map[string]string, base string) (string
 		var to string
 		if file, ok := compat.ResolveURL("index.html", html.UnescapeString(url)); ok && hashed[file] != "" {
 			to = href(base, hashed[file])
-		} else if root, ok := strings.CutPrefix(url, "/"); ok && !strings.HasPrefix(root, "/") {
+		} else if root, ok := strings.CutPrefix(url, "/"); ok && !strings.HasPrefix(root, "/") && (root != "" || base != "./") {
+			// But for / alone with ./, as in <base href="/">, which would
+			// then no more name the root for the page at a deeper route.
 			to = href(base, builtName(root))
 		} else {
 			continue // relative already, or another origin's
 		}
-		built.WriteString(page[last:at.start])
+		built.WriteString(page[last:at[0]])
 		built.WriteString(quote + to + quote)
-		last = at.end
+		last = at[1]
 	}
 	built.WriteString(page[last:])
 	return strings.Replace(built.String(), "<!-- importmap -->", head, 1), nil
 }
 
-// urlAttributes are the attributes of a page that hold a URL, a list of them
-// (srcset, imagesrcset) or CSS (style).
-var urlAttributes = []string{"src", "href", "poster", "srcset", "imagesrcset", "style"}
-
-// tagURL is the value of an attribute of a tag, its quotes included, or, for
-// style, the text of a <style> too: page[start:end].
-type tagURL struct {
-	key        string
-	start, end int
-}
-
-// basedURLs is value, of an attribute key but src and href, with base before
-// each URL from the root of the host.
-func basedURLs(key, value, base string) string {
-	switch key {
-	case "style":
-		return string(rootURLs([]byte(value), func(file string) string { return href(base, file) }))
-	case "poster":
-		return posterURL.ReplaceAllString(value, "${1}"+base+"${2}")
-	}
-	return srcsetURL.ReplaceAllString(value, "${1}"+base+"${2}")
-}
-
-var (
-	posterURL = regexp.MustCompile(`^(["']?\s*)/([^/]|$)`)
-	// srcsetURL matches the / that starts a URL of a srcset: the first, or
-	// one after the comma and spaces that end the candidate before it. A
-	// comma with no space after it may be in a URL, as in data:'s.
-	srcsetURL = regexp.MustCompile(`(^["']?\s*|,\s+)/([^/])`)
-)
-
-// tagURLs finds the value of each of urlAttributes in page's tags, with its
-// quotes, and the text of each <style>.
-func tagURLs(page []byte) []tagURL {
-	var found []tagURL
+// tagURLs finds the value of each src and href attribute of page's tags, with
+// its quotes, as offsets into page.
+func tagURLs(page []byte) [][2]int {
+	var found [][2]int
 	// A copy: the lexer writes into what it reads.
 	in := parse.NewInputString(string(page))
 	l := htmllex.NewLexer(in)
-	inStyle := false
 	for {
-		tt, text := l.Next()
-		switch tt {
-		case htmllex.ErrorToken:
+		tt, _ := l.Next()
+		if tt == htmllex.ErrorToken {
 			return found
-		case htmllex.StartTagToken:
-			inStyle = strings.EqualFold(string(l.Text()), "style")
-		case htmllex.EndTagToken:
-			inStyle = false
-		case htmllex.TextToken:
-			if inStyle {
-				end := in.Offset()
-				found = append(found, tagURL{"style", end - len(text), end})
-			}
 		}
-		if key := strings.ToLower(string(l.AttrKey())); tt == htmllex.AttributeToken && slices.Contains(urlAttributes, key) {
+		if key := strings.ToLower(string(l.AttrKey())); tt == htmllex.AttributeToken && (key == "src" || key == "href") {
 			// An attribute's token ends with its value, where the input now
 			// is. The tokens leave out some spaces, so their lengths do not
 			// add up to it.
 			if value := l.AttrVal(); len(value) > 0 {
 				end := in.Offset()
-				found = append(found, tagURL{key, end - len(value), end})
+				found = append(found, [2]int{end - len(value), end})
 			}
 		}
 	}

@@ -219,6 +219,7 @@ func TestBuild_Base(t *testing.T) {
 			style, _ := readHashed(t, out, "src/style.css")
 			at := regexp.QuoteMeta(base)
 			assert.Contains(t, string(page), `<link rel="icon" href="`+base+`favicon.svg">`, "a root-relative URL of the page's own")
+			assert.FileExists(t, filepath.Join(out, "favicon.svg"))
 			assert.Contains(t, string(page), `<link rel="stylesheet" href="`+base+style+`">`, "a style sheet the page links")
 			assert.Contains(t, string(page), `<script type="module" src="`+base+script+`">`, "the entry's file")
 			assert.Regexp(t, `"greet":"`+at+`udone/npm/[0-9a-f]{8}/greet/1\.0\.0/index\.js"`, string(page), "the import map")
@@ -1402,48 +1403,53 @@ func TestBuild_PackageSheetFaces(t *testing.T) {
 	}
 }
 
-// Every URL of a page from the root of the host starts with the base, those
-// of images and inline CSS too; what is no such URL stays.
-func TestBuiltPage_Base(t *testing.T) {
-	tests := map[string]struct{ page, want string }{
-		"the home page":           {page: `<a href="/">Home</a>`, want: `<a href="/app/">Home</a>`},
-		"a poster":                {page: `<video poster="/p.png">`, want: `<video poster="/app/p.png">`},
-		"a srcset":                {page: `<img srcset="/a.png 1x, /b.png 2x, c.png 3x">`, want: `<img srcset="/app/a.png 1x, /app/b.png 2x, c.png 3x">`},
-		"a data: URL in a srcset": {page: `<img srcset="data:image/jpeg;base64,/9j/4AAQ 1x">`, want: `<img srcset="data:image/jpeg;base64,/9j/4AAQ 1x">`},
-		"another host":            {page: `<img srcset="//cdn.test/a.png 1x" src="//cdn.test/a.png">`, want: `<img srcset="//cdn.test/a.png 1x" src="//cdn.test/a.png">`},
-		"a style attribute":       {page: `<div style="background: url(/a.png)">`, want: `<div style="background: url(/app/a.png)">`},
-		"a style element":         {page: `<style>p { background: url('/a.png') } q { mask: url(#m) }</style>`, want: `<style>p { background: url('/app/a.png') } q { mask: url(#m) }</style>`},
-		"text that reads as CSS":  {page: `<p>url(/a.png)</p>`, want: `<p>url(/a.png)</p>`},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			got, err := builtPage("<!-- importmap -->"+tt.page, "", nil, "/app/")
+// / alone is the app's home below a base, but stays the root for ./: a page
+// with <base href="/"> means it.
+func TestBuiltPage_Home(t *testing.T) {
+	for base, want := range map[string]string{"/": "/", "/app/": "/app/", "./": "/"} {
+		got, err := builtPage(`<!-- importmap --><a href="/">Home</a>`, "", nil, base)
 
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-		})
+		require.NoError(t, err)
+		assert.Equal(t, `<a href="`+want+`">Home</a>`, got, base)
 	}
 }
 
-// A style sheet does not know the path the app is served at, so its URL of a
-// file of the app from the root is written relative to the sheet.
-func TestBuild_SheetRootURL(t *testing.T) {
+// What names a file from the root where build does not put the base stays as
+// written, its file in the output, and build says so, unless the base is /.
+func TestBuild_BaseNotApplied(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
-	app := testBuildApp(t, map[string]string{
-		"index.html":    testPage,
-		"hero.png":      "png",
-		"src/main.tsx":  `import "./index.css";`,
-		"src/index.css": `body { background: url(/hero.png) } p { background: url("/of-the-host.png") }`,
-	})
-	out := filepath.Join(app, "dist")
+	tests := map[string]struct {
+		page, css string
+		want      string // in the one warning
+	}{
+		"a srcset":            {page: `<img srcset="/a.png 1x,/hero.png 2x">`, want: "index.html names a file from the root"},
+		"a poster":            {page: `<video poster="/hero.png"></video>`, want: "index.html names a file from the root"},
+		"a style":             {page: `<div style="background:url(&quot;/hero.png&quot;)"></div>`, want: "index.html names a file from the root"},
+		"a sheet":             {css: `p { background: url("/hero.png") }`, want: "src/style.css names a file from the root"},
+		"a sheet, from there": {css: `p { background: url(../hero.png) }`},
+		"src, which gets it":  {page: `<img src="/hero.png">`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := testBuildApp(t, map[string]string{
+				"index.html": testPage + tt.page, "hero.png": "png", "src/main.tsx": `console.log(1);`, "src/style.css": tt.css + ` b { color: red }`,
+			})
+			for _, base := range []string{"/app/", "/"} {
+				out := filepath.Join(t.TempDir(), "dist")
 
-	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
+				warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, base, false, nil, nil)
 
-	_, css := readHashed(t, out, "src/index.css")
-	assert.Regexp(t, `url\("?\.\./hero\.png"?\)`, css)
-	assert.Contains(t, css, "/of-the-host.png")
-	assert.FileExists(t, filepath.Join(out, "hero.png"))
+				require.NoError(t, err)
+				assert.FileExists(t, filepath.Join(out, "hero.png"), base)
+				if base == "/" || tt.want == "" {
+					assert.Empty(t, warnings, base)
+				} else if assert.Len(t, warnings, 1) {
+					assert.Contains(t, warnings[0], tt.want)
+				}
+			}
+		})
+	}
 }
 
 // The app's import of a package's style sheet is a link in index.html, in its
