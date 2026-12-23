@@ -1,7 +1,8 @@
 // Command udonels holds what udone does with TypeScript's own compiler,
 // which it embeds: udone check runs it, and so does udone dev to print the
-// type errors, an editor runs it with no command as its language server, and
-// udonels doc prints a package's types and JSDoc. It is a binary of its own
+// type errors, an editor runs it with no command as its language server,
+// udonels doc prints a package's types and JSDoc, and udonels fmt, which
+// udone fmt runs, formats the app's files. It is a binary of its own
 // so that udone stays small for those who never check a type. It resolves
 // nothing itself: udone says what the app is, its packages included, as
 // appenv's JSON.
@@ -33,10 +34,15 @@ Usage:
                                the app, over standard input and output
   udonels check [flags] [DIR]  print the app's type errors (-baseline widely: and
                                web features beyond it; -browsers: the browsers it needs;
-                               -runs-in: the same in a sentence, as udone dev prints it)
+                               -runs-in: the same in a sentence, as udone dev prints it;
+                               -fmt: and the files whose format udonels fmt would change)
   udonels doc [flags] PACKAGE [SYMBOL]
                                print a package's types and JSDoc, or one export's,
                                in full (a member after a dot, as Box.get)
+  udonels fmt [-check] [PATH...]
+                               format the TypeScript and JavaScript files below each
+                               directory, or each file, in place (-check: list those
+                               whose format differs, and fail); udone fmt runs it
   udonels version              print the release it is of, which udone compares with its own
 
 Run as udone check, it gets the app from udone on its standard input (-env -).
@@ -48,7 +54,8 @@ const envFlagUsage = `"-": the app as udone env writes it, on the standard input
 // version is the release, set when it is built for one, as udone's is.
 var version = "dev"
 
-// Exit statuses: what check found, as go vet's, and a failure to check.
+// Exit statuses: what check or fmt -check found, as go vet's, and a
+// failure to check.
 const (
 	exitFound  = 1
 	exitFailed = 2
@@ -74,12 +81,16 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if len(args) > 0 && args[0] == "doc" {
 		return doc(args[1:], stdin, stdout)
 	}
+	if len(args) > 0 && args[0] == "fmt" {
+		return format(args[1:], stdout, os.Stderr)
+	}
 	if len(args) == 0 || args[0] != "check" {
 		return serve(args, stdin, stdout) // what an editor starts
 	}
 	set := flag.NewFlagSet("udonels check", flag.ContinueOnError)
 	set.SetOutput(os.Stderr) // the flags' own messages
 	browsers := set.Bool("browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+	formatToo := set.Bool("fmt", false, "also report each file of src whose format udonels fmt would change, at the first line it would")
 	runsIn := set.Bool("runs-in", false, `also print, as the last line, the browsers that run the app, as "Runs in Chrome 111, Safari 16.4", as udone dev prints them`)
 	baselineFlag := set.String("baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	envFile := set.String("env", "", envFlagUsage)
@@ -106,7 +117,7 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if err != nil {
 		return exitFailed, err
 	}
-	found, err := run(ctx, env, target, *browsers, *runsIn, stdout)
+	found, err := run(ctx, env, target, *browsers, *runsIn, *formatToo, stdout)
 	switch {
 	case err != nil:
 		return exitFailed, err
@@ -240,7 +251,7 @@ func readEnv(ctx context.Context, file, dir string, webFeatures bool, stdin io.R
 // run checks the app and prints what it found, with the uses beyond target
 // when it is not nil, then the browsers it needs, as a table when browsers
 // and as a sentence when runsIn; found is whether it found anything to fix.
-func run(ctx context.Context, env appenv.Env, target *baseline.Target, browsers, runsIn bool, stdout io.Writer) (found bool, err error) {
+func run(ctx context.Context, env appenv.Env, target *baseline.Target, browsers, runsIn, formatToo bool, stdout io.Writer) (found bool, err error) {
 	var data *baseline.Data
 	if target != nil || browsers || runsIn {
 		if env.WebFeatures == "" {
@@ -260,6 +271,13 @@ func run(ctx context.Context, env appenv.Env, target *baseline.Target, browsers,
 	lines := result.Errors
 	if target != nil {
 		lines = append(lines, data.Violations(*target, result.Uses)...)
+	}
+	if formatToo {
+		differ, err := unformatted(env.App, os.Stderr)
+		if err != nil {
+			return false, err
+		}
+		lines = append(lines, differ...)
 	}
 	var out strings.Builder
 	for _, line := range lines {

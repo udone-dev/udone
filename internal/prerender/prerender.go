@@ -65,9 +65,11 @@ type Report struct {
 
 // takeOverScript removes what was prerendered into an element once the app
 // adds to it what it draws, before the browser paints: Solid's render, for
-// one, adds to an element rather than draw in place of what it holds. It
-// runs before the app's own scripts.
-const takeOverScript = `for (const el of document.querySelectorAll("[data-udone-prerendered]")) {
+// one, adds to an element rather than draw in place of what it holds. An
+// element of the head goes once the app adds one of its kind, as React does;
+// one the app takes for its own, as Solid's useHead does, stays. It runs
+// before the app's own scripts.
+const takeOverScript = `for (const el of document.querySelectorAll("body [data-udone-prerendered]")) {
   el.removeAttribute("data-udone-prerendered");
   const prerendered = [...el.childNodes];
   const o = new MutationObserver((records) => {
@@ -76,6 +78,21 @@ const takeOverScript = `for (const el of document.querySelectorAll("[data-udone-
     for (const n of prerendered) if (n.parentNode === el) n.remove();
   });
   o.observe(el, { childList: true });
+}
+const written = new Set(document.head.querySelectorAll("[data-udone-prerendered]"));
+if (written.size > 0) {
+  const kind = (el) => [el.localName, ...["name", "property", "http-equiv", "rel", "hreflang", "type", "media", "sizes"].map((a) => el.getAttribute(a))].join("\n");
+  for (const el of written) el.removeAttribute("data-udone-prerendered");
+  const o = new MutationObserver((records) => {
+    const added = new Set(records.flatMap((r) => [...r.addedNodes]).filter((n) => n instanceof Element && !written.has(n)).map(kind));
+    for (const el of written) {
+      if (!added.has(kind(el))) continue;
+      written.delete(el);
+      el.remove();
+    }
+    if (written.size === 0) o.disconnect();
+  });
+  o.observe(document.head, { childList: true });
 }
 `
 
@@ -140,6 +157,12 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	rep.Warnings = append(rep.Warnings, crawlWarnings...)
+	for i := range results {
+		c := &results[i]
+		for _, element := range c.result.rendered.dropLocal(ln.Addr().String()) {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
+		}
+	}
 	return rep, write(o, s, results, &rep)
 }
 
@@ -253,15 +276,14 @@ func below(root string, h http.Handler) http.Handler {
 // write writes each page that rendered into its file, and each that did not
 // as it was built, with a warning.
 func write(o Options, s shell, results []crawled, rep *Report) error {
-	takeOver, takeOverURL := "", ""
-	if !o.RendersInPlace {
-		sum := sha256.Sum256([]byte(takeOverScript))
-		takeOver = "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
-		// Below the base, as the build's URLs: from a path, as a host may
-		// answer with the page at / for a page deeper down; from ./,
-		// relative to the output (see fromPage).
-		takeOverURL = o.Base + takeOver
-	}
+	s.inPlace = o.RendersInPlace
+	sum := sha256.Sum256([]byte(takeOverScript))
+	takeOver := "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
+	// Below the base, as the build's URLs: from a path, as a host may
+	// answer with the page at / for a page deeper down; from ./,
+	// relative to the output (see fromPage).
+	takeOverURL := o.Base + takeOver
+	takesOver := false // whether a page has the script
 	for _, c := range results {
 		file, depth, err := outputFile(c.path)
 		if err != nil {
@@ -278,15 +300,20 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 			r = c.result.rendered
 			rep.Rendered++
 		}
+		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
+		}
+		page := s.write(depth, r, takeOverURL)
+		takesOver = takesOver || strings.Contains(page, takeOver)
 		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(s.write(depth, r, takeOverURL)), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(page), 0o644); err != nil {
 			return err
 		}
 	}
-	if takeOver == "" || rep.Rendered == 0 {
+	if !takesOver {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Join(o.OutDir, "udone"), 0o755); err != nil {

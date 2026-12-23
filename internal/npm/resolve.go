@@ -1,0 +1,607 @@
+package npm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+)
+
+// A resolution chooses one version for each name: the browser's import map
+// has one URL for a name, and Fetch unpacks one. It walks what the
+// requirements reach, with every range that is asked of a name, and walks
+// again until the versions chosen ask for nothing else (#301).
+
+// document is what the registry says of a package, of it what resolving
+// reads.
+type document struct {
+	Tags     map[string]string     `json:"dist-tags"`
+	Versions map[string]*published `json:"versions"`
+	Time     loose[string]         `json:"time"`
+}
+
+// published is one version in a document. Old ones hold fields of another
+// shape than npm writes today, which loose and texts read as empty.
+type published struct {
+	Dist struct {
+		Tarball   string `json:"tarball"`
+		Integrity string `json:"integrity"`
+	} `json:"dist"`
+	Dependencies         loose[string] `json:"dependencies"`
+	OptionalDependencies loose[string] `json:"optionalDependencies"`
+	PeerDependencies     loose[string] `json:"peerDependencies"`
+	PeerMeta             loose[struct {
+		Optional bool `json:"optional"`
+	}] `json:"peerDependenciesMeta"`
+	Bundled          texts           `json:"bundleDependencies"`
+	BundledToo       texts           `json:"bundledDependencies"` // npm takes both spellings
+	OS               texts           `json:"os"`
+	CPU              texts           `json:"cpu"`
+	Scripts          loose[string]   `json:"scripts"`
+	HasInstallScript bool            `json:"hasInstallScript"` // in place of Scripts in the short document
+	Bin              json.RawMessage `json:"bin"`
+	Deprecated       json.RawMessage `json:"deprecated"` // a message, or false
+}
+
+// loose is a map whose entries of another type are left out.
+type loose[T any] map[string]T
+
+func (l *loose[T]) UnmarshalJSON(data []byte) error {
+	*l = nil
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(data, &entries) != nil {
+		return nil // no map, as "" or [] of some old packages: it says nothing
+	}
+	*l = loose[T]{}
+	for key, raw := range entries {
+		var value T
+		if json.Unmarshal(raw, &value) == nil {
+			(*l)[key] = value
+		}
+	}
+	return nil
+}
+
+// texts is a list of strings, or one string for a list of it.
+type texts []string
+
+func (t *texts) UnmarshalJSON(data []byte) error {
+	*t = nil
+	var one string
+	if json.Unmarshal(data, &one) == nil {
+		if one != "" {
+			*t = texts{one}
+		}
+		return nil
+	}
+	var many []string
+	if json.Unmarshal(data, &many) == nil {
+		*t = many
+	}
+	return nil // true, as bundleDependencies may be, names none
+}
+
+// wanted is a range asked of a package.
+type wanted struct {
+	name  string // the package's name in the registry
+	text  string // the range as written
+	by    string // "package.json", or the name@version that asks
+	kind  askKind
+	takes versionRange // nil for a tag
+}
+
+type askKind int
+
+const (
+	asDependency   askKind = iota
+	asOptional             // of optionalDependencies
+	asPeer                 // of peerDependencies: resolved like a dependency
+	asOptionalPeer         // only of a package that something else asks for
+)
+
+func (a wanted) peer() bool { return a.kind == asPeer || a.kind == asOptionalPeer }
+
+// soft reports whether another version than a asks for is let pass: for a
+// peer, which peerWarnings tells of, and for a package of types, which no
+// browser loads.
+func (a wanted) soft() bool { return a.peer() || strings.HasPrefix(a.by, "@types/") }
+
+// newAsk reads a range as a dependency's value has it.
+func newAsk(name, text, by string, kind askKind) wanted {
+	text = strings.TrimSpace(text)
+	a := wanted{name: name, text: text, by: by, kind: kind}
+	if takes, ok := parseRange(text); ok {
+		a.takes = takes
+	}
+	return a
+}
+
+// any reports whether a takes whatever version is the latest.
+func (a wanted) any() bool { return a.text == "" || a.text == "*" }
+
+// edge is a dependency of a version: the name it is imported by, and what is
+// asked.
+type edge struct {
+	key string
+	ask wanted
+}
+
+// edges are the dependencies of name@version, by key.
+func (p *published) edges(name, version string) ([]edge, error) {
+	by := name + "@" + version
+	var all []edge
+	add := func(key, value string, kind askKind) error {
+		target, text := key, value
+		if alias, ok := strings.CutPrefix(value, "npm:"); ok {
+			target, text = alias, "*"
+			if n, r, ok := splitNameAt(alias); ok {
+				target, text = n, r
+			}
+		}
+		switch {
+		case strings.HasPrefix(text, "file:"), strings.HasPrefix(text, "link:"):
+			return nil // of the author's machine
+		case strings.Contains(text, "://"), strings.HasPrefix(text, "git"), strings.Contains(text, "/"):
+			return fmt.Errorf("%s depends on %s at %q, which is not in the npm registry", by, key, text)
+		}
+		all = append(all, edge{key: key, ask: newAsk(target, text, by, kind)})
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, bundled := range slices.Concat(p.Bundled, p.BundledToo) {
+		seen[bundled] = true // in the package's own archive
+	}
+	for _, list := range []struct {
+		deps loose[string]
+		kind askKind
+	}{{p.OptionalDependencies, asOptional}, {p.Dependencies, asDependency}, {p.PeerDependencies, asPeer}} {
+		for _, key := range slices.Sorted(maps.Keys(list.deps)) {
+			if seen[key] {
+				continue // npm lists an optional dependency among the others too
+			}
+			seen[key] = true
+			kind := list.kind
+			if kind == asPeer && p.PeerMeta[key].Optional {
+				kind = asOptionalPeer
+			}
+			if err := add(key, list.deps[key], kind); err != nil {
+				return nil, err
+			}
+		}
+	}
+	slices.SortFunc(all, func(a, b edge) int { return strings.Compare(a.key, b.key) })
+	return all, nil
+}
+
+// resolving is one run of a resolution.
+type resolving struct {
+	fetch     func(ctx context.Context, name string) (*document, error)
+	documents map[string]*document
+	pinned    map[string]pin // the locked versions, by name
+	before    time.Time      // versions published later are ignored, unless pinned; zero for none
+}
+
+// pin is a version that js.lock has, and the hash of its archive there.
+type pin struct{ version, integrity string }
+
+// choice is the version chosen for a name.
+type choice struct {
+	version string
+	info    *published
+	edges   []edge
+	// refused are asks the version does not satisfy.
+	refused []wanted
+}
+
+// maxWalks bounds the walks. Each takes the versions the last one's ranges
+// lead to, so a few settle all but packages whose versions exclude each other
+// in a circle.
+const maxWalks = 50
+
+// run resolves roots.
+func (r *resolving) run(ctx context.Context, roots []wanted) (map[string]*choice, error) {
+	asked := map[string][]wanted{}
+	for range maxWalks {
+		chosen, next, err := r.walk(ctx, roots, asked)
+		if err != nil {
+			return nil, err
+		}
+		if maps.EqualFunc(asked, next, func(a, b []wanted) bool { return slices.EqualFunc(a, b, sameAsk) }) {
+			return chosen, conflicts(chosen, asked)
+		}
+		asked = next
+	}
+	return nil, errors.New("no set of versions settles: each choice asks for another; pin one of the packages in package.json")
+}
+
+func sameAsk(a, b wanted) bool {
+	return a.name == b.name && a.text == b.text && a.by == b.by && a.kind == b.kind
+}
+
+// walk visits what roots reach, choosing each name's version by the ranges
+// asked of it, in the last walk or before it is reached in this one, and
+// gives the choices and what they ask, by name.
+func (r *resolving) walk(ctx context.Context, roots []wanted, asked map[string][]wanted) (map[string]*choice, map[string][]wanted, error) {
+	chosen, next := map[string]*choice{}, map[string][]wanted{}
+	var optionalPeers []wanted
+	for level := roots; len(level) > 0; {
+		var names []string
+		for _, a := range level {
+			next[a.name] = append(next[a.name], a)
+			if chosen[a.name] == nil && !slices.Contains(names, a.name) {
+				names = append(names, a.name)
+			}
+		}
+		if err := r.load(ctx, names); err != nil {
+			return nil, nil, err
+		}
+		level = nil
+		for _, name := range names {
+			asks := asked[name]
+			if len(asks) == 0 {
+				asks = next[name]
+			}
+			c, err := r.choose(name, asks)
+			if err != nil {
+				return nil, nil, err
+			}
+			chosen[name] = c
+			for _, e := range c.edges {
+				if e.ask.kind == asOptionalPeer {
+					optionalPeers = append(optionalPeers, e.ask)
+				} else {
+					level = append(level, e.ask)
+				}
+			}
+		}
+	}
+	for _, a := range optionalPeers {
+		if chosen[a.name] != nil {
+			next[a.name] = append(next[a.name], a)
+		}
+	}
+	return chosen, next, nil
+}
+
+// load fetches the documents of names not fetched yet.
+func (r *resolving) load(ctx context.Context, names []string) error {
+	fetched := make([]*document, len(names))
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(8)
+	for i, name := range names {
+		if r.documents[name] != nil {
+			continue
+		}
+		group.Go(func() (err error) {
+			fetched[i], err = r.fetch(ctx, name)
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	for i, d := range fetched {
+		if d != nil {
+			r.documents[names[i]] = d
+		}
+	}
+	return nil
+}
+
+// choose picks the version of name for asks: one that satisfies all, or, when
+// there is none, one that satisfies all but the soft ones, or the first ask.
+func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
+	d := r.documents[name]
+	version, ok := r.best(name, d, asks)
+	all := ok
+	if !ok {
+		version, ok = r.best(name, d, slices.DeleteFunc(slices.Clone(asks), wanted.soft))
+	}
+	for i := 0; !ok && i < len(asks); i++ {
+		version, ok = r.best(name, d, asks[i:i+1])
+	}
+	if !ok {
+		return nil, r.unmatched(name, d, asks[0])
+	}
+	c := &choice{version: version, info: d.Versions[version]}
+	for _, a := range asks {
+		// Where best took a version for all, it may be one before a tag's that is
+		// too new, which is no conflict.
+		if !all && !d.takes(a, version) {
+			c.refused = append(c.refused, a)
+		}
+	}
+	// A version never changes once published, so another hash than the locked
+	// one is of an archive someone put in its place.
+	if locked := r.pinned[name]; locked.version == version && locked.integrity != "" && locked.integrity != c.info.Dist.Integrity {
+		return nil, fmt.Errorf("%s@%s: the registry gives the integrity %q, but js.lock has %q: its archive is not the one that was locked; if you trust the new one, run udone tidy -u", name, version, c.info.Dist.Integrity, locked.integrity)
+	}
+	var err error
+	c.edges, err = c.info.edges(name, version)
+	return c, err
+}
+
+// unmatched is the error of an ask that no version of name satisfies.
+func (r *resolving) unmatched(name string, d *document, a wanted) error {
+	for version := range d.Versions {
+		if d.takes(a, version) {
+			return fmt.Errorf("%s asks for %s@%s, whose versions were all published after %s: wait, or set -min-age lower", a.by, name, a.text, r.before.Format(time.DateOnly))
+		}
+	}
+	return fmt.Errorf("%s asks for %s@%s, which no version satisfies", a.by, name, a.text)
+}
+
+// takes reports whether a takes the version.
+func (d *document) takes(a wanted, version string) bool {
+	if a.takes == nil {
+		return d.Tags[a.text] == version
+	}
+	if a.any() && d.Tags["latest"] == version {
+		return true // even a prerelease, if that is all there is
+	}
+	v, ok := parseRelease(version)
+	return ok && a.takes.allows(v)
+}
+
+// best is the version that satisfies all of asks: the pinned one, or the one
+// tagged latest, or the newest.
+func (r *resolving) best(name string, d *document, asks []wanted) (string, bool) {
+	if len(asks) == 0 {
+		return "", false
+	}
+	all := func(version string) bool {
+		return d.Versions[version] != nil && !slices.ContainsFunc(asks, func(a wanted) bool { return !d.takes(a, version) })
+	}
+	if pinned := r.pinned[name].version; pinned != "" && all(pinned) {
+		return pinned, true
+	}
+	if latest := d.Tags["latest"]; all(latest) && r.old(d, latest) {
+		return latest, true
+	}
+	if version, ok := r.newest(d, all); ok {
+		return version, true
+	}
+	// A tag, or * where all are prereleases, whose version is too new: the
+	// newest before it, as npm does.
+	for _, a := range asks {
+		tag := a.text
+		if a.any() {
+			tag = "latest"
+		} else if a.takes != nil {
+			continue
+		}
+		tagged, ok := parseRelease(d.Tags[tag])
+		if !ok || r.old(d, d.Tags[tag]) {
+			continue
+		}
+		rest := slices.DeleteFunc(slices.Clone(asks), func(b wanted) bool { return b.text == a.text })
+		return r.newest(d, func(version string) bool {
+			v, ok := parseRelease(version)
+			return ok && v.compare(tagged) <= 0 && (len(v.prerelease) == 0 || v.version == tagged.version) &&
+				!slices.ContainsFunc(rest, func(a wanted) bool { return !d.takes(a, version) })
+		})
+	}
+	return "", false
+}
+
+// newest is the newest version that fits and is old enough.
+func (r *resolving) newest(d *document, fits func(string) bool) (string, bool) {
+	var best release
+	found := ""
+	for version, info := range d.Versions {
+		v, ok := parseRelease(version)
+		if info == nil || !ok || !fits(version) || !r.old(d, version) {
+			continue
+		}
+		if order := v.compare(best); found == "" || order > 0 || order == 0 && version > found {
+			best, found = v, version
+		}
+	}
+	return found, found != ""
+}
+
+// old reports whether the version was published before r.before.
+func (r *resolving) old(d *document, version string) bool {
+	if r.before.IsZero() {
+		return true
+	}
+	published, err := time.Parse(time.RFC3339, d.Time[version])
+	return err != nil || !published.After(r.before)
+}
+
+// conflicts is the error for the names that no single version satisfies, with
+// who asks for what. A soft ask is none, nor is a package of types.
+func conflicts(chosen map[string]*choice, asked map[string][]wanted) error {
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(chosen)) {
+		hard := slices.ContainsFunc(chosen[name].refused, func(a wanted) bool { return !a.soft() })
+		if !hard || types(Package{Name: name}) {
+			continue
+		}
+		var by []string
+		for _, a := range asked[name] {
+			if !a.soft() {
+				by = append(by, fmt.Sprintf("  %s asks for %s", a.by, a.text))
+			}
+		}
+		errs = append(errs, fmt.Errorf("no version of %s satisfies all that ask for it, and udone has one version of each package:\n%s", name, strings.Join(by, "\n")))
+	}
+	return errors.Join(errs...)
+}
+
+// peerWarnings says which chosen versions a package's peerDependencies do not
+// take, as npm warns with --legacy-peer-deps: many such pairs work.
+func peerWarnings(chosen map[string]*choice) []string {
+	var warnings []string
+	for _, name := range slices.Sorted(maps.Keys(chosen)) {
+		for _, a := range chosen[name].refused {
+			if a.peer() && !types(Package{Name: name}) {
+				warnings = append(warnings, fmt.Sprintf("%s has the peer dependency %s@%s, but the app has %s", a.by, name, a.text, chosen[name].version))
+			}
+		}
+	}
+	return warnings
+}
+
+// lock is js.lock for the choices, and the packages in it.
+func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries Registries) ([]Package, []byte, error) {
+	file := lockFile{Specifiers: map[string]string{}, NPM: map[string]lockPackage{}}
+	for _, a := range roots {
+		file.Specifiers["npm:"+a.name+"@"+specifierRange(a.text)] = chosen[a.name].version
+	}
+	reached := map[string]bool{}
+	var packages []Package
+	for _, name := range slices.Sorted(maps.Keys(chosen)) {
+		c := chosen[name]
+		id := name + "@" + c.version
+		reached[id] = true
+		p := lockPackage{
+			OS: c.info.OS, CPU: c.info.CPU,
+			Deprecated: len(c.info.Deprecated) > 0 && !slices.Contains([]string{"false", "null", `""`}, string(c.info.Deprecated)),
+			Bin:        len(c.info.Bin) > 0 && string(c.info.Bin) != "null",
+			Scripts:    c.info.HasInstallScript,
+		}
+		for _, script := range []string{"preinstall", "install", "postinstall"} {
+			p.Scripts = p.Scripts || c.info.Scripts[script] != ""
+		}
+		if c.info.Dist.Integrity != "" {
+			p.Integrity = &c.info.Dist.Integrity
+		}
+		if registries.of(name) != registries.NPM {
+			p.Tarball = &c.info.Dist.Tarball // that of npm's follows from the name and version
+		}
+		for _, e := range c.edges {
+			target := chosen[e.ask.name]
+			if target == nil {
+				continue // an optional peer that nothing brings
+			}
+			dep := e.key + "@" + target.version
+			if e.key != e.ask.name {
+				dep = e.key + "@npm:" + e.ask.name + "@" + target.version
+			}
+			if e.ask.kind == asOptional {
+				p.OptionalDependencies = append(p.OptionalDependencies, dep)
+			} else {
+				p.Dependencies = append(p.Dependencies, dep)
+			}
+			if e.ask.kind == asOptionalPeer {
+				p.OptionalPeers = append(p.OptionalPeers, dep)
+			}
+		}
+		file.NPM[id] = p
+		pkg := Package{ID: id, Name: name, Version: c.version}
+		pkg.Dist.Tarball, pkg.Dist.Integrity = c.info.Dist.Tarball, c.info.Dist.Integrity
+		packages = append(packages, pkg)
+	}
+	printed, ok := printLock(file, reached)
+	if !ok {
+		for _, p := range packages {
+			if p.Dist.Integrity != "" && !sha512Integrity.MatchString(p.Dist.Integrity) {
+				return nil, nil, fmt.Errorf("%s: unsupported integrity %q", p.ID, p.Dist.Integrity)
+			}
+		}
+		return nil, nil, errors.New("the lock cannot be written")
+	}
+	slices.SortFunc(packages, func(a, b Package) int { return strings.Compare(a.ID, b.ID) })
+	return packages, []byte(printed), nil
+}
+
+// specifierRange is a range as js.lock has it: the common forms as
+// normalizeRange writes them, any other as package.json does.
+func specifierRange(text string) string {
+	if normalized, ok := normalizeRange(text); ok {
+		return normalized
+	}
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// lockedVersions are the versions in a lock, by name. Of a name with several,
+// as an older udone's lock may have of types, there is none.
+func lockedVersions(lock []byte) (map[string]pin, error) {
+	if lock == nil {
+		return nil, nil
+	}
+	var file lockFile
+	if err := json.Unmarshal(lock, &file); err != nil {
+		return nil, fmt.Errorf("js.lock: %w", err)
+	}
+	if file.Version != "5" {
+		return nil, fmt.Errorf("js.lock: unsupported version %q", file.Version)
+	}
+	versions := map[string]pin{}
+	for id, p := range file.NPM {
+		name, version, ok := splitNameAt(id)
+		if !ok {
+			return nil, fmt.Errorf("js.lock: %q is not name@version", id)
+		}
+		version, _, _ = strings.Cut(version, "_") // the versions of its peers, which older ones have
+		locked := pin{version: version}
+		if p.Integrity != nil {
+			locked.integrity = *p.Integrity
+		}
+		if other, ok := versions[name]; ok && other != locked {
+			locked = pin{}
+		}
+		versions[name] = locked
+	}
+	return versions, nil
+}
+
+// resolveNew resolves reqs from the registries, keeping the versions of lock
+// that still fit.
+func (c *Client) resolveNew(ctx context.Context, reqs []string, lock []byte) ([]Package, []byte, error) {
+	pinned, err := lockedVersions(lock)
+	if err != nil {
+		return nil, nil, err
+	}
+	accept := "application/vnd.npm.install-v1+json"
+	r := &resolving{documents: map[string]*document{}, pinned: pinned}
+	if c.minAge > 0 {
+		r.before = time.Now().Add(-c.minAge)
+		accept = "application/json" // only the full document has publish times
+	}
+	r.fetch = func(ctx context.Context, name string) (*document, error) {
+		body, err := c.get(ctx, c.registries.of(name)+url.PathEscape(name), accept)
+		if err != nil {
+			return nil, notOnNPM(name, err)
+		}
+		var d document
+		if err := json.Unmarshal(body, &d); err != nil {
+			return nil, fmt.Errorf("%s: the registry's document: %w", name, err)
+		}
+		return &d, nil
+	}
+	roots, err := rootsOf(reqs)
+	if err != nil {
+		return nil, nil, err
+	}
+	chosen, err := r.run(ctx, roots)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, warning := range peerWarnings(chosen) {
+		c.log.Warn(warning)
+	}
+	c.log.Info("resolved", "packages", len(chosen), "documents", len(r.documents))
+	return r.lock(roots, chosen, c.registries)
+}
+
+// rootsOf reads the requirements of package.json, "name@range" each.
+func rootsOf(reqs []string) ([]wanted, error) {
+	var roots []wanted
+	for _, req := range reqs {
+		name, text, ok := splitNameAt(req)
+		if !ok {
+			return nil, fmt.Errorf("%s: expected name@range", req)
+		}
+		roots = append(roots, newAsk(name, text, "package.json", asDependency))
+	}
+	return roots, nil
+}

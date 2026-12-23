@@ -6,7 +6,8 @@
 //	udone dev [flags] [DIR]    serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone check [flags] [DIR]  check types and web features with udonels
+//	udone check [flags] [DIR]  check types, web features and format with udonels
+//	udone fmt [-check] [PATH...]  format TypeScript and JavaScript with udonels, as gofmt does
 //	udone test [flags] [DIR] [FILE...]
 //	                           run the app's tests in a headless browser
 //	udone shot [flags] [DIR] [ROUTE...]  write a PNG of each route, as a headless browser shows it
@@ -120,8 +121,13 @@ The app:
                        lit or vanilla)
   dev [flags] [DIR]    serve the app for development
   build [flags] [DIR]  write static files for production
-  check [flags] [DIR]  report the app's type errors (-baseline widely: and
-                       web features beyond it; -browsers: the browsers it needs)
+  check [flags] [DIR]  report the app's type errors and the files udone fmt
+                       would change (-fmt=false: not those; -baseline widely:
+                       and web features beyond it; -browsers: the browsers it
+                       needs)
+  fmt [-check] [PATH...]
+                       format the app's TypeScript and JavaScript in place, as
+                       gofmt formats Go (-check: list what differs, and fail)
   test [flags] [DIR] [FILE...]
                        run the app's tests, or those of each FILE, in a
                        headless browser
@@ -146,7 +152,7 @@ For editors and tools:
   env [flags] [DIR]    print the app as appenv JSON for udonels and other tools,
                        fetching its packages
 
-Flags of every command but upgrade and version:
+Flags of every command but fmt, upgrade and version:
 ` + flags.String() + `
 Environment:
   UDONE_CACHE    the cache directory, where -cache is not given
@@ -161,6 +167,18 @@ docs.example.com. dev, build and shot take one page, as DIR/docs.index.html,
 in place of DIR.
 Run "udone <command> -h" for a command's own flags. Docs: https://docs.udone.dev
 `
+}
+
+// defaultCache is the cache directory where -cache is not given: UDONE_CACHE,
+// or udone in the user cache directory.
+func defaultCache() string {
+	if dir := os.Getenv("UDONE_CACHE"); dir != "" {
+		return dir
+	}
+	if dir, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(dir, "udone")
+	}
+	return ""
 }
 
 // commonFlags defines the flags every command of an app takes on set.
@@ -180,8 +198,9 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
-	inspect                                                bool
+	inspect, fmt                                           bool
 	tests                                                  []string // the test files udone test names, if any
+	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
 	shot                                                   shotConfig
 	bench                                                  benchConfig
 }
@@ -237,9 +256,12 @@ func cli(args []string) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if cfg.command == "upgrade" {
+	switch cfg.command {
+	case "upgrade":
 		err = upgradeSelf(ctx, os.Getenv("UDONE_VERSION"))
-	} else {
+	case "fmt":
+		err = runFmt(ctx, cfg)
+	default:
 		err = run(ctx, cfg, log)
 	}
 	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) || errors.Is(err, testrun.ErrFailed) {
@@ -343,6 +365,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		}
 		return config{command: "upgrade"}, nil
 	}
+	if cfg.command == "fmt" {
+		return config{command: "fmt", fmtArgs: args[1:], cache: defaultCache()}, nil
+	}
 	if cfg.command == "update" { // either may be meant
 		return config{}, errors.New("udone: there is no update command. Did you mean:\n  udone upgrade   to upgrade udone itself\n  udone tidy -u   to update your app's packages")
 	}
@@ -350,12 +375,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage(), "\n"))
 	}
 
-	cacheDefault := os.Getenv("UDONE_CACHE")
-	if cacheDefault == "" {
-		if dir, err := os.UserCacheDir(); err == nil {
-			cacheDefault = filepath.Join(dir, "udone")
-		}
-	}
+	cacheDefault := defaultCache()
 	// The command's own flags, which its -h lists; the common ones are in
 	// udone's help.
 	own := flag.NewFlagSet("udone "+cfg.command, flag.ContinueOnError)
@@ -367,6 +387,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 		own.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
+		own.BoolVar(&cfg.fmt, "fmt", true, "also report each file of src whose format udone fmt would change")
 		own.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 		own.StringVar(&cfg.baseline, "baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	case "test":
@@ -859,6 +880,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		var args []string
+		if cfg.fmt {
+			args = append(args, "-fmt")
+		}
 		if cfg.browsers {
 			args = append(args, "-browsers")
 		}

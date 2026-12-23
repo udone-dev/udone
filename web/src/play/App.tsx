@@ -255,8 +255,8 @@ export default function App() {
         const initial = shared.active && Object.hasOwn(shared.files, shared.active)
           ? shared.active
           : Object.hasOwn(shared.files, defaultOpenFile)
-            ? defaultOpenFile
-            : Object.keys(shared.files)[0];
+          ? defaultOpenFile
+          : Object.keys(shared.files)[0];
         setFramework(shared.framework);
         setFiles(shared.files);
         setOpenTabs([initial]);
@@ -366,10 +366,10 @@ export default function App() {
     const starter = normalized.endsWith(".css")
       ? `/* ${normalized} */\n`
       : normalized.endsWith(".json")
-        ? `{}\n`
-        : /\.(tsx|jsx)$/.test(normalized)
-          ? `export function ${ident}() {\n  return <div>${normalized}</div>;\n}\n`
-          : `export {};\n`;
+      ? `{}\n`
+      : /\.(tsx|jsx)$/.test(normalized)
+      ? `export function ${ident}() {\n  return <div>${normalized}</div>;\n}\n`
+      : `export {};\n`;
     const updated = { ...files(), [normalized]: starter };
     setFiles(updated);
     clearShareHash(framework());
@@ -636,343 +636,342 @@ export default function App() {
             </main>
           }
         >
-
-      <main
-        class="workspace"
-        ref={(el) => {
-          workspaceRef = el;
-        }}
-        style={{ "grid-template-columns": gridColumns() }}
-      >
-        <Show when={sidebarOpen()}>
-          <FileTree
-            files={files()}
-            activeFile={activeFile()}
-            projectKey={projectKey()}
-            protectedFiles={PROTECTED_FILES}
-            onSelect={selectFile}
-            onCreate={createFile}
-            onRename={renameFile}
-            onDelete={deleteFile}
-          />
-          <div
-            class="splitter"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize explorer"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              setDragging("sidebar");
+          <main
+            class="workspace"
+            ref={(el) => {
+              workspaceRef = el;
             }}
-          />
-        </Show>
+            style={{ "grid-template-columns": gridColumns() }}
+          >
+            <Show when={sidebarOpen()}>
+              <FileTree
+                files={files()}
+                activeFile={activeFile()}
+                projectKey={projectKey()}
+                protectedFiles={PROTECTED_FILES}
+                onSelect={selectFile}
+                onCreate={createFile}
+                onRename={renameFile}
+                onDelete={deleteFile}
+              />
+              <div
+                class="splitter"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize explorer"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setDragging("sidebar");
+                }}
+              />
+            </Show>
 
-        <section class="pane pane-editor" aria-label="Editor">
-          <div class="pane-bar pane-bar-dark">
-            <button
-              type="button"
-              class="sidebar-icon-btn"
-              title={sidebarOpen() ? "Hide Explorer" : "Show Explorer"}
-              aria-label={sidebarOpen() ? "Hide Explorer" : "Show Explorer"}
-              aria-pressed={sidebarOpen() ? "true" : "false"}
-              onClick={() => setSidebarOpen((v) => !v)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" />
-                <path d="M6 2.5v11" stroke="currentColor" stroke-width="1.3" />
-              </svg>
-            </button>
-            <div class="editor-tabs" role="tablist" aria-label="Open files">
-              <For each={openTabs()}>
-                {(name) => (
-                  <div
-                    role="tab"
-                    tabindex={0}
-                    class="editor-tab"
-                    aria-selected={activeFile() === name ? "true" : "false"}
-                    onClick={() => setActiveFile(name)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setActiveFile(name);
-                      }
-                    }}
-                  >
-                    <span>{name.slice(name.lastIndexOf("/") + 1)}</span>
-                    <Show when={openTabs().length > 1}>
-                      <button
-                        type="button"
-                        class="tab-close"
-                        aria-label={`Close ${name}`}
-                        onClick={(e) => closeTab(name, e)}
-                      >
-                        ×
-                      </button>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </div>
-          </div>
-
-          <div class="breadcrumb-bar">
-            <span class="breadcrumbs">
-              <For each={activeBreadcrumbs()}>
-                {(seg, i) => (
-                  <>
-                    <Show when={i() > 0}>
-                      <span class="crumb-sep">›</span>
-                    </Show>
-                    <span class={i() === activeBreadcrumbs().length - 1 ? "crumb-leaf" : ""}>{seg}</span>
-                  </>
-                )}
-              </For>
-            </span>
-            <span class="crumb-meta">{activeContent().split("\n").length} lines</span>
-          </div>
-
-          <Show when={activeFile() === "package.json"}>
-            <div class="editor-notice">
-              Included in Download ZIP; live preview uses udone&apos;s built-in import maps.
-            </div>
-          </Show>
-
-          <Editor
-            filename={activeFile()}
-            value={activeContent()}
-            projectKey={projectKey()}
-            fileKeys={Object.keys(files()).sort().join("\0")}
-            onChange={updateActiveCode}
-            onRun={() => scheduleCompile(framework(), files(), true)}
-          />
-
-          <div class="status-bar">
-            <span class={`status-dot status-${compileError() ? "error" : status()}`} aria-hidden="true" />
-            <span>{statusText()}</span>
-            <span class="status-hint">Ctrl/Cmd+S to run</span>
-          </div>
-        </section>
-
-        <div
-          class="splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize editor and preview"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            setDragging("split");
-          }}
-        />
-
-        <section class="pane pane-preview" aria-label="Preview and Inspector">
-          <div class="pane-bar pane-bar-light">
-            <div class="tabs-light" role="tablist" aria-label="View">
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                aria-selected={inspector() === "preview" ? "true" : "false"}
-                onClick={() => setInspector("preview")}
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                aria-selected={inspector() === "output" ? "true" : "false"}
-                onClick={() => setInspector("output")}
-              >
-                Output
-              </button>
-              <button
-                type="button"
-                role="tab"
-                class="tab"
-                aria-selected={inspector() === "importmap" ? "true" : "false"}
-                onClick={() => setInspector("importmap")}
-              >
-                Import Map
-              </button>
-            </div>
-            <div class="preview-controls">
-              <button
-                type="button"
-                class="ctrl-btn"
-                title="Reload preview"
-                aria-label="Reload preview"
-                onClick={reloadPreview}
-              >
-                ↻
-              </button>
-              <span class="url-pill">play.udone.dev</span>
-              <button
-                type="button"
-                class={`ctrl-btn ${viewport() === "mobile" ? "active" : ""}`}
-                title="Toggle mobile width (390px)"
-                aria-pressed={viewport() === "mobile" ? "true" : "false"}
-                onClick={() => setViewport((v) => (v === "desktop" ? "mobile" : "desktop"))}
-              >
-                390px
-              </button>
-            </div>
-          </div>
-
-          <div class="preview-body">
-            <div class={`preview-pane ${inspector() === "preview" ? "" : "is-hidden"}`}>
-              <div class={`preview-stage ${viewport() === "mobile" ? "is-mobile" : ""}`}>
-                <iframe
-                  ref={(el) => {
-                    iframeRef = el;
-                    preview.attach(el);
-                  }}
-                  class="preview-frame"
-                  sandbox="allow-scripts"
-                  title="Playground preview"
-                />
-                <Show when={activeError()}>
-                  {(err) => (
-                    <pre class="error-overlay" role="alert">
-                      {err()}
-                    </pre>
-                  )}
-                </Show>
-              </div>
-              <div class="console-drawer">
-                <div class="console-header">
-                  <div class="console-tabs" role="tablist" aria-label="Output panels">
-                    <button
-                      type="button"
-                      role="tab"
-                      class="console-tab"
-                      aria-selected={drawerOpen() && drawerTab() === "logs" ? "true" : "false"}
-                      onClick={() => selectDrawerTab("logs")}
-                    >
-                      Logs ({buildLogs().length})
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      class="console-tab"
-                      aria-selected={drawerOpen() && drawerTab() === "console" ? "true" : "false"}
-                      onClick={() => selectDrawerTab("console")}
-                    >
-                      Console ({consoleEntries().length})
-                    </button>
-                  </div>
-                  <div class="console-actions">
-                    <Show when={drawerTab() === "logs" ? buildLogs().length > 0 : consoleEntries().length > 0}>
-                      <button
-                        type="button"
-                        class="console-clear"
-                        onClick={() => {
-                          if (drawerTab() === "logs") {
-                            setBuildLogs([]);
-                          } else {
-                            setConsoleEntries([]);
+            <section class="pane pane-editor" aria-label="Editor">
+              <div class="pane-bar pane-bar-dark">
+                <button
+                  type="button"
+                  class="sidebar-icon-btn"
+                  title={sidebarOpen() ? "Hide Explorer" : "Show Explorer"}
+                  aria-label={sidebarOpen() ? "Hide Explorer" : "Show Explorer"}
+                  aria-pressed={sidebarOpen() ? "true" : "false"}
+                  onClick={() => setSidebarOpen((v) => !v)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+                    <path d="M6 2.5v11" stroke="currentColor" stroke-width="1.3" />
+                  </svg>
+                </button>
+                <div class="editor-tabs" role="tablist" aria-label="Open files">
+                  <For each={openTabs()}>
+                    {(name) => (
+                      <div
+                        role="tab"
+                        tabindex={0}
+                        class="editor-tab"
+                        aria-selected={activeFile() === name ? "true" : "false"}
+                        onClick={() => setActiveFile(name)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setActiveFile(name);
                           }
                         }}
                       >
-                        Clear
-                      </button>
+                        <span>{name.slice(name.lastIndexOf("/") + 1)}</span>
+                        <Show when={openTabs().length > 1}>
+                          <button
+                            type="button"
+                            class="tab-close"
+                            aria-label={`Close ${name}`}
+                            onClick={(e) => closeTab(name, e)}
+                          >
+                            ×
+                          </button>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </div>
+
+              <div class="breadcrumb-bar">
+                <span class="breadcrumbs">
+                  <For each={activeBreadcrumbs()}>
+                    {(seg, i) => (
+                      <>
+                        <Show when={i() > 0}>
+                          <span class="crumb-sep">›</span>
+                        </Show>
+                        <span class={i() === activeBreadcrumbs().length - 1 ? "crumb-leaf" : ""}>{seg}</span>
+                      </>
+                    )}
+                  </For>
+                </span>
+                <span class="crumb-meta">{activeContent().split("\n").length} lines</span>
+              </div>
+
+              <Show when={activeFile() === "package.json"}>
+                <div class="editor-notice">
+                  Included in Download ZIP; live preview uses udone&apos;s built-in import maps.
+                </div>
+              </Show>
+
+              <Editor
+                filename={activeFile()}
+                value={activeContent()}
+                projectKey={projectKey()}
+                fileKeys={Object.keys(files()).sort().join("\0")}
+                onChange={updateActiveCode}
+                onRun={() => scheduleCompile(framework(), files(), true)}
+              />
+
+              <div class="status-bar">
+                <span class={`status-dot status-${compileError() ? "error" : status()}`} aria-hidden="true" />
+                <span>{statusText()}</span>
+                <span class="status-hint">Ctrl/Cmd+S to run</span>
+              </div>
+            </section>
+
+            <div
+              class="splitter"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize editor and preview"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setDragging("split");
+              }}
+            />
+
+            <section class="pane pane-preview" aria-label="Preview and Inspector">
+              <div class="pane-bar pane-bar-light">
+                <div class="tabs-light" role="tablist" aria-label="View">
+                  <button
+                    type="button"
+                    role="tab"
+                    class="tab"
+                    aria-selected={inspector() === "preview" ? "true" : "false"}
+                    onClick={() => setInspector("preview")}
+                  >
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="tab"
+                    aria-selected={inspector() === "output" ? "true" : "false"}
+                    onClick={() => setInspector("output")}
+                  >
+                    Output
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    class="tab"
+                    aria-selected={inspector() === "importmap" ? "true" : "false"}
+                    onClick={() => setInspector("importmap")}
+                  >
+                    Import Map
+                  </button>
+                </div>
+                <div class="preview-controls">
+                  <button
+                    type="button"
+                    class="ctrl-btn"
+                    title="Reload preview"
+                    aria-label="Reload preview"
+                    onClick={reloadPreview}
+                  >
+                    ↻
+                  </button>
+                  <span class="url-pill">play.udone.dev</span>
+                  <button
+                    type="button"
+                    class={`ctrl-btn ${viewport() === "mobile" ? "active" : ""}`}
+                    title="Toggle mobile width (390px)"
+                    aria-pressed={viewport() === "mobile" ? "true" : "false"}
+                    onClick={() => setViewport((v) => (v === "desktop" ? "mobile" : "desktop"))}
+                  >
+                    390px
+                  </button>
+                </div>
+              </div>
+
+              <div class="preview-body">
+                <div class={`preview-pane ${inspector() === "preview" ? "" : "is-hidden"}`}>
+                  <div class={`preview-stage ${viewport() === "mobile" ? "is-mobile" : ""}`}>
+                    <iframe
+                      ref={(el) => {
+                        iframeRef = el;
+                        preview.attach(el);
+                      }}
+                      class="preview-frame"
+                      sandbox="allow-scripts"
+                      title="Playground preview"
+                    />
+                    <Show when={activeError()}>
+                      {(err) => (
+                        <pre class="error-overlay" role="alert">
+                          {err()}
+                        </pre>
+                      )}
                     </Show>
-                    <button
-                      type="button"
-                      class="console-toggle"
-                      aria-expanded={drawerOpen() ? "true" : "false"}
-                      aria-label={drawerOpen() ? "Collapse logs" : "Expand logs"}
-                      onClick={() => setDrawerOpen((v) => !v)}
-                    >
-                      {drawerOpen() ? "▾" : "▴"}
-                    </button>
+                  </div>
+                  <div class="console-drawer">
+                    <div class="console-header">
+                      <div class="console-tabs" role="tablist" aria-label="Output panels">
+                        <button
+                          type="button"
+                          role="tab"
+                          class="console-tab"
+                          aria-selected={drawerOpen() && drawerTab() === "logs" ? "true" : "false"}
+                          onClick={() => selectDrawerTab("logs")}
+                        >
+                          Logs ({buildLogs().length})
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          class="console-tab"
+                          aria-selected={drawerOpen() && drawerTab() === "console" ? "true" : "false"}
+                          onClick={() => selectDrawerTab("console")}
+                        >
+                          Console ({consoleEntries().length})
+                        </button>
+                      </div>
+                      <div class="console-actions">
+                        <Show when={drawerTab() === "logs" ? buildLogs().length > 0 : consoleEntries().length > 0}>
+                          <button
+                            type="button"
+                            class="console-clear"
+                            onClick={() => {
+                              if (drawerTab() === "logs") {
+                                setBuildLogs([]);
+                              } else {
+                                setConsoleEntries([]);
+                              }
+                            }}
+                          >
+                            Clear
+                          </button>
+                        </Show>
+                        <button
+                          type="button"
+                          class="console-toggle"
+                          aria-expanded={drawerOpen() ? "true" : "false"}
+                          aria-label={drawerOpen() ? "Collapse logs" : "Expand logs"}
+                          onClick={() => setDrawerOpen((v) => !v)}
+                        >
+                          {drawerOpen() ? "▾" : "▴"}
+                        </button>
+                      </div>
+                    </div>
+                    <Show when={drawerOpen()}>
+                      <div
+                        class="console-list"
+                        ref={(el) => {
+                          logListRef = el;
+                        }}
+                      >
+                        <Show
+                          when={drawerTab() === "logs"}
+                          fallback={
+                            <Show
+                              when={consoleEntries().length > 0}
+                              fallback={<p class="console-empty">No console output.</p>}
+                            >
+                              <For each={consoleEntries()}>
+                                {(entry) => (
+                                  <div class={`console-line console-${entry.level}`}>
+                                    <span class="console-level">{entry.level}</span>
+                                    <span>{entry.text}</span>
+                                  </div>
+                                )}
+                              </For>
+                            </Show>
+                          }
+                        >
+                          <Show
+                            when={buildLogs().length > 0}
+                            fallback={<p class="console-empty">No logs yet.</p>}
+                          >
+                            <For each={buildLogs()}>
+                              {(entry) => (
+                                <div class={`console-line console-${entry.level}`}>
+                                  <span class="console-time">{entry.time}</span>
+                                  <span class="console-level">{entry.level}</span>
+                                  <span>{entry.text}</span>
+                                </div>
+                              )}
+                            </For>
+                          </Show>
+                        </Show>
+                      </div>
+                    </Show>
                   </div>
                 </div>
-                <Show when={drawerOpen()}>
-                  <div
-                    class="console-list"
-                    ref={(el) => {
-                      logListRef = el;
-                    }}
-                  >
-                    <Show
-                      when={drawerTab() === "logs"}
-                      fallback={
-                        <Show
-                          when={consoleEntries().length > 0}
-                          fallback={<p class="console-empty">No console output.</p>}
-                        >
-                          <For each={consoleEntries()}>
-                            {(entry) => (
-                              <div class={`console-line console-${entry.level}`}>
-                                <span class="console-level">{entry.level}</span>
-                                <span>{entry.text}</span>
-                              </div>
-                            )}
-                          </For>
-                        </Show>
-                      }
-                    >
-                      <Show
-                        when={buildLogs().length > 0}
-                        fallback={<p class="console-empty">No logs yet.</p>}
-                      >
-                        <For each={buildLogs()}>
-                          {(entry) => (
-                            <div class={`console-line console-${entry.level}`}>
-                              <span class="console-time">{entry.time}</span>
-                              <span class="console-level">{entry.level}</span>
-                              <span>{entry.text}</span>
-                            </div>
-                          )}
-                        </For>
-                      </Show>
-                    </Show>
-                  </div>
+
+                <Show when={inspector() === "output"}>
+                  <pre class="inspector-code">
+                    <code>{outputCode()}</code>
+                  </pre>
+                </Show>
+
+                <Show when={inspector() === "importmap"}>
+                  <pre class="inspector-code">
+                    <code>{importMapText()}</code>
+                  </pre>
                 </Show>
               </div>
+            </section>
+          </main>
+
+          <Show when={newOpen()}>
+            <div
+              class="modal-backdrop"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setNewOpen(false);
+              }}
+            >
+              <div class="modal-card" role="dialog" aria-modal="true" aria-label="New project">
+                <div class="modal-head">
+                  <h2>New project</h2>
+                  <button
+                    type="button"
+                    class="popover-close"
+                    aria-label="Close new project dialog"
+                    onClick={() => setNewOpen(false)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <p class="modal-sub">Choose a framework to start a fresh playground.</p>
+                <TemplateCards current={framework()} onSelect={startProject} />
+              </div>
             </div>
-
-            <Show when={inspector() === "output"}>
-              <pre class="inspector-code">
-                <code>{outputCode()}</code>
-              </pre>
-            </Show>
-
-            <Show when={inspector() === "importmap"}>
-              <pre class="inspector-code">
-                <code>{importMapText()}</code>
-              </pre>
-            </Show>
-          </div>
-        </section>
-      </main>
-
-      <Show when={newOpen()}>
-        <div
-          class="modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setNewOpen(false);
-          }}
-        >
-          <div class="modal-card" role="dialog" aria-modal="true" aria-label="New project">
-            <div class="modal-head">
-              <h2>New project</h2>
-              <button
-                type="button"
-                class="popover-close"
-                aria-label="Close new project dialog"
-                onClick={() => setNewOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-            <p class="modal-sub">Choose a framework to start a fresh playground.</p>
-            <TemplateCards current={framework()} onSelect={startProject} />
-          </div>
-        </div>
-      </Show>
-      </Show>
+          </Show>
+        </Show>
       </Show>
     </div>
   );

@@ -85,7 +85,7 @@ func TestParse(t *testing.T) {
 		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
 		"check with a baseline": {
 			args: []string{"check", "-baseline", "widely", "-browsers", "app"},
-			want: config{command: "check", app: "app", cache: "/cache", minAge: 24 * time.Hour, baseline: "widely", browsers: true},
+			want: config{command: "check", app: "app", cache: "/cache", minAge: 24 * time.Hour, baseline: "widely", browsers: true, fmt: true},
 		},
 		"dev here": {
 			args: []string{"dev"},
@@ -105,7 +105,7 @@ func TestParse(t *testing.T) {
 		},
 		"check": {
 			args: []string{"check", "my-app"},
-			want: config{command: "check", app: "my-app", cache: "/cache", minAge: 24 * time.Hour},
+			want: config{command: "check", app: "my-app", cache: "/cache", minAge: 24 * time.Hour, fmt: true},
 		},
 		"test, its own flags and the common ones": {
 			args: []string{"test", "-run", "^adds$", "-timeout", "5s", "-parallel", "2", "-v", "my-app"},
@@ -226,12 +226,12 @@ func TestUsage(t *testing.T) {
 		heading  string
 		commands []string
 	}{
-		{"The app:", []string{"new", "dev", "build", "check", "test"}},
+		{"The app:", []string{"new", "dev", "build", "check", "fmt", "test"}},
 		{"Look and run:", []string{"shot"}},
 		{"Packages:", []string{"tidy"}},
 		{"udone itself:", []string{"upgrade", "version"}},
 		{"For editors and tools:", []string{"env"}},
-		{"Flags of every command but upgrade and version:", []string{"-cache", "-min-age", "-offline", "-v"}},
+		{"Flags of every command but fmt, upgrade and version:", []string{"-cache", "-min-age", "-offline", "-v"}},
 		{"Environment:", []string{"UDONE_CACHE", "UDONE_VERSION", "UDONELS", "UDONE_WASM"}},
 	}
 	var listed []string
@@ -256,7 +256,7 @@ func TestUsage(t *testing.T) {
 		}
 	}
 	// Every command is in a group, once.
-	assert.ElementsMatch(t, append(slices.Clone(commands), "upgrade", "version"), listed)
+	assert.ElementsMatch(t, append(slices.Clone(commands), "fmt", "upgrade", "version"), listed)
 	assert.NotContains(t, help, "-wasm")
 }
 
@@ -417,6 +417,34 @@ func TestOtherTemplates(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tt.want, otherTemplates(tt.chosen))
+		})
+	}
+}
+
+func TestParse_Fmt(t *testing.T) {
+	cfg, err := parse([]string{"fmt", "-check", "src"}, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, "fmt", cfg.command)
+	assert.Equal(t, []string{"-check", "src"}, cfg.fmtArgs)
+	assert.NotEmpty(t, cfg.cache)
+}
+
+// udone check reports the format too, unless -fmt=false.
+func TestParse_CheckFmt(t *testing.T) {
+	tests := map[string]struct {
+		args []string
+		want bool
+	}{
+		"by default": {args: []string{"check"}, want: true},
+		"-fmt=false": {args: []string{"check", "-fmt=false"}, want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := parse(tt.args, io.Discard)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.fmt)
 		})
 	}
 }

@@ -295,7 +295,7 @@ export default function Deploying() {
       <CodeBlock code={workers} label="Shell" />
       <p>
         Workers serves assets from the global network with <code>Cache-Control: max-age=0,
-        must-revalidate</code> and an <code>ETag</code> on each file; override it per path in{" "}
+          must-revalidate</code> and an <code>ETag</code> on each file; override it per path in{" "}
         <code>_headers</code>. A Worker with only <code>assets</code> needs no script.
       </p>
 
