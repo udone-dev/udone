@@ -106,6 +106,8 @@ func TestOutputFile(t *testing.T) {
 		"a page":        {path: "/about", file: "about/index.html", depth: 1},
 		"nested":        {path: "/docs/start", file: "docs/start/index.html", depth: 2},
 		"an .html page": {path: "/legal.html", file: "legal.html"},
+		"not found":     {path: "/404", file: "404.html"},
+		"a post 404":    {path: "/posts/404", file: "posts/404/index.html", depth: 2},
 		"nested .html":  {path: "/a/b.html", file: "a/b.html", depth: 1},
 		"escaped":       {path: "/caf%C3%A9", file: "café/index.html", depth: 1},
 		"a space":       {path: "/a%20b", file: "a b/index.html", depth: 1},

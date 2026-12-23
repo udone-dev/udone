@@ -64,12 +64,16 @@ func pagePath(p string) (string, bool) {
 
 // outputFile is the file, relative to the output and slash-separated, that
 // holds the page at p, as pagePath gives it, where a static host looks for
-// it: index.html for /, about/index.html for /about, and the file itself for
-// a path that ends in .html. depth is how many directories below the output
-// the file is.
+// it: index.html for /, about/index.html for /about, 404.html for /404, which
+// a host answers a path that has no file with, and the file itself for a path
+// that ends in .html. Only the /404 at the top is that page: /posts/404 may
+// be a post. depth is how many directories below the output the file is.
 func outputFile(p string) (file string, depth int, err error) {
 	if p == "/" {
 		return "index.html", 0, nil
+	}
+	if p == "/404" {
+		return "404.html", 0, nil
 	}
 	decoded, err := url.PathUnescape(p)
 	if err != nil {

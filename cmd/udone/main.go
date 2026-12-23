@@ -81,6 +81,7 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/offline"
 	"github.com/foalk-inc/udone/internal/prerender"
+	"github.com/foalk-inc/udone/internal/reach"
 	"github.com/foalk-inc/udone/internal/scaffold"
 	"github.com/foalk-inc/udone/internal/site"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -947,7 +948,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
 			if experiments.On(experiment.Prerender) {
-				if err := prerenderPages(ctx, cfg, outDir, cacheDir, runtime, prerenderPaths(name, names, declared.Udone.Prerender)); err != nil {
+				if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime, prerenderPaths(name, names, declared.Udone.Prerender)); err != nil {
 					return err
 				}
 			}
@@ -1171,14 +1172,14 @@ func prerenderPaths(name string, names, paths []string) []string {
 	return paths
 }
 
-// prerenderPages renders the pages of the app built into outDir, as cfg
+// prerenderPages renders the pages of the site app built into outDir, as cfg
 // says, into their HTML: the prerender experiment.
-func prerenderPages(ctx context.Context, cfg config, outDir, cacheDir, runtime string, paths []string) error {
+func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string, paths []string) error {
 	b, err := browserOptions("build", cacheDir)
 	if err != nil {
 		return err
 	}
-	o := prerender.Options{OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), AllowUnrendered: cfg.allowUnrendered, Browser: b}
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), AllowUnrendered: cfg.allowUnrendered, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {
