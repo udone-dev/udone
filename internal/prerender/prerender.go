@@ -66,8 +66,10 @@ type Report struct {
 // takeOverScript removes what was prerendered into an element once the app
 // adds to it what it draws, before the browser paints: Solid's render, for
 // one, adds to an element rather than draw in place of what it holds. It
-// runs before the app's own scripts.
-const takeOverScript = `for (const el of document.querySelectorAll("[data-udone-prerendered]")) {
+// removes the head's elements once the app adds one of its own, but for those
+// the app has changed, which it has taken for its own. It runs before the
+// app's own scripts.
+const takeOverScript = `for (const el of document.querySelectorAll("body [data-udone-prerendered]")) {
   el.removeAttribute("data-udone-prerendered");
   const prerendered = [...el.childNodes];
   const o = new MutationObserver((records) => {
@@ -77,12 +79,25 @@ const takeOverScript = `for (const el of document.querySelectorAll("[data-udone-
   });
   o.observe(el, { childList: true });
 }
+const head = new Set(document.head.querySelectorAll("[data-udone-prerendered]"));
+if (head.size > 0) {
+  for (const el of head) el.removeAttribute("data-udone-prerendered");
+  const o = new MutationObserver((records) => {
+    for (const r of records) if (r.type === "attributes") head.delete(r.target);
+    const own = (n) => n instanceof Element && n.matches('` + headTags + `') && !head.has(n);
+    if (!records.some((r) => [...r.addedNodes].some(own))) return;
+    o.disconnect();
+    for (const el of head) el.remove();
+  });
+  o.observe(document.head, { childList: true, subtree: true, attributes: true });
+}
 `
 
 // Run renders the pages of the app built into o.OutDir and writes each into
-// its file. A page that does not render, or that a browser cannot be had
-// for, keeps the HTML of the build, with a warning: an error is only what
-// keeps Run from writing.
+// its file. A page that does not render is an error, and so is having no
+// browser, and none is written then: the site would be published with pages
+// that are empty until their scripts have run, and that no link preview can
+// read.
 func Run(ctx context.Context, o Options) (rep Report, err error) {
 	indexFile := filepath.Join(o.OutDir, "index.html")
 	content, err := os.ReadFile(indexFile)
@@ -125,8 +140,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 
 	b, err := browser.Launch(ctx, o.Browser)
 	if err != nil {
-		rep.Warnings = append(rep.Warnings, "prerender: no browser to render the pages in, so they are written as they were built: "+err.Error())
-		return rep, nil
+		return rep, fmt.Errorf("no browser to render the pages in: %w", err)
 	}
 	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
 		return render(ctx, b, at+p, s.mounts)
@@ -140,6 +154,20 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	rep.Warnings = append(rep.Warnings, crawlWarnings...)
+	var failed []error
+	for i := range results {
+		c := &results[i]
+		if c.err != nil {
+			failed = append(failed, fmt.Errorf("%s was not rendered: %w", c.path, c.err))
+			continue
+		}
+		for _, element := range c.result.rendered.dropLocal(ln.Addr().String()) {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
+		}
+	}
+	if err := errors.Join(failed...); err != nil {
+		return rep, err
+	}
 	return rep, write(o, s, results, &rep)
 }
 
@@ -250,43 +278,38 @@ func below(root string, h http.Handler) http.Handler {
 	})
 }
 
-// write writes each page that rendered into its file, and each that did not
-// as it was built, with a warning.
+// write writes each page, all of which rendered, into its file.
 func write(o Options, s shell, results []crawled, rep *Report) error {
-	takeOver, takeOverURL := "", ""
-	if !o.RendersInPlace {
-		sum := sha256.Sum256([]byte(takeOverScript))
-		takeOver = "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
-		// Below the base, as the build's URLs: from a path, as a host may
-		// answer with the page at / for a page deeper down; from ./,
-		// relative to the output (see fromPage).
-		takeOverURL = o.Base + takeOver
-	}
+	s.inPlace = o.RendersInPlace
+	sum := sha256.Sum256([]byte(takeOverScript))
+	takeOver := "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
+	// Below the base, as the build's URLs: from a path, as a host may
+	// answer with the page at / for a page deeper down; from ./,
+	// relative to the output (see fromPage).
+	takeOverURL := o.Base + takeOver
+	takesOver := false // whether a page has the script
 	for _, c := range results {
 		file, depth, err := outputFile(c.path)
 		if err != nil {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: %v", c.path, err))
 			continue
 		}
-		var r rendered
-		if c.err != nil {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was not rendered, so it is written as it was built: %v", c.path, c.err))
-			if c.path == "/" {
-				continue // as it was built
-			}
-		} else {
-			r = c.result.rendered
-			rep.Rendered++
+		r := c.result.rendered
+		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
 		}
+		rep.Rendered++
+		page := s.write(depth, r, takeOverURL)
+		takesOver = takesOver || strings.Contains(page, takeOver)
 		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(s.write(depth, r, takeOverURL)), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(page), 0o644); err != nil {
 			return err
 		}
 	}
-	if takeOver == "" || rep.Rendered == 0 {
+	if !takesOver {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Join(o.OutDir, "udone"), 0o755); err != nil {

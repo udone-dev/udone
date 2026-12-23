@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `prerender` experiment writes what the app makes of each page's head and language: the `meta` and `link` elements it adds or changes, as a description, the social tags or a canonical link, and the `lang` and `dir` of `<html>`. It wrote only the title, so link previews, which run no scripts, saw the same head for every page. The app sets them as it does without the experiment. An element with the address the page was rendered at is left out, with a warning.
+
 ### Changed
 
+- **Breaking for the `prerender` experiment:** `build` fails when a page does not render, as when it throws, or when there is no browser to render in, and names each such page. It warned, and wrote the page without its content.
 - `tidy` warns when a local package's range does not take the version the app has for every range npm knows, as `>=1.2 <3`, `1.x || 2.x` or `^2.0.0-beta.1`, where it left out all but the common forms.
 - `build` preloads every package the page's file imports, so the browser asks for them all at once. A package that only a lazy module in that file imports, and the module that adds a package's style sheet, as `import "@fontsource-variable/inter"` does, were asked for only once the file had arrived, a round trip later.
 - `build` sends less of the packages it shakes: a module no longer imports the names that only its left-out code used, so the package it took them from leaves them out too. An app with Solid downloads less of `solid-js` and `@solidjs/signals`, whose hydration code it kept for nothing.

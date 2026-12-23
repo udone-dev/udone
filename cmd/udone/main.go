@@ -1156,11 +1156,11 @@ func prerenderPages(ctx context.Context, outDir, base, cacheDir, runtime string,
 	o := prerender.Options{OutDir: outDir, Base: base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
-	if err != nil {
-		return fmt.Errorf("prerender: %w", err)
-	}
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+	}
+	if err != nil {
+		return fmt.Errorf("prerender: %w", err)
 	}
 	fmt.Printf("prerendered %d pages in %s\n", rep.Rendered, time.Since(start).Round(time.Millisecond))
 	return nil

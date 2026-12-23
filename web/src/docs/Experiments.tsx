@@ -46,9 +46,19 @@ export default function Experiments() {
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.
       </p>
+      <p data-since="0.8.0">
+        The page's language and head are written too: the <code>lang</code> and <code>dir</code> of{" "}
+        <code>&lt;html&gt;</code>, the title, and the <code>meta</code> and <code>link</code>{" "}
+        elements your app adds or changes, so link previews and search engines see each page's own.
+        Set them as you would without the experiment. An element with the address the page was
+        rendered at is left out, with a warning: write your site's own address in it.
+      </p>
       <p>
-        A page that throws, renders nothing or takes over 15 s is written as without the
-        experiment, with a warning; the build does not fail.
+        A page fails to render if it throws, renders nothing or takes over 15 s. Before 0.8.0 it is
+        then written as without the experiment, with a warning.{" "}
+        <span data-since="0.8.0">
+          Since 0.8.0 the build fails, and so it does without a browser to render in.
+        </span>
       </p>
 
       <h2>Limits</h2>
