@@ -549,13 +549,16 @@ func jsString(s string) string {
 // chunk: the browser would find them only once the chunk has arrived. It
 // loads them without running them, which waits for the chunk's own imports.
 // Chrome has import maps from 89 and import.meta.resolve from 105: between
-// them, the packages load once the chunk has arrived.
-const preloadPackages = `function $udonePreload(...s){if(import.meta.resolve)for(const n of s)if(!$udonePreload[n]){$udonePreload[n]=1;const l=document.createElement("link");l.rel="modulepreload";l.href=import.meta.resolve(n);document.head.append(l)}}
+// them, the packages load once the chunk has arrived. It notes what it asked
+// for on itself, after a / so that no package has the name of a property that
+// functions have, such as caller.
+const preloadPackages = `function $udonePreload(...s){if(import.meta.resolve)for(const n of s)if(!$udonePreload["/"+n]){$udonePreload["/"+n]=1;const l=document.createElement("link");l.rel="modulepreload";l.href=import.meta.resolve(n);document.head.append(l)}}
 `
 
 // packageImport matches the import or export from statement of a package,
-// marked, and not an import() of one, which has a parenthesis.
-var packageImport = regexp.MustCompile(`(?:import|from)\s*"` + regexp.QuoteMeta(packageMark) + `([^"]*)"`)
+// marked, and not an import() of one, which has a parenthesis. Its last group
+// is there for what is no JavaScript module, as JSON imported with its type.
+var packageImport = regexp.MustCompile(`(?:import|from)\s*"` + regexp.QuoteMeta(packageMark) + `([^"]*)"(\s*with\b)?`)
 
 // chunkPackages are, for each chunk of plan, from 1, the specifiers of the
 // packages that it and the shared chunks it needs import, and the page's
@@ -565,7 +568,9 @@ func chunkPackages(plan *splitPlan, codes []string) map[int][]string {
 	imported := make([][]string, len(codes))
 	for file, code := range codes {
 		for _, m := range packageImport.FindAllStringSubmatch(code, -1) {
-			imported[file] = append(imported[file], jsString(m[1]))
+			if m[2] == "" {
+				imported[file] = append(imported[file], jsString(m[1]))
+			}
 		}
 	}
 	packages := map[int][]string{}

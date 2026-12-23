@@ -437,7 +437,7 @@ func TestChunkPackages(t *testing.T) {
 	plan := &splitPlan{chunks: []string{"a.js", "b.js", "shared.js"}, needs: map[int][]int{1: {3}}}
 	codes := []string{
 		`import{h}from"udone-package:page";h();`,
-		`import"udone-package:page";import{x}from"udone-package:a";import y from"./other.js";x(y);`,
+		`import"udone-package:page";import{x}from"udone-package:a";import y from"./other.js";import d from"udone-package:a/data.json"with{type:"json"};x(y,d);`,
 		`export{z}from"udone-package:b";import("udone-package:lazy");`,
 		`import*as s from"udone-package:shared";import{x}from"udone-package:a";s.t(x);`,
 	}
