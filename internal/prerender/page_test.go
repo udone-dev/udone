@@ -234,6 +234,96 @@ func TestShell_Write_NotRendered(t *testing.T) {
 	assert.Contains(t, got, `src="../src/main.1a2b3c4d.js"`)
 }
 
+func TestShell_Write_Head(t *testing.T) {
+	const page = `<!doctype html>
+<html lang="ja" class="light">
+  <head>
+    <!-- <meta name="old"> -->
+    <title>Shop</title>
+    <meta name="description" content="a > b">
+    <link rel="icon" href="/favicon.svg">
+    <meta name="robots" content="noindex">
+    <noscript><link rel="stylesheet" href="/plain.css"></noscript>
+  </head>
+  <body><div id="root"></div><script type="module" src="/src/main.js"></script></body>
+</html>`
+	en, none, rtl := "en", "", "rtl"
+	mounts := map[string]string{"root": "<p>shop</p>"}
+	canonical := `<link rel="canonical" href="https://example.com/">`
+	tests := map[string]struct {
+		rendered rendered
+		inPlace  bool
+		want     []string
+		wantNot  []string
+	}{
+		"as it was built": {
+			rendered: rendered{Tags: 3},
+			want:     []string{`<html lang="ja" class="light">`, `content="a > b"`, `content="noindex"`},
+		},
+		"a language and a direction": {
+			rendered: rendered{Tags: 3, Lang: &en, Dir: &rtl},
+			want:     []string{`<html dir="rtl" lang="en" class="light">`},
+		},
+		"a language taken away": {
+			rendered: rendered{Tags: 3, Lang: &none},
+			want:     []string{`<html class="light">`},
+		},
+		"elements changed and removed": {
+			rendered: rendered{Tags: 3, Changed: map[int]string{0: `<meta name="description" content="new">`, 2: ""}},
+			want:     []string{`<meta name="description" content="new">`, `<link rel="icon" href="/favicon.svg">`, `<!-- <meta name="old"> -->`},
+			wantNot:  []string{`a > b`, `noindex`},
+		},
+		"elements a script had added to": {
+			rendered: rendered{Tags: 4, Changed: map[int]string{0: `<meta name="description" content="new">`}},
+			want:     []string{`content="a > b"`},
+			wantNot:  []string{`content="new"`},
+		},
+		"elements added": {
+			rendered: rendered{Tags: 3, Added: []string{canonical}},
+			want:     []string{`<link data-udone-prerendered rel="canonical" href="https://example.com/"></head>`, `<script type="module" src="/udone/prerender.js"></script>`},
+		},
+		"elements added, drawn in place": {
+			rendered: rendered{Tags: 3, Mounts: mounts, Added: []string{canonical}},
+			inPlace:  true,
+			want:     []string{`<link data-udone-prerendered rel="canonical"`, `<div id="root"><p>shop</p></div>`, `src="/udone/prerender.js"`},
+		},
+		"no elements added, drawn in place": {
+			rendered: rendered{Tags: 3, Mounts: mounts},
+			inPlace:  true,
+			wantNot:  []string{`prerender.js`, `data-udone-prerendered`},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(page)
+			require.NoError(t, err)
+			s.inPlace = tt.inPlace
+
+			got := s.write(0, tt.rendered, "/udone/prerender.js")
+
+			for _, want := range tt.want {
+				assert.Contains(t, got, want)
+			}
+			for _, not := range tt.wantNot {
+				assert.NotContains(t, got, not)
+			}
+		})
+	}
+}
+
+func TestRendered_DropLocal(t *testing.T) {
+	local := `<link rel="canonical" href="http://127.0.0.1:5000/a">`
+	image := `<meta property="og:image" content="http://127.0.0.1:5000/a.png">`
+	public := `<link rel="canonical" href="https://example.com/a">`
+	r := rendered{Added: []string{local, public}, Changed: map[int]string{0: image, 1: ""}}
+
+	dropped := r.dropLocal("127.0.0.1:5000")
+
+	assert.Equal(t, []string{local, image}, dropped)
+	assert.Equal(t, []string{public}, r.Added)
+	assert.Equal(t, map[int]string{1: ""}, r.Changed)
+}
+
 func TestRelocate_Base(t *testing.T) {
 	page := `<head><base href="/app/"><link rel="stylesheet" href="./a.css"></head>`
 

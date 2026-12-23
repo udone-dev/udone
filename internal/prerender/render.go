@@ -13,12 +13,18 @@ import (
 )
 
 // watchScript runs in each page before the app: it notes when the DOM last
-// changed, and the errors nothing caught.
+// changed, the errors nothing caught, and, once the HTML is parsed and before
+// the app's module scripts run, the page's language and head as it was built.
 const watchScript = `(() => {
-  const w = { errors: [], changed: 0 };
+  const w = { errors: [], changed: 0, built: null };
   Object.defineProperty(window, "__udonePrerender", { value: w });
   addEventListener("error", (e) => { w.errors.push(String((e.error && e.error.stack) || e.message)); });
   addEventListener("unhandledrejection", (e) => { w.errors.push("unhandled rejection: " + String((e.reason && e.reason.stack) || e.reason)); });
+  document.addEventListener("readystatechange", () => {
+    if (w.built) return;
+    const { lang, dir } = document.documentElement;
+    w.built = { lang, dir, tags: [...document.head.querySelectorAll("meta, link")].map((el) => ({ el, html: el.outerHTML })) };
+  });
   new MutationObserver(() => { w.changed = performance.now(); })
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 })()`
@@ -32,8 +38,13 @@ const stateScript = `(() => {
   return { complete: Boolean(w && loaded), quiet: w && loaded ? performance.now() - Math.max(w.changed, nav.loadEventEnd) : 0, errors: w ? w.errors : [] };
 })()`
 
+// headTags selects the elements of the head that say something about the page.
+// The links that load files are the build's, or the app's own to add again.
+const headTags = `meta, link:not([rel~="stylesheet"], [rel~="modulepreload"], [rel~="preload"])`
+
 // collectScript gives what the page shows, in the elements of the ids
-// %s lists, and where its links go.
+// %s lists, what the app made of its language and head, and where its links
+// go.
 const collectScript = `((ids) => {
   const mounts = {};
   for (const id of ids) {
@@ -41,7 +52,23 @@ const collectScript = `((ids) => {
     if (el && el.childNodes.length > 0) mounts[id] = el.innerHTML;
   }
   const links = [...document.querySelectorAll("a[href]")].filter((a) => !a.hasAttribute("download")).map((a) => a.href);
-  return { rendered: { mounts, title: document.title }, links };
+  const { built } = window.__udonePrerender;
+  const { lang, dir } = document.documentElement;
+  const changed = {};
+  built.tags.forEach(({ el, html }, i) => {
+    const now = document.head.contains(el) ? el.outerHTML : "";
+    if (now !== html) changed[i] = now;
+  });
+  const own = new Set(built.tags.map(({ el }) => el));
+  const added = [...document.head.querySelectorAll(` + "'" + headTags + "'" + `)].filter((el) => !own.has(el)).map((el) => el.outerHTML);
+  return {
+    rendered: {
+      mounts, title: document.title,
+      lang: lang === built.lang ? null : lang, dir: dir === built.dir ? null : dir,
+      tags: built.tags.length, changed, added,
+    },
+    links,
+  };
 })(%s)`
 
 // pageResult is what rendering a page found.

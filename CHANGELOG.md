@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `prerender` experiment writes the head each page's components give it: the `<meta>` and `<link>` of React's JSX or Solid's `useHead`, as a description, the social tags or a canonical link, and the `lang` and `dir` the app sets on `<html>`. It wrote only the title, so link previews, which run no scripts, saw the same head for every page. An element with the address the page was rendered at is left out, with a warning.
+
 ### Changed
 
 - The resolver in Rust is gone: udone has Rust only for the Solid compiler, so `tidy`, and `dev` and `build` of an app without Solid, start no WASM. A `js.lock` that an editor reformatted is read, and one that udone cannot use is refused with what is wrong with it. `UDONE_WASM` names the compiler alone, now called `solid.wasm`.
