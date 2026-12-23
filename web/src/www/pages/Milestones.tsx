@@ -1,7 +1,7 @@
 import { createMemo, For, onCleanup, Show } from "solid-js";
-import FeatureGrid from "../components/FeatureGrid.tsx";
-import type { Feature } from "../components/FeatureGrid.tsx";
-import { ClosedIssues } from "../features/roadmap/closed.ts";
+import FeatureGrid from "@/www/components/FeatureGrid.tsx";
+import type { Feature } from "@/www/components/FeatureGrid.tsx";
+import { ClosedIssues } from "@/www/features/roadmap/closed.ts";
 
 const repo = "https://github.com/udone-dev/udone";
 
