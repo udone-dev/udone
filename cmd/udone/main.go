@@ -387,7 +387,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 		own.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
-		own.BoolVar(&cfg.fmt, "fmt", true, "also report each file whose format udone fmt would change")
+		own.BoolVar(&cfg.fmt, "fmt", true, "also report each file of src whose format udone fmt would change")
 		own.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 		own.StringVar(&cfg.baseline, "baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	case "test":

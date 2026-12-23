@@ -254,8 +254,10 @@ func TestCli_FmtSyntaxError(t *testing.T) {
 // type errors.
 func TestCli_CheckFmt(t *testing.T) {
 	app := apptest.App(t, map[string]string{
-		"src/main.ts": "const n: number = 1;\nconsole.log(n,{a:1});\n",
-		"src/ok.ts":   "export const ok = 1;\n",
+		"src/main.ts":    "const n: number = 1;\nconsole.log(n,{a:1});\n",
+		"src/ok.ts":      "export const ok = 1;\n",
+		"src/bom.ts":     "\uFEFFexport const bom = 1;\r\n",
+		"out/app.min.js": "var a=1;function b(){return a}\n", // built, outside src
 	})
 	var in, out bytes.Buffer
 	require.NoError(t, appenv.Write(&in, appenv.Env{App: filepath.ToSlash(app), Packages: filepath.ToSlash(t.TempDir())}))
@@ -283,4 +285,18 @@ func TestCli_FmtCRLF(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(app, "src", "a.ts"))
 	require.NoError(t, err)
 	assert.Equal(t, "const a = 1;\r\nconsole.log(a);\r\n", string(got))
+}
+
+// udonels fmt keeps a file's byte order mark, as its editor saved it.
+func TestCli_FmtKeepsBOM(t *testing.T) {
+	app := apptest.App(t, map[string]string{"src/a.ts": "\uFEFFconst a={b:1};\n"})
+	t.Chdir(app)
+
+	exit, err := cli([]string{"fmt"}, nil, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+	got, err := os.ReadFile(filepath.Join(app, "src", "a.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "\uFEFFconst a = { b: 1 };\n", string(got))
 }

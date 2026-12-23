@@ -32,6 +32,24 @@ func TestFormat(t *testing.T) {
 			want: "@customElement(\"my-counter\")\nexport class C extends E {\n  @property({ type: Number })\n  accessor count = 0;\n  @a @b\n  m() {}\n}\n",
 		},
 		{
+			name: "optional methods, generators with a modifier, mapped-type modifiers",
+			file: "a.ts",
+			src:  "interface I {\nm? (): void;\nn? <T>(x: T): T;\n}\nclass A {\nstatic*m() {}\nasync*n() {}\n}\nfunction* g() { yield* h(); }\ntype S<T> = { - readonly [K in keyof T]-?: T[K] };\n",
+			want: "interface I {\n  m?(): void;\n  n?<T>(x: T): T;\n}\nclass A {\n  static *m() {}\n  async *n() {}\n}\nfunction* g() { yield* h(); }\ntype S<T> = { -readonly [K in keyof T]-?: T[K] };\n",
+		},
+		{
+			name: "tokens of a node with no children: {}, [], return;",
+			file: "a.ts",
+			src:  "class A {\nm() {\n      // todo\n    }\nn() {   }\n}\nconst o = {   }, a = [  ];\nfunction g(x: boolean) {\nif (x)return;\n}\n",
+			want: "class A {\n  m() {\n    // todo\n  }\n  n() {}\n}\nconst o = {}, a = [];\nfunction g(x: boolean) {\n  if (x) return;\n}\n",
+		},
+		{
+			name: "U+FEFF within a file is whitespace",
+			file: "a.ts",
+			src:  "const a\uFEFF= 1;\n",
+			want: "const a = 1;\n",
+		},
+		{
 			name: "keeps one blank line, none after an opening brace",
 			file: "a.ts",
 			src:  "function f() {\n\n  a();\n\n\n\n  b();\n\n}\n",

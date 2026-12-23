@@ -30,10 +30,7 @@ var ErrSyntax = errors.New("syntax error")
 // Format returns src, the file at name, formatted. name gives the language:
 // .ts, .tsx, .mts, .cts, .js, .jsx, .mjs or .cjs.
 func Format(name string, src string) (string, error) {
-	// CR LF and a lone CR are each a line break, as LF is, everywhere JavaScript
-	// reads one: a template literal's text reads either as LF.
-	src = strings.ReplaceAll(strings.TrimPrefix(src, "\uFEFF"), "\r\n", "\n")
-	src = strings.ReplaceAll(src, "\r", "\n")
+	src = Normalize(src)
 	file, err := parse(name, src)
 	if err != nil {
 		return "", err
@@ -56,6 +53,16 @@ func Format(name string, src string) (string, error) {
 		return "", fmt.Errorf("%s: udone's formatter would change the file's tokens (%s), so it left the file as it is", name, firstDifference(want, got))
 	}
 	return out, nil
+}
+
+// Normalize is src as Format reads it: with no byte order mark, and LF for
+// each CR LF and lone CR, which are each a line break, as LF is, everywhere
+// JavaScript reads one (a template literal's text reads either as LF). Those
+// are the file's encoding, not its format: Format writes them as LF, with no
+// mark.
+func Normalize(src string) string {
+	src = strings.ReplaceAll(strings.TrimPrefix(src, "\uFEFF"), "\r\n", "\n")
+	return strings.ReplaceAll(src, "\r", "\n")
 }
 
 func parse(name, src string) (*ast.SourceFile, error) {

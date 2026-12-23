@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 	"github.com/foalk-inc/udone/internal/tsgo/scanner"
@@ -84,7 +85,10 @@ func (t *tokenizer) visit(n *ast.Node) {
 		}
 		return false
 	})
-	if len(children) == 0 && n.Kind != ast.KindSourceFile {
+	// A node that is one token is an item. One of more tokens with no
+	// children (an empty block, {}, [], return;) has its tokens scanned, as
+	// the gaps of a node with children are.
+	if len(children) == 0 && isOneToken(n) {
 		start := scanner.SkipTrivia(t.text, max(n.Pos(), t.from))
 		t.gap(max(n.Pos(), t.from), start, n.Parent)
 		if start < n.End() {
@@ -100,6 +104,13 @@ func (t *tokenizer) visit(n *ast.Node) {
 		cursor = max(cursor, c.End(), t.from)
 	}
 	t.gap(cursor, n.End(), n)
+}
+
+// isOneToken is whether n, a node with no children, is a single token: a
+// name, a literal, a keyword, or a JSX fragment's <> or </>, which the
+// scanner would read as more than one.
+func isOneToken(n *ast.Node) bool {
+	return ast.IsTokenKind(n.Kind) || n.Kind == ast.KindJsxOpeningFragment || n.Kind == ast.KindJsxClosingFragment
 }
 
 // gap adds the tokens and comments in [from, to), which belong to owner.
@@ -169,26 +180,38 @@ func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\
 // anything but whitespace lies outside the items: what the formatter does not
 // see, it would drop.
 func (t *tokenizer) spaced() error {
-	prev := 0
+	prev, lineStart := 0, 0
 	for i := range t.items {
 		it := &t.items[i]
 		if it.start < prev {
 			return fmt.Errorf("tokens out of order at %d", it.start)
 		}
 		between := t.text[prev:it.start]
-		if strings.TrimSpace(between) != "" {
+		if !isWhitespace(between) {
 			return fmt.Errorf("unread text at %d: %q", prev, between)
 		}
 		// U+2028 and U+2029 break lines too, outside strings.
 		it.nl = strings.Count(between, "\n") + strings.Count(between, "\u2028") + strings.Count(between, "\u2029")
 		it.space = between != ""
-		it.col = it.start - (strings.LastIndexByte(t.text[:it.start], '\n') + 1)
+		if k := strings.LastIndexByte(between, '\n'); k >= 0 {
+			lineStart = prev + k + 1
+		}
+		it.col = it.start - lineStart
+		if k := strings.LastIndexByte(it.text, '\n'); k >= 0 {
+			lineStart = it.start + k + 1 // a comment, template or JSX text of more lines
+		}
 		prev = it.end
 	}
-	if strings.TrimSpace(t.text[prev:]) != "" {
+	if !isWhitespace(t.text[prev:]) {
 		return fmt.Errorf("unread text at %d", prev)
 	}
 	return nil
+}
+
+// isWhitespace is whether s is only what JavaScript reads as whitespace and
+// line breaks, U+FEFF among them.
+func isWhitespace(s string) bool {
+	return strings.TrimFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }) == ""
 }
 
 // canonical is what formatting must keep of the items: every token as it is,

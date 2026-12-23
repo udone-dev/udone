@@ -65,7 +65,7 @@ const commandGroups: readonly CommandGroup[] = [
             <a href="/getting-started#type-checking">Getting started</a>.
             <span data-since="0.7.0">
               {" "}
-              It also reports each file whose format udone fmt would change, unless -fmt=false.
+              It also reports each file of src whose format udone fmt would change, unless -fmt=false.
             </span>
           </>
         ),

@@ -101,12 +101,18 @@ func sourceFiles(path string) ([]string, error) {
 	return files, err
 }
 
-// unformatted is a line for each file below app whose format differs, as
-// udonels check prints a type error: the file, from app, and the first line
-// that udonels fmt would change. A file that does not parse is left out: the
-// type errors name its syntax error.
-func unformatted(app string) ([]string, error) {
-	files, err := sourceFiles(app)
+// unformatted is a line for each file of the app's src whose format
+// differs, as udonels check prints a type error: the file, from app, and the
+// first line that udonels fmt would change. src is what check checks the
+// types of, so build output and vendored scripts beside it are left out. A
+// file that does not parse is left out, since the type errors name its
+// syntax error, and so is one the formatter cannot format, which it says on
+// warn, so that the type errors are still printed.
+func unformatted(app string, warn io.Writer) ([]string, error) {
+	files, err := sourceFiles(filepath.Join(app, "src"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -117,16 +123,19 @@ func unformatted(app string) ([]string, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			if _, err := fmt.Fprintln(warn, "udonels: not checking the format:", err); err != nil {
+				return nil, err
+			}
+			continue
 		}
-		if sameButLineEndings(src, out) {
+		if unchanged(src, out) {
 			continue
 		}
 		name := file
 		if rel, err := filepath.Rel(app, file); err == nil {
 			name = rel
 		}
-		lines = append(lines, fmt.Sprintf("%s:%d:1: not formatted: udone fmt formats it", filepath.ToSlash(name), firstChangedLine(strings.ReplaceAll(src, "\r\n", "\n"), out)))
+		lines = append(lines, fmt.Sprintf("%s:%d:1: not formatted: udone fmt formats it", filepath.ToSlash(name), firstChangedLine(tsfmt.Normalize(src), out)))
 	}
 	return lines, nil
 }
@@ -144,11 +153,12 @@ func firstChangedLine(src, out string) int {
 	return n + 1
 }
 
-// sameButLineEndings is whether out, which has LF line endings, is src but
-// for src's CRLF ones. Those are no format to change: git with core.autocrlf
-// writes them on Windows, and puts LF back in the repository.
-func sameButLineEndings(src, out string) bool {
-	return out == strings.ReplaceAll(src, "\r\n", "\n")
+// unchanged is whether out, the formatted src, differs from src only in
+// its encoding: CR LF line endings, as git with core.autocrlf writes them on
+// Windows and puts LF back in the repository, or a byte order mark. Those
+// are no format to change.
+func unchanged(src, out string) bool {
+	return out == tsfmt.Normalize(src)
 }
 
 // formatted is file's text and the text udonels fmt makes of it.
@@ -168,11 +178,14 @@ func formatFile(file string, check bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if sameButLineEndings(src, out) {
+	if unchanged(src, out) {
 		return false, nil
 	}
 	if check {
 		return true, nil
+	}
+	if strings.HasPrefix(src, "\uFEFF") {
+		out = "\uFEFF" + out // as the file's editor saved it
 	}
 	info, err := os.Stat(file)
 	if err != nil {

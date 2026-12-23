@@ -70,8 +70,9 @@ func rule(a, b *item) (space, decided bool) {
 		}
 		return true, true
 	}
-	// Generators: function* f(), yield* g(), *m() {}.
-	if bk == ast.KindAsteriskToken && (ast.IsFunctionLike(b.owner) || b.owner.Kind == ast.KindYieldExpression) {
+	// Generators: function* f(), yield* g(), *m() {}, but static *m() {}.
+	if bk == ast.KindAsteriskToken && (ak == ast.KindFunctionKeyword || ak == ast.KindYieldKeyword) &&
+		(ast.IsFunctionLike(b.owner) || b.owner.Kind == ast.KindYieldExpression) {
 		return false, true
 	}
 	if ak == ast.KindAsteriskToken && (ast.IsFunctionLike(a.owner) || a.owner.Kind == ast.KindYieldExpression) {
@@ -135,7 +136,12 @@ func rule(a, b *item) (space, decided bool) {
 		return false, true // optional and definite markers: a?: T, a!: T
 	}
 	if ak == ast.KindQuestionToken {
-		return b.kind != ast.KindColonToken, true
+		// a?: T, m?(): void, m?<T>(x: T): T
+		return bk != ast.KindColonToken && bk != ast.KindOpenParenToken && !isAngle(b), true
+	}
+	// Mapped types' modifiers: -readonly, +readonly, -?.
+	if (ak == ast.KindMinusToken || ak == ast.KindPlusToken) && a.owner.Kind == ast.KindMappedType {
+		return false, true
 	}
 	// Operators: a + b, x = 1, (a) => b, A | B.
 	if isBinary(a) || isBinary(b) {

@@ -90,7 +90,7 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	set := flag.NewFlagSet("udonels check", flag.ContinueOnError)
 	set.SetOutput(os.Stderr) // the flags' own messages
 	browsers := set.Bool("browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
-	formatToo := set.Bool("fmt", false, "also report each file whose format udonels fmt would change, at the first line it would")
+	formatToo := set.Bool("fmt", false, "also report each file of src whose format udonels fmt would change, at the first line it would")
 	runsIn := set.Bool("runs-in", false, `also print, as the last line, the browsers that run the app, as "Runs in Chrome 111, Safari 16.4", as udone dev prints them`)
 	baselineFlag := set.String("baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	envFile := set.String("env", "", envFlagUsage)
@@ -273,7 +273,7 @@ func run(ctx context.Context, env appenv.Env, target *baseline.Target, browsers,
 		lines = append(lines, data.Violations(*target, result.Uses)...)
 	}
 	if formatToo {
-		differ, err := unformatted(env.App)
+		differ, err := unformatted(env.App, os.Stderr)
 		if err != nil {
 			return false, err
 		}
