@@ -75,10 +75,10 @@ jobs:
         with:
           version: v2.16.0
       # Only main saves, so the pull requests, which read main's caches, share one.
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'x'
         name: Drop what this run did not use of the build cache
         run: find ~/.cache/go-build -mindepth 2 -maxdepth 2 -mtime +0 -exec rm -r {} +
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'x'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -123,10 +123,10 @@ jobs:
           go build -o "$RUNNER_TEMP/udonels" ./cmd/udonels # beside udone, where it looks first
           "$RUNNER_TEMP/udone" version
       # Only main saves, so the pull requests, which read main's caches, share one.
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'x'
         name: Drop what this run did not use of the build cache
         run: find ~/.cache/go-build -mindepth 2 -maxdepth 2 -mtime +0 -exec rm -r {} +
-      - if: github.event_name == 'push'
+      - if: github.event_name != 'x'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
