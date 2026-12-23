@@ -1,8 +1,8 @@
 import { createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import BrandIcon, { type BrandName } from "../../components/BrandIcon.tsx";
-import Tabs from "../../components/Tabs.tsx";
-import Window from "../../components/Window.tsx";
+import BrandIcon, { type BrandName } from "@/www/components/BrandIcon.tsx";
+import Tabs from "@/www/components/Tabs.tsx";
+import Window from "@/www/components/Window.tsx";
 
 const source = "https://github.com/udone-dev/udone/tree/main/demos";
 

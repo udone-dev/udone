@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `build` sends less of the packages it shakes: a module no longer imports the names that only its left-out code used, so the package it took them from leaves them out too. An app with Solid downloads less of `solid-js` and `@solidjs/signals`, whose hydration code it kept for nothing.
+
 ## [v0.7.0] - 2026-12-23
 
 **Breaking, if your app is served below a path:** `build` now writes URLs from the root of the host. For an app at `https://example.com/app/`, build with `udone build -base /app/`. An app at the root of its host needs no change. See "Changed".
