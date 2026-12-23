@@ -148,11 +148,8 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	if len(added) == 0 && len(result.Removed) == 0 && len(turnedOn) == 0 && !addTailwind {
 		return unchanged, nil
 	}
-	set := map[string]any{"dependencies": deps}
-	if len(turnedOn) > 0 {
-		set["udone.plugins"] = turnedOn
-	}
 
+	var devDeps map[string]string // nil to leave them as they are
 	if len(added) > 0 || addTailwind {
 		// The resolver prefers a version the lock already holds, so "*" keeps it.
 		updated := m
@@ -194,12 +191,12 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 				return Result{}, fmt.Errorf("%s: no version resolved", tailwindPackage)
 			}
 			updated.DevDependencies[tailwindPackage] = "^" + version
-			set["devDependencies"] = updated.DevDependencies
+			devDeps = updated.DevDependencies
 			result.Added = append(result.Added, tailwindPackage+"@^"+version)
 		}
 	}
 
-	result.Manifest, err = withFields(content, set)
+	result.Manifest, err = withFields(content, deps, devDeps, turnedOn)
 	if err != nil {
 		return Result{}, err
 	}
@@ -332,35 +329,38 @@ func mentions(text, name string) bool {
 	return false
 }
 
-// withFields sets fields of package.json, keeping the others, their order
-// and the line endings: "dependencies" and "devDependencies" to a map, which
-// is written sorted, as npm writes it, and "udone.plugins" to plugins added
-// after the ones it names.
-func withFields(content []byte, set map[string]any) ([]byte, error) {
+// withFields sets "dependencies" in package.json, and, unless nil,
+// "devDependencies", each written sorted, as npm writes it, and adds plugins
+// after those of "udone.plugins". It keeps the other fields, their order and
+// the line endings.
+func withFields(content []byte, deps, devDeps map[string]string, plugins []string) ([]byte, error) {
 	keys, fields, err := objectFields(content)
 	if err != nil {
 		return nil, fmt.Errorf("package.json: %w", err)
 	}
-	for _, key := range []string{"dependencies", "devDependencies"} {
-		value, ok := set[key]
-		if !ok {
-			continue
-		}
+	set := func(key string, value map[string]string) error {
 		if _, ok := fields[key]; !ok {
 			keys = append(keys, key)
 		}
-		if fields[key], err = encodeJSON(value); err != nil {
+		fields[key], err = encodeJSON(value)
+		return err
+	}
+	if err := set("dependencies", deps); err != nil {
+		return nil, err
+	}
+	if devDeps != nil {
+		if err := set("devDependencies", devDeps); err != nil {
 			return nil, err
 		}
 	}
-	if added, ok := set["udone.plugins"].([]string); ok {
+	if len(plugins) > 0 {
 		udone := json.RawMessage("{}")
 		if raw, ok := fields["udone"]; ok {
 			udone = raw
 		} else {
 			keys = append(keys, "udone")
 		}
-		if fields["udone"], err = withPlugins(udone, added); err != nil {
+		if fields["udone"], err = withPlugins(udone, plugins); err != nil {
 			return nil, err
 		}
 	}

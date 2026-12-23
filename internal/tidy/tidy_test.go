@@ -273,7 +273,7 @@ func TestWithDependencies(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := withFields([]byte(tt.content), map[string]any{"dependencies": map[string]string{"b": ">=1 <2"}})
+			got, err := withFields([]byte(tt.content), map[string]string{"b": ">=1 <2"}, nil, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(got))

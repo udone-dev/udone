@@ -25,6 +25,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/hot"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/reach"
@@ -56,7 +57,7 @@ type Options struct {
 	Fetcher  fetcher
 	AppDir   string
 	// Site is the site served where a request's host names none the app has,
-	// as localhost does: "" for the apex.
+	// as localhost does, and alone: "" for all, and there the app's first.
 	Site     string
 	CacheDir string // empty: no cache, packages load from CDN
 	PkgDir   string // the unpacked packages of the lock; empty without a cache
@@ -89,13 +90,14 @@ type server struct {
 	c       compiler
 	sheets  *sheets            // nil without the tailwind plugin
 	dir     string             // the app on disk
-	site    string             // Options.Site
+	site    string             // where a request's host names none
 	locals  []localpkg.Package // its local packages
 	app     fs.FS              // the same app, with its local packages, as appFS has them
 	plugins []string           // as package.json turns them on
 	imports *mapping
 	workers *importmap.WorkerBundler
-	prefix  string // where the package files are, as the import map has them
+	fetch   func(context.Context) error // unpacks the packages, once; nil without a cache
+	prefix  string                      // where the package files are, as the import map has them
 	clients *hub
 	tests   *Tests        // nil but for udone test
 	refresh bool          // the react-refresh plugin is on
@@ -214,11 +216,26 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
 	}
-	s.workers = &importmap.WorkerBundler{
-		Compiler: c, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
+	workerCompiler := o.Compiler
+	if r, ok := workerCompiler.(jsx.Compiler); ok {
+		r.Refresh = false // registers components with a runtime only the page has
+		workerCompiler = r
 	}
-	if local {
+	s.workers = &importmap.WorkerBundler{
+		Compiler: workerCompiler, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
+	}
+	if o.PkgDir != "" {
 		s.workers.PkgDir = o.PkgDir
+		// The page may load its packages from the CDN; a worker's bundle
+		// takes them from disk.
+		s.fetch = func(ctx context.Context) error { return o.Fetcher.Fetch(ctx, o.CacheDir, o.PkgDir, o.Packages) }
+	}
+	names, err := site.Names(files)
+	if err != nil {
+		return err
+	}
+	if s.site == "" && len(names) > 0 {
+		s.site = names[0] // the apex, or the first of an app that has none
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
@@ -322,7 +339,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		s.handleTests(mux, o.Tests, prefix)
 	}
 
-	s.logReady(ln.Addr())
+	s.logReady(ln.Addr(), names, o.Site != "" || o.Tests != nil)
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		imports.keep()
@@ -539,13 +556,12 @@ func (s *server) siteOf(r *http.Request) string {
 	return name
 }
 
-// logReady says where the sites of the app are: s.site at the address of the
-// server, and the others at their names below localhost, unless s.site is one
-// of these, which the user asked for alone.
-func (s *server) logReady(addr net.Addr) {
+// logReady says where the sites names of the app are: s.site at the address
+// of the server, and, unless it is served alone, the others at their names
+// below localhost.
+func (s *server) logReady(addr net.Addr, names []string, alone bool) {
 	s.log.Info("ready", "url", "http://"+addr.String()+"/")
-	names, err := site.Names(s.app)
-	if err != nil || s.site != "" || s.tests != nil {
+	if alone {
 		return
 	}
 	_, port, err := net.SplitHostPort(addr.String())
@@ -553,7 +569,7 @@ func (s *server) logReady(addr net.Addr) {
 		return
 	}
 	for _, name := range names {
-		if name != "" {
+		if name != s.site {
 			s.log.Info("ready", "url", "http://"+name+".localhost:"+port+"/")
 		}
 	}

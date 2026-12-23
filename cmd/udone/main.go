@@ -514,8 +514,18 @@ func shoot(ctx context.Context, cfg config, appDir, cacheDir string, d *dev.Opti
 	if err != nil {
 		return err
 	}
+	name := cfg.site()
+	if cfg.page == "" {
+		names, err := site.Names(os.DirFS(appDir))
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			name = names[0] // as dev has it, where there is no apex
+		}
+	}
 	return testrun.Shot(ctx, testrun.ShotOptions{
-		Dev: d, Built: filepath.Join(appDir, site.Out(cfg.site())), Routes: cfg.shot.routes, Out: out,
+		Dev: d, Built: filepath.Join(appDir, site.Out(name)), Routes: cfg.shot.routes, Out: out,
 		Width: cfg.shot.width, Height: cfg.shot.height, Scale: cfg.shot.scale, Dark: cfg.shot.dark,
 		Browser: b, Verbose: cfg.verbose, Log: os.Stderr,
 	})
@@ -914,6 +924,10 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
+		names, err := site.Names(os.DirFS(appDir))
+		if err != nil {
+			return err
+		}
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -932,7 +946,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
 			if experiments.On(experiment.Prerender) {
-				if err := prerenderPages(ctx, outDir, cfg.base, cacheDir, runtime, declared.Udone.Prerender); err != nil {
+				if err := prerenderPages(ctx, outDir, cfg.base, cacheDir, runtime, prerenderPaths(name, names, declared.Udone.Prerender)); err != nil {
 					return err
 				}
 			}
@@ -1143,6 +1157,17 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 		o.Endpoint = endpoint
 	}
 	return o, nil
+}
+
+// prerenderPaths are those of paths, udone.prerender in package.json, that
+// the site named name has, of an app with the sites names: they are pages of
+// the first, the apex if there is one. Another site would answer them with
+// its page for a route it does not have, which would be written as found.
+func prerenderPaths(name string, names, paths []string) []string {
+	if len(names) > 0 && name != names[0] {
+		return nil
+	}
+	return paths
 }
 
 // prerenderPages renders the pages of the app built into outDir, to be

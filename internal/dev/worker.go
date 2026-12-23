@@ -38,6 +38,13 @@ func (s *server) worker(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if s.fetch != nil {
+		if err := s.fetch(r.Context()); err != nil {
+			s.log.Error("worker", "file", name, "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	made, err := s.workers.Bundle(r.Context(), name)
 	if r.Context().Err() != nil {
 		return // the page gave up on it
@@ -46,6 +53,9 @@ func (s *server) worker(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("worker", "file", name, "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	for _, warning := range made.Warnings {
+		s.log.Warn(warning)
 	}
 	code := made.Code
 	if s.tests != nil {

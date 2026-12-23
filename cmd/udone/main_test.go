@@ -180,6 +180,25 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestPrerenderPaths(t *testing.T) {
+	paths := []string{"/404"}
+	tests := map[string]struct {
+		name  string
+		names []string
+		want  []string
+	}{
+		"the only site":                  {name: "", names: []string{""}, want: paths},
+		"the apex of several":            {name: "", names: []string{"", "docs"}, want: paths},
+		"another site":                   {name: "docs", names: []string{"", "docs"}},
+		"the first, where there is none": {name: "docs", names: []string{"docs", "play"}, want: paths},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, prerenderPaths(tt.name, tt.names, paths))
+		})
+	}
+}
+
 func TestConfig_Sites(t *testing.T) {
 	app := t.TempDir()
 	for _, page := range []string{"index.html", "docs.index.html"} {

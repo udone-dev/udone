@@ -23,26 +23,13 @@ interface Milestone {
 }
 
 // released is the version out now, the start of the road: a release changes it.
-const released = { version: "0.6.1", date: "2026-12-19" };
+const released = { version: "0.7.0", date: "2026-12-23" };
 
 // milestones is written by hand, from what the team has decided, not from the
 // issue tracker: an item appears here once it is a plan, and moves when the
 // plan does. The first is next and the last is the goal; where a stop sits
 // says how far off it is.
 const milestones: readonly Milestone[] = [
-  {
-    title: "0.7.0",
-    summary: "Tests you can trust.",
-    milestone: 3,
-    items: [
-      { name: "Deterministic tests for workers and audio", href: `${repo}/discussions/383`, issues: [384, 497] },
-      { name: "Debug a test in DevTools", issues: [511] },
-      { name: "Benchmarks in the browser your users have", issues: [510] },
-      { name: "Typed calls into workers", issues: [385] },
-      { name: "Fixes from a production app", issues: [498, 499, 528] },
-      { name: "Fast as an app grows", issues: [83, 335] },
-    ],
-  },
   {
     title: "0.8.0",
     summary: "The freeze: what 1.0 keeps is decided.",
@@ -147,7 +134,8 @@ export default function Milestones() {
       clearTimeout: (id) => window.clearTimeout(id),
     },
   );
-  void closed.refresh();
+  // After the component: Solid lets it write no signal, as the saved answer does.
+  queueMicrotask(() => void closed.refresh());
   const onVisible = (): void => {
     if (document.visibilityState === "visible") closed.settle();
   };

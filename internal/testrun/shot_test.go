@@ -135,7 +135,7 @@ func TestServeBuilt_NotBuilt(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	err = serveBuilt(t.Context(), ln, filepath.Join(t.TempDir(), "dist"))
+	err = serveBuilt(t.Context(), ln, filepath.Join(t.TempDir(), "dist"), "")
 
 	assert.ErrorContains(t, err, "run udone build first")
 }
@@ -219,6 +219,28 @@ document.documentElement.style.background = data.trim();`,
 	img := decodePNG(t, file)
 	assert.Equal(t, image.Rect(0, 0, 200, 100), img.Bounds())
 	assert.True(t, isDark(img, 100, 50), "the shot waits for the page's requests")
+}
+
+// TestShot_BuiltBelowBase takes a shot of an app built to be served below a
+// path, whose page names its files there.
+func TestShot_BuiltBelowBase(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{
+		"dist/index.html":           `<!doctype html><html><head><style>html, body { margin: 0; background: #fff; }</style><script type="module" src="/my/app/src/main.1a2b3c4d.js"></script></head><body></body></html>`,
+		"dist/src/main.1a2b3c4d.js": `if (location.pathname === "/my/app/a") document.documentElement.style.background = "#000";`,
+	})
+	file := filepath.Join(t.TempDir(), "a.png")
+	var log bytes.Buffer
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/a"}, Out: file, Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, isDark(decodePNG(t, file), 100, 50), "the script ran, at the app's path")
+	assert.NotContains(t, log.String(), "logged an error")
 }
 
 // TestShot_PageErrors says what the page logged as an error, as a module

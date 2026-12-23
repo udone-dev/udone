@@ -3,11 +3,14 @@ package importmap
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/compat"
@@ -38,6 +41,41 @@ type WorkerBundler struct {
 type WorkerBundle struct {
 	Code  string
 	Legal string // the legal comments of what it holds, in production
+	// Warnings are for what the user should know: a file that a package's
+	// module names beside itself, which is not beside the bundle.
+	Warnings []string
+}
+
+// besideURL matches a URL of a file that a module names beside itself.
+var besideURL = regexp.MustCompile("new\\s+URL\\(\\s*[\"'`](\\.{0,2}/?[^\"'`$:]+)[\"'`]\\s*,\\s*import\\.meta\\.url")
+
+// beside are the files the packages' modules of a bundle name beside
+// themselves: the name each is given, by the module, below the tree.
+type beside struct {
+	mu    sync.Mutex // esbuild loads modules at once
+	named map[string][]string
+}
+
+func (b *beside) note(module string, source []byte) {
+	for _, m := range besideURL.FindAllSubmatch(source, -1) {
+		b.mu.Lock()
+		b.named[module] = append(b.named[module], string(m[1]))
+		b.mu.Unlock()
+	}
+}
+
+// warnings are those for the files that code, the bundle, still names.
+func (b *beside) warnings(worker, code string) []string {
+	var all []string
+	for _, module := range slices.Sorted(maps.Keys(b.named)) {
+		for _, name := range slices.Compact(b.named[module]) {
+			if strings.Contains(code, name) {
+				all = append(all, fmt.Sprintf("worker %s: %s loads %s from beside itself, which udone does not put beside a worker yet: "+
+					"copy it into src, and give the package its URL, new URL(\"./%s\", import.meta.url), if it takes one", worker, module, name, path.Base(name)))
+			}
+		}
+	}
+	return all
 }
 
 // Bundle bundles the module of the app at name, as src/w.ts.
@@ -51,6 +89,7 @@ func (w *WorkerBundler) Bundle(ctx context.Context, name string) (WorkerBundle, 
 	if w.Production {
 		conditions, nodeEnv = nil, "production"
 	}
+	named := &beside{named: map[string][]string{}}
 	options := api.BuildOptions{
 		EntryPoints:   []string{compat.File(appDir, locals, name)},
 		AbsWorkingDir: appDir,
@@ -62,7 +101,7 @@ func (w *WorkerBundler) Bundle(ctx context.Context, name string) (WorkerBundle, 
 		TsconfigRaw:   compat.Tsconfig(appDir),
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
-		Plugins:       []api.Plugin{w.plugin(ctx, appDir, pkgDir, locals, conditions)},
+		Plugins:       []api.Plugin{w.plugin(ctx, appDir, pkgDir, locals, conditions, named)},
 	}
 	if w.Production {
 		options.MinifyWhitespace, options.MinifyIdentifiers, options.MinifySyntax = true, true, true
@@ -82,6 +121,7 @@ func (w *WorkerBundler) Bundle(ctx context.Context, name string) (WorkerBundle, 
 			made.Code = string(file.Contents)
 		}
 	}
+	made.Warnings = named.warnings(name, made.Code)
 	if strings.Contains(made.Code, "process.env") {
 		// As the page has it: see processShim.
 		made.Code = `globalThis.process??={env:{NODE_ENV:"` + nodeEnv + `"}};` + made.Code
@@ -91,7 +131,7 @@ func (w *WorkerBundler) Bundle(ctx context.Context, name string) (WorkerBundle, 
 
 // plugin resolves and loads the app's modules as the page's are, and the
 // packages from pkgDir.
-func (w *WorkerBundler) plugin(ctx context.Context, appDir, pkgDir string, locals []localpkg.Package, conditions []string) api.Plugin {
+func (w *WorkerBundler) plugin(ctx context.Context, appDir, pkgDir string, locals []localpkg.Package, conditions []string, named *beside) api.Plugin {
 	return api.Plugin{Name: "worker", Setup: func(b api.PluginBuild) {
 		if slices.Contains(w.Plugins, PreactCompatPlugin) {
 			b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
@@ -130,7 +170,12 @@ func (w *WorkerBundler) plugin(ctx context.Context, appDir, pkgDir string, local
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `\.(tsx?|jsx|m?js)$`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			if rel, err := filepath.Rel(pkgDir, args.Path); err == nil && filepath.IsLocal(rel) {
-				return api.OnLoadResult{}, nil
+				source, err := os.ReadFile(args.Path)
+				if err != nil {
+					return api.OnLoadResult{}, err
+				}
+				named.note(filepath.ToSlash(rel), source)
+				return api.OnLoadResult{}, nil // for esbuild to load
 			}
 			name, ok := compat.Name(appDir, locals, args.Path)
 			if !ok {

@@ -100,3 +100,20 @@ func TestWriteCSP(t *testing.T) {
 			"a script with a src, and a file that is no page, need nothing")
 	assert.Equal(t, got, readCSP(t, out))
 }
+
+// The output may be a link to where it is, as a host's current release is.
+func TestWriteCSP_Link(t *testing.T) {
+	dir := t.TempDir()
+	release, current := filepath.Join(dir, "42"), filepath.Join(dir, "current")
+	require.NoError(t, os.Mkdir(release, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(release, "index.html"), []byte(`<script type="importmap">{}</script>`), 0o644))
+	if err := os.Symlink(release, current); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+
+	sources, err := WriteCSP(current)
+
+	require.NoError(t, err)
+	assert.Len(t, sources, 2, "'self', and the import map's hash")
+	assert.FileExists(t, filepath.Join(release, "udone", "csp.json"))
+}
