@@ -223,7 +223,7 @@ func canonical(items []item) []string {
 	for i := 0; i < len(items); i++ {
 		it := items[i]
 		brk := ""
-		if it.nl > 0 {
+		if it.nl > 0 && i > 0 { // the blank lines a file starts with, it drops
 			brk = "\n"
 		}
 		switch {

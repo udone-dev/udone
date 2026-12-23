@@ -44,6 +44,12 @@ func TestFormat(t *testing.T) {
 			want: "class A {\n  m() {\n    // todo\n  }\n  n() {}\n}\nconst o = {}, a = [];\nfunction g(x: boolean) {\n  if (x) return;\n}\n",
 		},
 		{
+			name: "drops the blank lines a file starts with",
+			file: "a.js",
+			src:  "\n\nlet a = 1;\n",
+			want: "let a = 1;\n",
+		},
+		{
 			name: "U+FEFF within a file is whitespace",
 			file: "a.ts",
 			src:  "const a\uFEFF= 1;\n",
