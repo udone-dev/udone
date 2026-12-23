@@ -148,12 +148,11 @@ func TestBuild(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Equal(t, `<link rel="stylesheet" href="/`+hashedStyle+`" />`+
-		`<script type="importmap">{"imports":{"@solidjs/web":"/`+solid+`","greet":"/`+greet+`"},`+
-		`"integrity":{"/`+solid+`":"`+sha256Integrity(solidCode)+`"}}</script>`+
+		`<script type="importmap">{"imports":{"@solidjs/web":"/`+solid+`","greet":"/`+greet+`"}}</script>`+
 		`<link rel="modulepreload" href="/`+greet+`" integrity="`+sha256Integrity(greetCode)+`">`+
+		`<link rel="modulepreload" href="/`+solid+`" integrity="`+sha256Integrity(solidCode)+`">`+
 		`<script type="module" src="/`+script+`"></script><a href="https://example.test/">x</a>`, string(page),
-		"the packages load from the output, each checked against the hash of the file as written: "+
-			"a preloaded file by its link, any other by the import map")
+		"the packages the page's file imports load from the output, each preloaded and checked against the hash of the file as written")
 }
 
 func TestBuild_Languages(t *testing.T) {

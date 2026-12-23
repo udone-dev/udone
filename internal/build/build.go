@@ -178,6 +178,10 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	if err := hosted.shake(appScripts); err != nil {
 		return nil, nil, err
 	}
+	pageStyles, err := hosted.preload(scripts.files[scripts.script])
+	if err != nil {
+		return nil, nil, err
+	}
 	// Only a build that got this far replaces the last one.
 	if err := clearOut(givenApp, givenOut); err != nil {
 		return nil, nil, err
@@ -205,7 +209,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	if err != nil {
 		return nil, nil, err
 	}
-	head += preloads(base, packageURL, scripts, packages, own)
+	head += preloads(base, packageURL, scripts, packages, pageStyles, own)
 	sheetOf := func(specifier string) (url, integrity string, ok bool) {
 		file, integrity, ok := packages.Style(specifier)
 		return packageURL(file), integrity, ok
@@ -327,9 +331,11 @@ func pageLinks(app fs.FS) (warnings []string, err error) {
 // which the record lists with their hashes, so that the browser need not find
 // them one import at a time. That includes udone's own modules, the wrappers
 // of barrels, and the CommonJS files, which hostPackages made modules; those
-// the record lists to fetch. packageURL gives the URL of a package file, and
-// the others start with base. The page's own scripts need no preload.
-func preloads(base string, packageURL func(file string) string, scripts *bundled, made *importmap.Map, own ownModules) string {
+// the record lists to fetch; and the modules that add the style sheets of
+// packages, those of styles, the specifiers the page's file imports them by.
+// packageURL gives the URL of a package file, and the others start with
+// base. The page's own scripts need no preload.
+func preloads(base string, packageURL func(file string) string, scripts *bundled, made *importmap.Map, styles []string, own ownModules) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
 		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(href) + `"`)
@@ -343,6 +349,9 @@ func preloads(base string, packageURL func(file string) string, scripts *bundled
 	}
 	for _, specifier := range slices.Sorted(maps.Keys(made.Barrels)) {
 		link(own.url(base, importmap.BarrelPath(specifier)), "")
+	}
+	for _, specifier := range styles {
+		link(own.url(base, importmap.StylePath(specifier)), "")
 	}
 	for _, file := range made.Preload {
 		link(packageURL(file), made.Integrity[file])
