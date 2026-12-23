@@ -42,19 +42,30 @@ export default function Experiments() {
         <code>udone.prerender</code>:
       </p>
       <CodeBlock code={unlinked} label="package.json" />
+      <p data-since="0.8.0">
+        <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a
+        path with no file with; Cloudflare Workers does with{" "}
+        <code>"not_found_handling": "404-page"</code>. Cloudflare Pages then no longer answers
+        such a path with <code>index.html</code>, so list or link to <code>/404</code> only if every
+        route is written. For a part of the site with its own, on hosts that look for one there, list{" "}
+        <code>/en/404.html</code>. A <code>404.html</code> of your own beside{" "}
+        <code>index.html</code> is kept, with a warning if you list <code>/404</code>.
+      </p>
       <p data-since="0.7.0">
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.
       </p>
       <p data-since="0.8.0">
         The page's language and head are written too: the <code>lang</code> and <code>dir</code> of{" "}
-        <code>&lt;html&gt;</code>, the title, and the <code>meta</code> and <code>link</code>{" "}
-        elements your app adds or changes, so link previews and search engines see each page's own.
-        Write them in your components, as your framework has it: React moves the{" "}
-        <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> in your
-        JSX to the head, and Solid has <code>useHead</code>. The language is{" "}
-        <code>document.documentElement.lang</code>. An element with the address the page was
-        rendered at is left out, with a warning: write your site's own address in it.
+        <code>&lt;html&gt;</code>, the title, the <code>meta</code> and <code>link</code> elements
+        your app adds or changes, and the structured data it adds (
+        <code>&lt;script type="application/ld+json"&gt;</code>), so link previews and search engines
+        see each page's own. Write them in your components, as your framework has it: React moves
+        the <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> in your
+        JSX to the head, and Solid has <code>useHead</code>. Structured data in React's JSX stays
+        where it is, and is written there. The language is{" "}
+        <code>document.documentElement.lang</code>. An element of the head with the address the
+        page was rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
         The build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
