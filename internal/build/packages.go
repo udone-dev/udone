@@ -314,7 +314,7 @@ func staticImports(code string) ([]string, error) {
 	for _, m := range result.Errors {
 		// esbuild resolves an import() by a pattern itself, and cannot here
 		// (see esImports): it is no static import.
-		if m.PluginName != "" || !strings.HasPrefix(m.Text, "Could not resolve ") {
+		if !strings.HasPrefix(m.Text, "Could not resolve ") {
 			return nil, fmt.Errorf("reading the imports of a module: %s", m.Text)
 		}
 	}
