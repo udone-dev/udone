@@ -101,58 +101,6 @@ func sourceFiles(path string) ([]string, error) {
 	return files, err
 }
 
-// unformatted is a line for each file of the app's src whose format
-// differs, as udonels check prints a type error: the file, from app, and the
-// first line that udonels fmt would change. src is what check checks the
-// types of, so build output and vendored scripts beside it are left out. A
-// file that does not parse is left out, since the type errors name its
-// syntax error, and so is one the formatter cannot format, which it says on
-// warn, so that the type errors are still printed.
-func unformatted(app string, warn io.Writer) ([]string, error) {
-	files, err := sourceFiles(filepath.Join(app, "src"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var lines []string
-	for _, file := range files {
-		src, out, err := formatted(file)
-		if errors.Is(err, tsfmt.ErrSyntax) {
-			continue
-		}
-		if err != nil {
-			if _, err := fmt.Fprintln(warn, "udonels: not checking the format:", err); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if unchanged(src, out) {
-			continue
-		}
-		name := file
-		if rel, err := filepath.Rel(app, file); err == nil {
-			name = rel
-		}
-		lines = append(lines, fmt.Sprintf("%s:%d:1: not formatted: udone fmt formats it", filepath.ToSlash(name), firstChangedLine(tsfmt.Normalize(src), out)))
-	}
-	return lines, nil
-}
-
-// firstChangedLine is the number, from 1, of the first line of src that out
-// changes.
-func firstChangedLine(src, out string) int {
-	a, b := strings.Split(src, "\n"), strings.Split(out, "\n")
-	n := min(len(a), len(b))
-	for i := range n {
-		if a[i] != b[i] {
-			return i + 1
-		}
-	}
-	return n + 1
-}
-
 // unchanged is whether out, the formatted src, differs from src only in
 // its encoding: CR LF line endings, as git with core.autocrlf writes them on
 // Windows and puts LF back in the repository, or a byte order mark. Those

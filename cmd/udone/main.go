@@ -121,10 +121,8 @@ The app:
                        lit or vanilla)
   dev [flags] [DIR]    serve the app for development
   build [flags] [DIR]  write static files for production
-  check [flags] [DIR]  report the app's type errors and the files udone fmt
-                       would change (-fmt=false: not those; -baseline widely:
-                       and web features beyond it; -browsers: the browsers it
-                       needs)
+  check [flags] [DIR]  report the app's type errors (-baseline widely: and
+                       web features beyond it; -browsers: the browsers it needs)
   fmt [-check] [PATH...]
                        format the app's TypeScript and JavaScript in place, as
                        gofmt formats Go (-check: list what differs, and fail)
@@ -198,7 +196,7 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
-	inspect, fmt, allowUnrendered                          bool
+	inspect, allowUnrendered                               bool
 	tests                                                  []string // the test files udone test names, if any
 	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
 	shot                                                   shotConfig
@@ -387,7 +385,6 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 		own.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
-		own.BoolVar(&cfg.fmt, "fmt", true, "also report each file of src whose format udone fmt would change")
 		own.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 		own.StringVar(&cfg.baseline, "baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	case "test":
@@ -881,9 +878,6 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		var args []string
-		if cfg.fmt {
-			args = append(args, "-fmt")
-		}
 		if cfg.browsers {
 			args = append(args, "-browsers")
 		}
