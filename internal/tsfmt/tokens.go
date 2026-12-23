@@ -19,8 +19,7 @@ type item struct {
 	// children, that node; for a node with no children (an identifier, a
 	// literal, an operator token), its parent.
 	owner *ast.Node
-	leaf  *ast.Node // the node with no children it is, if it is one
-	jsx   *ast.Node // the JSX text it is a line of, if it is one
+	leaf  *ast.Node // the node with no children it is, if it is one: for a line of JSX text, that text
 	nl    int       // line breaks before it in the source
 	space bool      // whitespace before it on its line in the source
 	col   int       // its column in the source
@@ -158,7 +157,7 @@ func (t *tokenizer) jsxText(n *ast.Node) {
 			}
 		}
 		if s < e {
-			t.add(item{kind: ast.KindJsxText, start: s, end: e, owner: n.Parent, leaf: n, jsx: n})
+			t.add(item{kind: ast.KindJsxText, start: s, end: e, owner: n.Parent, leaf: n})
 		}
 	}
 	t.from = end
@@ -193,15 +192,21 @@ func (t *tokenizer) spaced() error {
 }
 
 // canonical is what formatting must keep of the items: every token as it is,
-// each JSX text as JSX reads it, and each comment's words.
+// each JSX text as JSX reads it, each comment's lines, and whether a line
+// break comes before each token or comment, which automatic semicolon
+// insertion reads.
 func canonical(items []item) []string {
 	var out []string
 	for i := 0; i < len(items); i++ {
 		it := items[i]
+		brk := ""
+		if it.nl > 0 {
+			brk = "\n"
+		}
 		switch {
-		case it.jsx != nil:
+		case it.kind == ast.KindJsxText:
 			parts := []string{it.text}
-			for i+1 < len(items) && items[i+1].jsx == it.jsx {
+			for i+1 < len(items) && items[i+1].kind == ast.KindJsxText && items[i+1].leaf == it.leaf {
 				i++
 				parts = append(parts, items[i].text)
 			}
@@ -211,9 +216,9 @@ func canonical(items []item) []string {
 			for line := range strings.Lines(it.text) {
 				lines = append(lines, strings.TrimSpace(line))
 			}
-			out = append(out, "comment:"+strings.Join(lines, "\n"))
+			out = append(out, brk+"comment:"+strings.Join(lines, "\n"))
 		default:
-			out = append(out, it.kind.String()+":"+it.text)
+			out = append(out, brk+it.kind.String()+":"+it.text)
 		}
 	}
 	return out

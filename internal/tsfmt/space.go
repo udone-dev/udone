@@ -8,7 +8,7 @@ import (
 // Where no rule decides, the source's choice stays.
 func spaced(a, b *item, top frame) bool {
 	switch {
-	case a.jsx != nil || b.jsx != nil || top.kind == frameJSXChildren:
+	case a.kind == ast.KindJsxText || b.kind == ast.KindJsxText || top.kind == frameJSXChildren:
 		return b.space // whitespace here is JSX text, which is the program's
 	case a.isComment() || b.isComment():
 		return b.space
@@ -225,9 +225,13 @@ func isBinary(it *item) bool {
 			return true
 		}
 	}
-	return it.leaf != nil && it.owner.Kind == ast.KindBinaryExpression && ast.IsTokenKind(it.kind) &&
-		!ast.IsKeywordKind(it.kind) || it.leaf != nil && it.owner.Kind == ast.KindBinaryExpression &&
-		(it.kind == ast.KindInKeyword || it.kind == ast.KindInstanceOfKeyword)
+	if it.leaf == nil || it.owner.Kind != ast.KindBinaryExpression {
+		return false
+	}
+	// The operator of a binary expression: a token, or the keyword in or
+	// instanceof, but not an operand that is a keyword, as this.
+	return it.kind == ast.KindInKeyword || it.kind == ast.KindInstanceOfKeyword ||
+		ast.IsTokenKind(it.kind) && !ast.IsKeywordKind(it.kind)
 }
 
 // takesArguments is whether ( of n opens arguments or parameters.

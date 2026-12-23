@@ -5,7 +5,8 @@
 // blank line in a row. So the line breaks that automatic semicolon insertion
 // reads, and the text of strings, templates, regular expressions and JSX, are
 // never changed, and Format checks that: it fails, writing nothing, if the
-// tokens it would write differ from the source's.
+// tokens it would write, or the line breaks before them, differ from the
+// source's.
 package tsfmt
 
 import (
@@ -52,11 +53,7 @@ func Format(name string, src string) (string, error) {
 		return "", fmt.Errorf("%s: udone's formatter broke the file: %w", name, err)
 	}
 	if want, got := canonical(items), canonical(outItems); !slices.Equal(want, got) {
-		at := 0
-		for at < min(len(want), len(got)) && want[at] == got[at] {
-			at++
-		}
-		return "", fmt.Errorf("%s: udone's formatter would change the file's tokens (%s), so it left the file as it is", name, firstDifference(want, got, at))
+		return "", fmt.Errorf("%s: udone's formatter would change the file's tokens (%s), so it left the file as it is", name, firstDifference(want, got))
 	}
 	return out, nil
 }
@@ -78,7 +75,12 @@ func parse(name, src string) (*ast.SourceFile, error) {
 	return file, nil
 }
 
-func firstDifference(want, got []string, at int) string {
+// firstDifference says where got first differs from want.
+func firstDifference(want, got []string) string {
+	at := 0
+	for at < min(len(want), len(got)) && want[at] == got[at] {
+		at++
+	}
 	item := func(s []string) string {
 		if at < len(s) {
 			return fmt.Sprintf("%q", s[at])

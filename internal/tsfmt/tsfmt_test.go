@@ -136,3 +136,18 @@ func TestFormatRefusesAnotherLanguage(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "not TypeScript or JavaScript"), "got %v", err)
 }
+
+// The guard tells apart two files with the same tokens and a line break that
+// automatic semicolon insertion reads in one place only.
+func TestCanonicalHasLineBreaks(t *testing.T) {
+	read := func(src string) []string {
+		file, err := parse("a.ts", src)
+		require.NoError(t, err)
+		items, err := tokenize(file)
+		require.NoError(t, err)
+		return canonical(items)
+	}
+
+	assert.NotEqual(t, read("function f() {\n  return\n  1;\n}\n"), read("function f() {\n  return 1;\n}\n"))
+	assert.Equal(t, read("function f() {\n  return 1;\n}\n"), read("function f()  {\n\n\n  return   1;\n}\n"))
+}
