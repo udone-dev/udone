@@ -55,8 +55,8 @@ export default function Experiments() {
         the <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> in your
         JSX to the head, and Solid has <code>useHead</code>. Structured data in React's JSX stays
         where it is, and is written there. The language is{" "}
-        <code>document.documentElement.lang</code>. An element with the address the page was
-        rendered at is left out, with a warning: write your site's own address in it.
+        <code>document.documentElement.lang</code>. An element of the head with the address the
+        page was rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
         The build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or

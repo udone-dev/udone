@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The `prerender` experiment writes the head each page's components give it: the `<meta>` and `<link>` of React's JSX or Solid's `useHead`, as a description, the social tags or a canonical link, the structured data the app adds to the head (`<script type="application/ld+json">`), and the `lang` and `dir` the app sets on `<html>`. It wrote only the title, so link previews, which run no scripts, saw the same head for every page. An element with the address the page was rendered at is left out, with a warning. `udone/csp.json` no longer lists a hash for structured data, which a Content Security Policy does not block.
+- The `prerender` experiment writes the head each page's components give it: the `<meta>` and `<link>` of React's JSX or Solid's `useHead`, as a description, the social tags or a canonical link, the structured data the app adds to the head (`<script type="application/ld+json">`), and the `lang` and `dir` the app sets on `<html>`. It wrote only the title, so link previews, which run no scripts, saw the same head for every page. An element of the head with the address the page was rendered at is left out, with a warning.
 
 ### Fixed
 
@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `udone/csp.json` lists no hash for structured data (`<script type="application/ld+json">`): it does not run, so a Content Security Policy does not block it.
 - **Breaking, with the `prerender` experiment:** `build` fails if a page throws, renders nothing or takes over 15 s, and names each such page and why, or if there is no browser to render in. It wrote the page without its content and only warned, so a broken page could be published unnoticed. `udone build -allow-unrendered` does as before.
 - `build` takes out of the page's file the code that only lazy modules share, once it splits the bundle (#470): what two or more `import()`ed modules reach goes in a file of its own, one for each set of them that shares 4 KiB or more of minified code and one for the rest, and an `import()` asks for the files it needs at once, alongside its own. A lazy module smaller than 4 KiB that shares such code has a file too, which costs no round trip more; what one with no file reaches stays in the page's file, as before. Every module still runs once, in the order it would unbundled. On a SolidJS console whose pages are all `lazy()`, the page's file went from 312 KiB to 196 KiB, and what a first visit downloads from 166 KiB to 110 KiB with brotli.
 - `tidy` resolves npm packages in Go, about ten times faster: an app with `radix-ui`, 73 packages, in 1 s where it took 12 s. It picks one version for each name, as udone needs, and where no single version satisfies everyone it says who asks for what, instead of only the two versions it ended with. A package's `peerDependencies` that the app's versions do not satisfy are warned of. A new `js.lock` has plain versions, as `react-dom@19.3.1` for `react-dom@19.3.1_react@19.3.1`; one from an older udone is read as before.
