@@ -178,6 +178,14 @@ export default function Deploying() {
             module that alone reaches 4 KiB or more is a file of its own, which loads when the{" "}
             <code>import()</code> runs. What two of them share stays in the page's file, and every
             module still runs in the order it would unbundled.
+            <span data-since="0.8.0">
+              {" "}
+              What two or more of them share is a file of its own too, one for each set of them
+              that shares 4 KiB or more and one for the rest, so the first visit loads none of it;
+              an <code>import()</code> asks for its shared files at once. A smaller lazy module
+              that shares one has a file as well. What a lazy module that has no file of its own
+              reaches stays in the page's file.
+            </span>
           </li>
           <li>
             The packages' license comments are gathered in <code>udone/licenses.txt</code>, which the

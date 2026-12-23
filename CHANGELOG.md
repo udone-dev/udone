@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `build` takes out of the page's file the code that only lazy modules share, once it splits the bundle (#470): what two or more `import()`ed modules reach goes in a file of its own, one for each set of them that shares 4 KiB or more of minified code and one for the rest, and an `import()` asks for the files it needs at once, alongside its own. A lazy module smaller than 4 KiB that shares such code has a file too, which costs no round trip more; what one with no file reaches stays in the page's file, as before. Every module still runs once, in the order it would unbundled. On a SolidJS console whose pages are all `lazy()`, the page's file went from 312 KiB to 196 KiB, and what a first visit downloads from 166 KiB to 110 KiB with brotli.
 - `build` sends less of the packages it shakes: a module no longer imports the names that only its left-out code used, so the package it took them from leaves them out too. An app with Solid downloads less of `solid-js` and `@solidjs/signals`, whose hydration code it kept for nothing.
 
 ## [v0.7.0] - 2026-12-23

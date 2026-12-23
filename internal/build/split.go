@@ -86,8 +86,12 @@ type splitPlan struct {
 	// loaders name, for each module another file import()s, the function its
 	// own file exports that loads it.
 	loaders map[string]string
-	// stubs are the modules of the page's file that chunks import, sorted:
-	// the k-th, the page's file starts with Sk.
+	// needs gives, for each chunk from 1, the shared chunks its modules
+	// import, directly or through another shared chunk, sorted: an import()
+	// of it asks for them at once, rather than once it has run.
+	needs map[int][]int
+	// stubs are the modules that a module of another file imports, sorted:
+	// the k-th, its own file, the page's or a shared chunk, exports as Sk.
 	stubs []string
 	// started are, sorted, the lazy modules of the page's file that a stub
 	// may run: the stubs and what they reach, but for what the page runs
@@ -119,13 +123,18 @@ type splitMeta struct {
 // Node.js would of a stub, which is CommonJS: all of it as the default.
 //
 // The page's file keeps what entry reaches through static imports. Each
-// module an import() loads that the page does not hold has a chunk of what
-// it alone reaches through static imports, if that comes to chunkAt. The
-// rest stays in the page's file, as in one file: what two of them reach,
-// and what a smaller one reaches. It runs when the first module that imports
-// it does: a chunk's module that imports it starts it there, in its place
-// among the chunk's imports. So every module runs when and in the order it
-// would unbundled, as in one file.
+// module an import() loads that the page does not hold, a target, has a
+// chunk of what it alone reaches through static imports, if that comes to
+// chunkAt, or if what it reaches with others does. What two or more targets
+// reach, all of them with chunks, goes in a shared chunk: one for each set
+// of targets whose modules come to chunkAt, as Rollup groups them, and one
+// for the rest of such modules, so that no first visit loads code only lazy
+// modules need. The rest stays in the page's file, as in one file: what a
+// target without a chunk reaches. A module of the page's file or of a shared
+// chunk runs when the first module that imports it does: a module of
+// another file that imports it starts it there, in its place among that
+// module's imports. So every module runs when and in the order it would
+// unbundled, as in one file.
 func planSplit(rawMeta, entry string) (*splitPlan, error) {
 	var meta splitMeta
 	if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
@@ -198,19 +207,48 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 	if lazy < splitAt {
 		return nil, nil
 	}
-	plan := &splitPlan{entry: entry, home: map[string]int{}, loaders: map[string]string{}}
+	withOthers := map[string]int{} // the size of what each target reaches with others
+	for key, by := range reachers {
+		if len(by) > 1 {
+			for _, target := range by {
+				withOthers[target] += sizes[key]
+			}
+		}
+	}
+	// A target that only reaches itself may have a chunk. One whose own code
+	// is small has one only if it shares a chunk with others, below: loaded
+	// with that one, its own costs no round trip more.
+	mayChunk := map[string]bool{}
+	for _, target := range targets {
+		if len(reachers[target]) == 1 && (alone[target] >= chunkAt || withOthers[target] >= chunkAt) {
+			mayChunk[target] = true
+		}
+	}
+	shared := sharedChunks(reachers, sizes, mayChunk)
+	inShared := map[string]bool{}
+	for _, c := range shared {
+		for _, key := range c.modules {
+			for _, target := range reachers[key] {
+				inShared[target] = true
+			}
+		}
+	}
+	plan := &splitPlan{entry: entry, home: map[string]int{}, loaders: map[string]string{}, needs: map[int][]int{}}
+	addChunk := func(module string) int {
+		// Beside the module, or below udone's files for a module of a local
+		// package or one whose built name another chunk has, as src/A.tsx's
+		// src/A.ts's.
+		name := builtName(module)
+		if module == "" || !strings.HasPrefix(module, "src/") || slices.Contains(plan.chunks, name) {
+			name = udone + "/chunk/" + strconv.Itoa(len(plan.chunks)+1) + ".js"
+		}
+		plan.chunks = append(plan.chunks, name)
+		return len(plan.chunks)
+	}
 	chunk := map[string]int{} // target -> its chunk
 	for _, target := range targets {
-		if by := reachers[target]; len(by) == 1 && alone[target] >= chunkAt {
-			// Only it reaches itself: it has a chunk, beside it, or below
-			// udone's files for a module of a local package or one whose
-			// built name another chunk has, as src/A.tsx's src/A.ts's.
-			name := builtName(target)
-			if !strings.HasPrefix(target, "src/") || slices.Contains(plan.chunks, name) {
-				name = udone + "/chunk/" + strconv.Itoa(len(plan.chunks)+1) + ".js"
-			}
-			plan.chunks = append(plan.chunks, name)
-			chunk[target] = len(plan.chunks)
+		if mayChunk[target] && (alone[target] >= chunkAt || inShared[target]) {
+			chunk[target] = addChunk(target)
 		}
 	}
 	if len(plan.chunks) == 0 {
@@ -224,26 +262,61 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			}
 		}
 	}
+	for _, c := range shared {
+		name := "" // the pool, of several groups, has a number
+		if !c.pool {
+			name = largest(c.modules, sizes)
+		}
+		n := addChunk(name)
+		for _, key := range c.modules {
+			plan.home[key] = n
+		}
+	}
 	stubs := map[string]bool{}
+	direct := map[int]map[int]bool{} // the shared chunks each file imports
 	for _, key := range keys {
 		if !own(key) {
 			continue
 		}
 		for _, imp := range meta.Inputs[key].Imports {
-			if imp.External || !own(imp.Path) || plan.home[imp.Path] == plan.home[key] {
+			from, to := plan.home[key], plan.home[imp.Path]
+			if imp.External || !own(imp.Path) || to == from {
 				continue
 			}
 			if imp.Kind != "dynamic-import" {
 				// What a chunk's module imports, its target alone reaches,
-				// or others do too, and the page's file holds it.
+				// or others do too, and the page's file or a shared chunk
+				// holds it.
 				if ext := path.Ext(key); ext == ".mjs" || ext == ".mts" {
 					return nil, nil
+				}
+				if to > 0 {
+					if from == 0 {
+						return nil, nil // the page would wait for a chunk: never planned
+					}
+					if direct[from] == nil {
+						direct[from] = map[int]bool{}
+					}
+					direct[from][to] = true
 				}
 				stubs[imp.Path] = true
 			} else if _, ok := plan.loaders[imp.Path]; !ok {
 				plan.loaders[imp.Path] = "L" + strconv.Itoa(len(plan.loaders))
 			}
 		}
+	}
+	for file := range direct {
+		seen := map[int]bool{}
+		stack := slices.Collect(maps.Keys(direct[file]))
+		for len(stack) > 0 {
+			next := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if !seen[next] {
+				seen[next] = true
+				stack = slices.AppendSeq(stack, maps.Keys(direct[next]))
+			}
+		}
+		plan.needs[file] = slices.Sorted(maps.Keys(seen))
 	}
 	plan.stubs = slices.Sorted(maps.Keys(stubs))
 	started := map[string]bool{}
@@ -254,6 +327,62 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 	}
 	plan.started = slices.Sorted(maps.Keys(started))
 	return plan, nil
+}
+
+// sharedChunk is a shared chunk's modules, by their names in the metafile:
+// those one set of targets reaches, or, the pool, those of the sets too
+// small for a chunk of their own.
+type sharedChunk struct {
+	modules []string
+	pool    bool
+}
+
+// sharedChunks groups the modules that two or more targets reach, by
+// reachers, all of which mayChunk, by the set of targets that reach them.
+// A set whose modules come to chunkAt is a chunk; the smaller sets are one
+// chunk together, the pool. A module that a target without a chunk reaches
+// stays in the page's file, and so does all it imports, which that target
+// reaches too.
+func sharedChunks(reachers map[string][]string, sizes map[string]int, mayChunk map[string]bool) []sharedChunk {
+	groups := map[string][]string{}
+	for _, key := range slices.Sorted(maps.Keys(reachers)) {
+		by := reachers[key]
+		if len(by) < 2 || slices.ContainsFunc(by, func(target string) bool { return !mayChunk[target] }) {
+			continue
+		}
+		set := strings.Join(slices.Sorted(slices.Values(by)), "\x00")
+		groups[set] = append(groups[set], key)
+	}
+	var chunks []sharedChunk
+	var pool []string
+	for _, set := range slices.Sorted(maps.Keys(groups)) {
+		size := 0
+		for _, key := range groups[set] {
+			size += sizes[key]
+		}
+		if size >= chunkAt {
+			chunks = append(chunks, sharedChunk{modules: groups[set]})
+		} else {
+			pool = append(pool, groups[set]...)
+		}
+	}
+	if len(pool) > 0 {
+		slices.Sort(pool)
+		chunks = append(chunks, sharedChunk{modules: pool, pool: true})
+	}
+	return chunks
+}
+
+// largest is the module of modules with the most code, the first by name of
+// those with as much.
+func largest(modules []string, sizes map[string]int) string {
+	best := modules[0]
+	for _, key := range modules[1:] {
+		if sizes[key] > sizes[best] {
+			best = key
+		}
+	}
+	return best
 }
 
 // namespaced reports whether key, a name in esbuild's metafile, is a module
@@ -341,7 +470,7 @@ func splitModules(p *splitPlan, appDir string) api.Plugin {
 			return api.OnResolveResult{Path: args.Path, Namespace: startNamespace}, nil
 		})
 		b.OnResolve(api.OnResolveOptions{Filter: `.*`, Namespace: startNamespace}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-			return api.OnResolveResult{Path: args.Path, External: true}, nil // the page's file
+			return api.OnResolveResult{Path: args.Path, External: true}, nil // the page's file or a shared chunk
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: splitNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			n, _ := strconv.Atoi(args.Path) // splitNamespace's own paths
@@ -356,23 +485,30 @@ func splitModules(p *splitPlan, appDir string) api.Plugin {
 			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: startNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
-			code := `import{S` + args.Path + `}from` + jsString(mainMark) + `;export default S` + args.Path + `();`
+			k, _ := strconv.Atoi(args.Path) // startNamespace's own paths
+			from := mainMark
+			if home := p.home[p.stubs[k]]; home > 0 {
+				from = chunkSpecifier + p.chunks[home-1]
+			}
+			code := `import{S` + args.Path + `}from` + jsString(from) + `;export default S` + args.Path + `();`
 			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
 		})
 	}}
 }
 
 // entryCode is the entry of file: for the page's, an import of the app's
-// entry, and a function for each stub that runs its module, if it has not
-// run, and gives what it exports; for each file, the functions that load
-// what it holds that other files import().
+// entry; for each file, a function for each stub it holds that runs its
+// module, if it has not run, and gives what it exports, and the functions
+// that load what it holds that other files import().
 func (p *splitPlan) entryCode(file int) string {
 	var code strings.Builder
 	if file == 0 {
 		code.WriteString("import" + jsString(fileMark+p.entry) + ";\n")
-		for k, stub := range p.stubs {
+	}
+	for k, stub := range p.stubs {
+		if p.home[stub] == file {
 			// require, for it runs the module only when the stub is run, in
-			// its place among what the chunk's module imports.
+			// its place among what the importing module imports.
 			code.WriteString("export const S" + strconv.Itoa(k) + "=()=>require(" + jsString(fileMark+stub) + ");\n")
 		}
 	}
@@ -422,10 +558,16 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		code = loadCall.ReplaceAllStringFunc(code, func(found string) string {
 			key := loadCall.FindStringSubmatch(found)[1]
 			from := relativeURL(path.Dir(out), made.script)
+			var early strings.Builder
 			if home := plan.home[key]; home > 0 {
 				from = chunkSpecifier + plan.chunks[home-1]
+				for _, need := range plan.needs[home] {
+					// Asked for now, not once the chunk has run; its own
+					// import reports a failure.
+					early.WriteString("import(" + jsString(chunkSpecifier+plan.chunks[need-1]) + ").catch(()=>{}),")
+				}
 			}
-			return "import(" + jsString(from) + ").then(m=>m." + plan.loaders[key] + "())"
+			return "(" + early.String() + "import(" + jsString(from) + ")).then(m=>m." + plan.loaders[key] + "())"
 		})
 		return mainImport.ReplaceAllLiteralString(code, jsString(relativeURL(path.Dir(out), made.script))), nil
 	}
