@@ -184,9 +184,12 @@ func (p *published) edges(name, version string) ([]edge, error) {
 type resolving struct {
 	fetch     func(ctx context.Context, name string) (*document, error)
 	documents map[string]*document
-	pinned    map[string]string // the locked versions, by name
-	before    time.Time         // versions published later are ignored, unless pinned; zero for none
+	pinned    map[string]pin // the locked versions, by name
+	before    time.Time      // versions published later are ignored, unless pinned; zero for none
 }
+
+// pin is a version that js.lock has, and the hash of its archive there.
+type pin struct{ version, integrity string }
 
 // choice is the version chosen for a name.
 type choice struct {
@@ -315,6 +318,11 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 			c.refused = append(c.refused, a)
 		}
 	}
+	// A version never changes once published, so another hash than the locked
+	// one is of an archive someone put in its place.
+	if locked := r.pinned[name]; locked.version == version && locked.integrity != "" && locked.integrity != c.info.Dist.Integrity {
+		return nil, fmt.Errorf("%s@%s: the registry gives the integrity %q, but js.lock has %q: its archive is not the one that was locked; if you trust the new one, run udone tidy -u", name, version, c.info.Dist.Integrity, locked.integrity)
+	}
 	var err error
 	c.edges, err = c.info.edges(name, version)
 	return c, err
@@ -351,7 +359,7 @@ func (r *resolving) best(name string, d *document, asks []wanted) (string, bool)
 	all := func(version string) bool {
 		return d.Versions[version] != nil && !slices.ContainsFunc(asks, func(a wanted) bool { return !d.takes(a, version) })
 	}
-	if pinned := r.pinned[name]; pinned != "" && all(pinned) {
+	if pinned := r.pinned[name].version; pinned != "" && all(pinned) {
 		return pinned, true
 	}
 	if latest := d.Tags["latest"]; all(latest) && r.old(d, latest) {
@@ -516,7 +524,7 @@ func specifierRange(text string) string {
 
 // lockedVersions are the versions in a lock, by name. Of a name with several,
 // as an older udone's lock may have of types, there is none.
-func lockedVersions(lock []byte) (map[string]string, error) {
+func lockedVersions(lock []byte) (map[string]pin, error) {
 	if lock == nil {
 		return nil, nil
 	}
@@ -527,17 +535,21 @@ func lockedVersions(lock []byte) (map[string]string, error) {
 	if file.Version != "5" {
 		return nil, fmt.Errorf("js.lock: unsupported version %q", file.Version)
 	}
-	versions := map[string]string{}
-	for id := range file.NPM {
+	versions := map[string]pin{}
+	for id, p := range file.NPM {
 		name, version, ok := splitNameAt(id)
 		if !ok {
 			return nil, fmt.Errorf("js.lock: %q is not name@version", id)
 		}
 		version, _, _ = strings.Cut(version, "_") // the versions of its peers, which older ones have
-		if other, ok := versions[name]; ok && other != version {
-			version = ""
+		locked := pin{version: version}
+		if p.Integrity != nil {
+			locked.integrity = *p.Integrity
 		}
-		versions[name] = version
+		if other, ok := versions[name]; ok && other != locked {
+			locked = pin{}
+		}
+		versions[name] = locked
 	}
 	return versions, nil
 }

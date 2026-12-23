@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +98,9 @@ func TestClient_Resolve_FromLock(t *testing.T) {
 	assert.Equal(t, string(written), string(again))
 }
 
+// fakeIntegrity is the hash fakeRegistry gives of every archive.
+var fakeIntegrity = "sha512-" + strings.Repeat("A", 86) + "=="
+
 // fakeRegistry holds documents: by package and version, its fields.
 type fakeRegistry map[string]map[string]string
 
@@ -114,7 +120,7 @@ func (f fakeRegistry) fetch(_ context.Context, name string) (*document, error) {
 		if err := json.Unmarshal([]byte("{"+fields+"}"), info); err != nil {
 			return nil, err
 		}
-		info.Dist.Integrity = "sha512-" + strings.Repeat("A", 86) + "=="
+		info.Dist.Integrity = fakeIntegrity
 		d.Versions[version] = info
 		d.Time[version] = "2020-01-01T00:00:00.000Z"
 		if strings.Contains(fields, "NEW") {
@@ -136,7 +142,7 @@ func TestResolving(t *testing.T) {
 	tests := map[string]struct {
 		registry fakeRegistry
 		reqs     []string
-		pinned   map[string]string
+		pinned   map[string]pin
 		before   string
 		want     []string
 		warns    int
@@ -156,11 +162,16 @@ func TestResolving(t *testing.T) {
 		},
 		"the locked version stays": {
 			registry: fakeRegistry{"a": {"1.0.0": "", "1.1.0": ""}},
-			reqs:     []string{"a@^1.0.0"}, pinned: map[string]string{"a": "1.0.0"}, want: []string{"a@1.0.0"},
+			reqs:     []string{"a@^1.0.0"}, pinned: map[string]pin{"a": {version: "1.0.0", integrity: fakeIntegrity}}, want: []string{"a@1.0.0"},
 		},
 		"a locked version out of range moves": {
 			registry: fakeRegistry{"a": {"1.0.0": "", "2.1.0": ""}},
-			reqs:     []string{"a@^2.0.0"}, pinned: map[string]string{"a": "1.0.0"}, want: []string{"a@2.1.0"},
+			reqs:     []string{"a@^2.0.0"}, pinned: map[string]pin{"a": {version: "1.0.0", integrity: fakeIntegrity}}, want: []string{"a@2.1.0"},
+		},
+		"a locked version whose archive is another": {
+			registry: fakeRegistry{"a": {"1.0.0": "", "1.1.0": ""}},
+			reqs:     []string{"a@^1.0.0"}, pinned: map[string]pin{"a": {version: "1.0.0", integrity: "sha512-other"}},
+			wantErr: []string{"a@1.0.0", "sha512-other", "tidy -u"},
 		},
 		"one version for every range of a name": {
 			registry: fakeRegistry{
@@ -267,4 +278,30 @@ func TestResolving(t *testing.T) {
 			assert.Len(t, again, len(packages))
 		})
 	}
+}
+
+// Declaring another dependency resolves anew, and must not take another
+// archive for a version that is locked: js.lock's hash is what tells.
+func TestClient_Resolve_LockedIntegrity(t *testing.T) {
+	served := "sha512-" + strings.Repeat("B", 86) + "=="
+	registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		_, err := fmt.Fprintf(w, `{"dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"dist":{"tarball":"https://x.test/%s.tgz","integrity":%q}}}}`, name, served)
+		assert.NoError(t, err)
+	}))
+	defer registry.Close()
+	client := NewClient(Registries{NPM: registry.URL + "/", JSR: Public.JSR}, &fakeResolver{}, 0, "", slog.New(slog.DiscardHandler))
+	_, lock, err := client.Resolve(t.Context(), []string{"a@^1.0.0"}, nil, false)
+	require.NoError(t, err)
+
+	_, _, err = client.Resolve(t.Context(), []string{"a@^1.0.0", "b@^1.0.0"}, lock, false)
+	require.NoError(t, err, "the same archive")
+
+	served = "sha512-" + strings.Repeat("C", 86) + "=="
+	_, _, err = client.Resolve(t.Context(), []string{"a@^1.0.0", "b@^1.0.0"}, lock, false)
+	assert.ErrorContains(t, err, "a@1.0.0: the registry gives the integrity")
+
+	_, updated, err := client.Resolve(t.Context(), []string{"a@^1.0.0", "b@^1.0.0"}, nil, false)
+	require.NoError(t, err, "tidy -u resolves without the lock")
+	assert.Contains(t, string(updated), served)
 }
