@@ -66,7 +66,7 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
-      - if: github.event_name != 'x' && steps.built.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/wasm32-wasip1/release/udone-solid.wasm
@@ -100,10 +100,10 @@ jobs:
         with:
           version: v2.16.0
       # Only main saves, so the pull requests, which read main's caches, share one.
-      - if: github.event_name != 'x'
+      - if: github.event_name == 'push'
         name: Drop what this run did not use of the build cache
         run: find ~/.cache/go-build -mindepth 2 -maxdepth 2 -mtime +0 -exec rm -r {} +
-      - if: github.event_name != 'x'
+      - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -149,10 +149,10 @@ jobs:
           go build -o "$RUNNER_TEMP/udonels" ./cmd/udonels # beside udone, where it looks first
           "$RUNNER_TEMP/udone" version
       # Only main saves, so the pull requests, which read main's caches, share one.
-      - if: github.event_name != 'x'
+      - if: github.event_name == 'push'
         name: Drop what this run did not use of the build cache
         run: find ~/.cache/go-build -mindepth 2 -maxdepth 2 -mtime +0 -exec rm -r {} +
-      - if: github.event_name != 'x'
+      - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

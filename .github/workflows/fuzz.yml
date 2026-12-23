@@ -33,11 +33,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false # restored below, from CI on main
+      # The paths are those ci.yml saves: with others, the cache is not found.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
+            target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
       # The targets compare Go's answers with the resolver's, in the WASM.
@@ -81,6 +83,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
+            target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
       - name: Seeds
