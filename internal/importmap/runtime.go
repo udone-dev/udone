@@ -79,6 +79,18 @@ func JSXImportSource(runtime string) string {
 	return ""
 }
 
+// Defines are the globals that the packages of an app with plugins read, as
+// a browser has them, for build to fold: code behind them that only a server
+// runs then drops out. Solid's router keeps its server-forms code, and what
+// it imports from @solidjs/web/server-functions, behind a check of
+// __SOLID_SERVER_COMPONENTS__, which only Solid's server sets.
+func Defines(plugins []string) map[string]string {
+	if slices.Contains(plugins, SolidPlugin) {
+		return map[string]string{"__SOLID_SERVER_COMPONENTS__": "false"}
+	}
+	return nil
+}
+
 // RendersInPlace reports whether the render of runtime draws in place of
 // what its element holds, as React's and Preact's do. Solid's adds to it, as
 // may any other: a page prerendered for it needs what was written removed

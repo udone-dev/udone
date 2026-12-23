@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -50,17 +51,26 @@ func TestMinifier_PackageFile(t *testing.T) {
 }
 
 func TestMinifier_PackageFile_FoldsBranches(t *testing.T) {
-	tests := map[string]string{
-		"development code":        `if (process.env.NODE_ENV !== "production") { exports.dropped = 1; } exports.kept = 1;`,
-		"Solid server components": `if (typeof __SOLID_SERVER_COMPONENTS__ !== "undefined" && __SOLID_SERVER_COMPONENTS__) { exports.dropped = 1; } exports.kept = 1;`,
+	const nodeEnv = `if (process.env.NODE_ENV !== "production") { exports.dropped = 1; } exports.kept = 1;`
+	const solidServer = `if (typeof __SOLID_SERVER_COMPONENTS__ !== "undefined" && __SOLID_SERVER_COMPONENTS__) { exports.dropped = 1; } exports.kept = 1;`
+	tests := map[string]struct {
+		plugins        []string
+		source         string
+		serverCodeKept bool
+	}{
+		"development code":                   {source: nodeEnv},
+		"Solid server components with solid": {plugins: []string{"solid"}, source: solidServer},
+		"Solid server components without":    {source: solidServer, serverCodeKept: true},
 	}
-	for name, source := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			code, _, err := (&minifier{}).packageFile("a@1.0.0/index.js", "sha384-a", api.FormatCommonJS, true, (&fakeTree{source: []byte(source)}).read)
+			m := &minifier{define: importmap.Defines(tt.plugins)}
+
+			code, _, err := m.packageFile("a@1.0.0/index.js", "sha384-a", api.FormatCommonJS, true, (&fakeTree{source: []byte(tt.source)}).read)
 
 			require.NoError(t, err)
 			assert.Contains(t, string(code), "kept")
-			assert.NotContains(t, string(code), "dropped", "a branch that never runs in a browser")
+			assert.Equal(t, tt.serverCodeKept, strings.Contains(string(code), "dropped"), "a branch only a server runs folds only when the app's runtime says so")
 		})
 	}
 }
