@@ -65,10 +65,10 @@ type Report struct {
 
 // takeOverScript removes what was prerendered into an element once the app
 // adds to it what it draws, before the browser paints: Solid's render, for
-// one, adds to an element rather than draw in place of what it holds. It
-// removes the head's elements once the app adds one of its own, but for those
-// the app has changed, which it has taken for its own. It runs before the
-// app's own scripts.
+// one, adds to an element rather than draw in place of what it holds. An
+// element of the head goes once the app adds one of its kind, as React does;
+// one the app takes for its own, as Solid's useHead does, stays. It runs
+// before the app's own scripts.
 const takeOverScript = `for (const el of document.querySelectorAll("body [data-udone-prerendered]")) {
   el.removeAttribute("data-udone-prerendered");
   const prerendered = [...el.childNodes];
@@ -79,25 +79,27 @@ const takeOverScript = `for (const el of document.querySelectorAll("body [data-u
   });
   o.observe(el, { childList: true });
 }
-const head = new Set(document.head.querySelectorAll("[data-udone-prerendered]"));
-if (head.size > 0) {
-  for (const el of head) el.removeAttribute("data-udone-prerendered");
+const written = new Set(document.head.querySelectorAll("[data-udone-prerendered]"));
+if (written.size > 0) {
+  const kind = (el) => [el.localName, ...["name", "property", "http-equiv", "rel", "hreflang", "type", "media", "sizes"].map((a) => el.getAttribute(a))].join("\n");
+  for (const el of written) el.removeAttribute("data-udone-prerendered");
   const o = new MutationObserver((records) => {
-    for (const r of records) if (r.type === "attributes") head.delete(r.target);
-    const own = (n) => n instanceof Element && n.matches('` + headTags + `') && !head.has(n);
-    if (!records.some((r) => [...r.addedNodes].some(own))) return;
-    o.disconnect();
-    for (const el of head) el.remove();
+    const added = new Set(records.flatMap((r) => [...r.addedNodes]).filter((n) => n instanceof Element && !written.has(n)).map(kind));
+    for (const el of written) {
+      if (!added.has(kind(el))) continue;
+      written.delete(el);
+      el.remove();
+    }
+    if (written.size === 0) o.disconnect();
   });
-  o.observe(document.head, { childList: true, subtree: true, attributes: true });
+  o.observe(document.head, { childList: true });
 }
 `
 
 // Run renders the pages of the app built into o.OutDir and writes each into
-// its file. A page that does not render is an error, and so is having no
-// browser, and none is written then: the site would be published with pages
-// that are empty until their scripts have run, and that no link preview can
-// read.
+// its file. A page that does not render, or that a browser cannot be had
+// for, keeps the HTML of the build, with a warning: an error is only what
+// keeps Run from writing.
 func Run(ctx context.Context, o Options) (rep Report, err error) {
 	indexFile := filepath.Join(o.OutDir, "index.html")
 	content, err := os.ReadFile(indexFile)
@@ -140,7 +142,8 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 
 	b, err := browser.Launch(ctx, o.Browser)
 	if err != nil {
-		return rep, fmt.Errorf("no browser to render the pages in: %w", err)
+		rep.Warnings = append(rep.Warnings, "prerender: no browser to render the pages in, so they are written as they were built: "+err.Error())
+		return rep, nil
 	}
 	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
 		return render(ctx, b, at+p, s.mounts)
@@ -154,19 +157,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	rep.Warnings = append(rep.Warnings, crawlWarnings...)
-	var failed []error
 	for i := range results {
 		c := &results[i]
-		if c.err != nil {
-			failed = append(failed, fmt.Errorf("%s was not rendered: %w", c.path, c.err))
-			continue
-		}
 		for _, element := range c.result.rendered.dropLocal(ln.Addr().String()) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
 		}
-	}
-	if err := errors.Join(failed...); err != nil {
-		return rep, err
 	}
 	return rep, write(o, s, results, &rep)
 }
@@ -278,7 +273,8 @@ func below(root string, h http.Handler) http.Handler {
 	})
 }
 
-// write writes each page, all of which rendered, into its file.
+// write writes each page that rendered into its file, and each that did not
+// as it was built, with a warning.
 func write(o Options, s shell, results []crawled, rep *Report) error {
 	s.inPlace = o.RendersInPlace
 	sum := sha256.Sum256([]byte(takeOverScript))
@@ -294,11 +290,19 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: %v", c.path, err))
 			continue
 		}
-		r := c.result.rendered
+		var r rendered
+		if c.err != nil {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was not rendered, so it is written as it was built: %v", c.path, c.err))
+			if c.path == "/" {
+				continue // as it was built
+			}
+		} else {
+			r = c.result.rendered
+			rep.Rendered++
+		}
 		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
 		}
-		rep.Rendered++
 		page := s.write(depth, r, takeOverURL)
 		takesOver = takesOver || strings.Contains(page, takeOver)
 		target := filepath.Join(o.OutDir, filepath.FromSlash(file))

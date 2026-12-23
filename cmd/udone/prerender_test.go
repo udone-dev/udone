@@ -161,71 +161,76 @@ func TestBuild_Prerender_Runtimes(t *testing.T) {
 	}
 }
 
-// headPages is a Solid app that sets its page's language and head, as an app
-// with a page for each language does: it changes the description index.html
-// has, or adds it, and adds a canonical link.
-const headPages = `import { render } from "@solidjs/web";
-
-function App() {
-  return <main><h1>{document.title}</h1><a href="/en">English</a></main>;
-}
+// The heads of two pages, written in components as each framework has it:
+// React moves <title>, <meta> and <link> to the head, and Solid has useHead.
+const (
+	reactHead = `import { createRoot } from "react-dom/client";
 
 const en = location.pathname.startsWith("/en");
 document.documentElement.lang = en ? "en" : "ja";
-document.title = en ? "Shop" : "店";
-let description = document.querySelector('meta[name="description"]');
-if (!description) {
-  description = document.createElement("meta");
-  description.setAttribute("name", "description");
-  document.head.append(description);
-}
-description.setAttribute("content", en ? "A shop" : "お店");
-const canonical = document.createElement("link");
-canonical.rel = "canonical";
-canonical.href = "https://example.com" + (en ? "/en/" : "/");
-document.head.append(canonical);
-const local = document.createElement("meta");
-local.setAttribute("property", "og:url");
-local.content = location.href;
-document.head.append(local);
-render(() => <App />, document.getElementById("root")!);
-`
 
-// TestBuild_Prerender_Head writes the language and head each page gives
-// itself, but for an element with the address it was rendered at, and checks
-// that the page has each element once when the app has added its own.
+function Page() {
+  return (
+    <main>
+      <title>{en ? "Shop" : "店"}</title>
+      <meta name="description" content={en ? "A shop" : "お店"} />
+      <link rel="canonical" href={"https://example.com" + (en ? "/en/" : "/")} />
+      <meta property="og:url" content={location.href} />
+      <a href="/en">English</a>
+    </main>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<Page />);
+`
+	solidHead = `import { render, useHead } from "@solidjs/web";
+
+const en = location.pathname.startsWith("/en");
+document.documentElement.lang = en ? "en" : "ja";
+
+function Page() {
+  useHead([
+    { tag: "title", props: { children: en ? "Shop" : "店" } },
+    { tag: "meta", props: { name: "description", content: en ? "A shop" : "お店" } },
+    { tag: "link", props: { rel: "canonical", href: "https://example.com" + (en ? "/en/" : "/") } },
+    { tag: "meta", props: { property: "og:url", content: location.href } },
+  ]);
+  return <main><a href="/en">English</a></main>;
+}
+
+render(() => <Page />, document.getElementById("root")!);
+`
+)
+
+// TestBuild_Prerender_Head writes the head each page's components give it,
+// and its language, but for an element with the address it was rendered at,
+// and checks that the page has each element once when the app has drawn it.
 func TestBuild_Prerender_Head(t *testing.T) {
-	out := buildPrerendered(t, "solid", headPages)
+	for example, main := range map[string]string{"react": reactHead, "solid": solidHead} {
+		t.Run(example, func(t *testing.T) {
+			out := buildPrerendered(t, example, main)
 
-	page, err := os.ReadFile(filepath.Join(out, "en", "index.html"))
-	require.NoError(t, err)
-	assert.Contains(t, string(page), `<html lang="en"`)
-	assert.Contains(t, string(page), `<title>Shop</title>`)
-	assert.Contains(t, string(page), `name="description" content="A shop">`)
-	assert.Contains(t, string(page), `rel="canonical" href="https://example.com/en/">`)
-	assert.NotContains(t, string(page), "127.0.0.1")
-	b := browsertest.Launch(t)
-	defer func() { assert.NoError(t, b.Stop()) }()
-	p, err := b.Open(t.Context(), staticHost(t, out, "")+"/en/", watchFrames, nil)
-	require.NoError(t, err)
-	defer func() { assert.NoError(t, p.Close()) }()
-	waitFor(t, p, `document.readyState === "complete" && window.__watch.frames > 10`)
-	var counts []int
-	require.NoError(t, p.Eval(t.Context(), `['meta[name="description"]', 'link[rel="canonical"]', '[data-udone-prerendered]'].map((s) => document.querySelectorAll(s).length)`, &counts))
-	assert.Equal(t, []int{1, 1, 0}, counts, "each element once: what was written gives way to the app's")
-}
-
-// TestBuild_Prerender_Throws fails the build of an app with a page that
-// throws, naming the page.
-func TestBuild_Prerender_Throws(t *testing.T) {
-	const throws = `import { createRoot } from "react-dom/client";
-
-if (location.pathname === "/broken") throw new Error("no such post");
-createRoot(document.getElementById("root")!).render(<a href="/broken">Broken</a>);
-`
-	_, err := tryBuildExample(t, "react", throws, []string{"prerender"})
-
-	require.ErrorContains(t, err, "/broken was not rendered: the page threw: Error: no such post")
+			page, err := os.ReadFile(filepath.Join(out, "en", "index.html"))
+			require.NoError(t, err)
+			assert.Contains(t, string(page), `<html lang="en"`)
+			assert.Contains(t, string(page), `<title>Shop</title>`)
+			assert.Regexp(t, `<meta[^>]* name="description"[^>]* content="A shop"`, string(page))
+			assert.Regexp(t, `<link[^>]* rel="canonical"[^>]* href="https://example.com/en/"`, string(page))
+			assert.NotContains(t, string(page), "127.0.0.1")
+			b := browsertest.Launch(t)
+			defer func() { assert.NoError(t, b.Stop()) }()
+			p, err := b.Open(t.Context(), staticHost(t, out, "")+"/en/", watchFrames, nil)
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, p.Close()) }()
+			waitFor(t, p, `document.readyState === "complete" && window.__watch.frames > 10`)
+			var title string
+			require.NoError(t, p.Eval(t.Context(), "document.title", &title))
+			assert.Equal(t, "Shop", title)
+			var counts []int
+			require.NoError(t, p.Eval(t.Context(), `['meta[name="description"]', 'link[rel="canonical"]', '[data-udone-prerendered]'].map((s) => document.head.querySelectorAll(s).length)`, &counts))
+			assert.Equal(t, []int{1, 1, 0}, counts, "each element once: the app's, or what was written if the app took it for its own")
+		})
+	}
 }
 
 // buildPrerendered builds a copy of the example app, with main as its
@@ -236,18 +241,10 @@ func buildPrerendered(t *testing.T, example, main string, flags ...string) strin
 	return buildExample(t, example, main, []string{"prerender"}, flags...)
 }
 
-// buildExample is tryBuildExample of an app that builds.
-func buildExample(t *testing.T, example, main string, experiments []string, flags ...string) string {
-	t.Helper()
-	out, err := tryBuildExample(t, example, main, experiments, flags...)
-	require.NoError(t, err)
-	return out
-}
-
-// tryBuildExample builds a copy of the example app, with main as its
+// buildExample builds a copy of the example app, with main as its
 // src/main.tsx unless it is "", with experiments and flags, and returns the
-// output and the build's error. It skips the test without a browser.
-func tryBuildExample(t *testing.T, example, main string, experiments []string, flags ...string) (string, error) {
+// output. It skips the test without a browser.
+func buildExample(t *testing.T, example, main string, experiments []string, flags ...string) string {
 	t.Helper()
 	// Only to skip the test without a browser: one at a time.
 	require.NoError(t, browsertest.Launch(t).Stop())
@@ -274,7 +271,8 @@ func tryBuildExample(t *testing.T, example, main string, experiments []string, f
 	if browsertest.Unreachable(err) {
 		t.Skip(err)
 	}
-	return filepath.Join(app, "dist"), err
+	require.NoError(t, err)
+	return filepath.Join(app, "dist")
 }
 
 // staticHost serves the output out at the path root, as "/app", or at the

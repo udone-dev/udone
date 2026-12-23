@@ -50,15 +50,15 @@ export default function Experiments() {
         The page's language and head are written too: the <code>lang</code> and <code>dir</code> of{" "}
         <code>&lt;html&gt;</code>, the title, and the <code>meta</code> and <code>link</code>{" "}
         elements your app adds or changes, so link previews and search engines see each page's own.
-        Set them as you would without the experiment. An element with the address the page was
+        Write them in your components, as your framework has it: React moves the{" "}
+        <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> in your
+        JSX to the head, and Solid has <code>useHead</code>. The language is{" "}
+        <code>document.documentElement.lang</code>. An element with the address the page was
         rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p>
-        A page fails to render if it throws, renders nothing or takes over 15 s. Before 0.8.0 it is
-        then written as without the experiment, with a warning.{" "}
-        <span data-since="0.8.0">
-          Since 0.8.0 the build fails, and so it does without a browser to render in.
-        </span>
+        A page that throws, renders nothing or takes over 15 s is written as without the
+        experiment, with a warning; the build does not fail.
       </p>
 
       <h2>Limits</h2>
