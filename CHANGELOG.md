@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The `prerender` experiment writes the head each page's components give it: the `<meta>` and `<link>` of React's JSX or Solid's `useHead`, as a description, the social tags or a canonical link, and the `lang` and `dir` the app sets on `<html>`. It wrote only the title, so link previews, which run no scripts, saw the same head for every page. An element with the address the page was rendered at is left out, with a warning.
-- Official multi-arch Docker image at `ghcr.io/udone-dev/udone` (`linux/amd64` and `linux/arm64`), built on Alpine with `ca-certificates` and `libstdc++` and published with build provenance on each release. See [Docker](https://docs.udone.dev/deploying#docker).
 - Official multi-arch Docker image at `ghcr.io/udone-dev/udone` (`linux/amd64` and `linux/arm64`), published with build provenance on each release. See [Docker](https://docs.udone.dev/deploying#docker).
 
 ### Changed

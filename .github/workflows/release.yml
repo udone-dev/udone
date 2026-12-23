@@ -115,7 +115,7 @@ jobs:
       - name: Build and run the container image
         if: runner.os == 'Linux'
         run: |
-          docker build -f docker/Dockerfile -t udone-check "${{ runner.temp }}/release"
+          docker build -f docker/Dockerfile -t udone-check "$RUNNER_TEMP/release"
           docker run --rm udone-check version | grep -qx "udone ${GITHUB_REF_NAME#v} (.*)"
 
   publish:
@@ -174,7 +174,7 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
