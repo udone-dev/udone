@@ -30,6 +30,8 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/npm"
+
+	"github.com/foalk-inc/udone/internal/files"
 )
 
 // Plugin is the name package.json enables Tailwind by.
@@ -501,13 +503,7 @@ func styles(pkgDir string, packages []npm.Package, dir string) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(temp, dir); err != nil {
-		// Another udone may have made it first.
-		if _, missing := os.Stat(dir); missing != nil {
-			return err
-		}
-	}
-	return nil
+	return files.MoveDir(temp, dir)
 }
 
 // packageScheme starts the URL by which a package's sheet that styles copied

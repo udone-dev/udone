@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/semver"
+
+	"github.com/foalk-inc/udone/internal/files"
 )
 
 const maxPackageFileSize = 128 << 20
@@ -80,13 +82,7 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 		}
 		c.log.Debug("fetched", "package", p.ID)
 	}
-	if err := os.Rename(tmp, pkgDir); err != nil {
-		if _, statErr := os.Stat(pkgDir); statErr == nil {
-			return nil
-		}
-		return err
-	}
-	return nil
+	return files.MoveDir(tmp, pkgDir)
 }
 
 // FetchTypes adds the packages of types to pkgDir, which Fetch made, as
@@ -133,13 +129,7 @@ func (c *Client) FetchTypes(ctx context.Context, cacheDir, pkgDir string, packag
 		return os.MkdirAll(dir, 0o755)
 	}
 	// All at once, so that an interrupted run leaves no half of them.
-	if err := os.Rename(typesRoot, dir); err != nil {
-		if _, statErr := os.Stat(dir); statErr == nil {
-			return nil
-		}
-		return err
-	}
-	return nil
+	return files.MoveDir(typesRoot, dir)
 }
 
 // types reports whether p is a DefinitelyTyped package, which holds

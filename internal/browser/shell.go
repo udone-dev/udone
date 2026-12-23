@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/foalk-inc/udone/internal/files"
 )
 
 // The browser udone starts is chrome-headless-shell from Chrome for Testing:
@@ -184,13 +186,7 @@ func unpack(archive, dir string) (err error) {
 			return err
 		}
 	}
-	if err := os.Rename(temp, dir); err != nil {
-		// Another udone may have unpacked it first.
-		if _, missing := os.Stat(dir); missing != nil {
-			return err
-		}
-	}
-	return nil
+	return files.MoveDir(temp, dir)
 }
 
 func unpackFile(f *zip.File, target string, perm fs.FileMode) (err error) {
