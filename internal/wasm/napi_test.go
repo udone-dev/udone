@@ -88,3 +88,49 @@ func TestPublished_SyntaxError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, same, code)
 }
+
+// The machine code of what the compiler needs beside it is cached too, and an
+// entry that cannot be used does not fail the load, as for the compiler's own.
+func TestPublished_CacheEntriesUnusable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	path, _ := wasmtest.Published(t)
+	binary, err := os.ReadFile(path)
+	require.NoError(t, err)
+	filled := t.TempDir()
+	first := wasm.New(ctx, binary, filled, slog.New(slog.DiscardHandler))
+	_, err = first.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
+	require.NoError(t, err)
+	require.NoError(t, first.Close(ctx))
+	entries, err := filepath.Glob(filepath.Join(filled, "wazero-*", "*"))
+	require.NoError(t, err)
+	require.Len(t, entries, 2, "the compiler, and the module with its memory")
+
+	for _, entry := range entries { // each in turn a directory, which can be neither read nor replaced
+		kept, err := os.ReadFile(entry)
+		require.NoError(t, err)
+		require.NoError(t, os.Remove(entry))
+		require.NoError(t, os.MkdirAll(filepath.Join(entry, "x"), 0o755))
+		h := wasm.New(ctx, binary, filled, slog.New(slog.DiscardHandler))
+
+		_, err = h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
+
+		assert.NoError(t, err)
+		assert.NoError(t, h.Close(ctx))
+		require.NoError(t, os.RemoveAll(entry))
+		require.NoError(t, os.WriteFile(entry, kept, 0o644))
+	}
+}
+
+// A module that is not what udone takes it for is an error, not a crash, and
+// leaves nothing that Close would wait for.
+func TestPublished_AnotherModule(t *testing.T) {
+	// (module (import "env" "f" (func)) (import "env" "memory" (memory 1)))
+	module := []byte("\x00asm\x01\x00\x00\x00" + "\x01\x04\x01\x60\x00\x00" + "\x02\x17\x02" + "\x03env\x01f\x00\x00" + "\x03env\x06memory\x02\x00\x01")
+	h := wasm.New(t.Context(), module, "", slog.New(slog.DiscardHandler))
+
+	_, err := h.Compile(t.Context(), "a.tsx", []byte(`export const a = 1;`))
+
+	assert.ErrorContains(t, err, "it has no napi_register_wasm_v1")
+	assert.NoError(t, h.Close(t.Context()))
+}

@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -28,7 +28,6 @@ import (
 type (
 	undefined struct{}
 	object    map[string]any
-	array     []any
 	thrown    struct{ message string } // an Error
 	function  struct{ callback, data uint32 }
 )
@@ -44,7 +43,6 @@ const (
 	statusOK              = 0
 	statusStringExpected  = 3
 	statusBooleanExpected = 7
-	statusArrayExpected   = 8
 )
 
 // nodeAPI is one instance of the module and the values it has handles of. It
@@ -67,15 +65,8 @@ type hostFunction func(n *nodeAPI, arg []uint64) uint64
 
 var hostFunctions = map[string]hostFunction{
 	"napi_create_function":    createFunction,
-	"_emnapi_create_function": createFunction,
-	"napi_get_undefined":      func(n *nodeAPI, arg []uint64) uint64 { return n.put(arg[1], undefinedHandle) },
 	"napi_get_global":         func(n *nodeAPI, arg []uint64) uint64 { return n.give(arg[1], object{}) },
-	"napi_get_boolean":        func(n *nodeAPI, arg []uint64) uint64 { return n.give(arg[2], uint32(arg[1]) != 0) },
 	"napi_create_object":      func(n *nodeAPI, arg []uint64) uint64 { return n.give(arg[1], object{}) },
-	"napi_create_array_with_length": func(n *nodeAPI, arg []uint64) uint64 {
-		return n.give(arg[2], make(array, uint32(arg[1])))
-	},
-	"napi_create_uint32":      func(n *nodeAPI, arg []uint64) uint64 { return n.give(arg[2], float64(uint32(arg[1]))) },
 	"napi_create_string_utf8": func(n *nodeAPI, arg []uint64) uint64 { return n.give(arg[3], n.text(arg[1], arg[2])) },
 	"napi_coerce_to_string":   func(n *nodeAPI, arg []uint64) uint64 { return n.give(arg[2], fmt.Sprint(n.value(arg[1]))) },
 	"napi_create_error": func(n *nodeAPI, arg []uint64) uint64 {
@@ -85,21 +76,8 @@ var hostFunctions = map[string]hostFunction{
 		n.exception = n.value(arg[1])
 		return statusOK
 	},
-	"napi_throw_error": func(n *nodeAPI, arg []uint64) uint64 {
-		n.exception = thrown{n.text(arg[2], toNUL)}
-		return statusOK
-	},
 	"napi_is_exception_pending": func(n *nodeAPI, arg []uint64) uint64 { return n.putBool(arg[1], n.exception != nil) },
-	"napi_get_and_clear_last_exception": func(n *nodeAPI, arg []uint64) uint64 {
-		e := n.exception
-		n.exception = nil
-		return n.give(arg[1], e)
-	},
-	"napi_is_error": func(n *nodeAPI, arg []uint64) uint64 {
-		_, ok := n.value(arg[1]).(thrown)
-		return n.putBool(arg[2], ok)
-	},
-	"napi_typeof": func(n *nodeAPI, arg []uint64) uint64 { return n.put(arg[2], typeOf(n.value(arg[1]))) },
+	"napi_typeof":               func(n *nodeAPI, arg []uint64) uint64 { return n.put(arg[2], typeOf(n.value(arg[1]))) },
 	"napi_set_named_property": func(n *nodeAPI, arg []uint64) uint64 {
 		n.object(arg[1])[n.text(arg[2], toNUL)] = n.value(arg[3])
 		return statusOK
@@ -107,33 +85,7 @@ var hostFunctions = map[string]hostFunction{
 	"napi_get_named_property": func(n *nodeAPI, arg []uint64) uint64 {
 		return n.give(arg[3], property(n.object(arg[1]), n.text(arg[2], toNUL)))
 	},
-	"napi_has_own_property": func(n *nodeAPI, arg []uint64) uint64 {
-		_, ok := n.object(arg[1])[fmt.Sprint(n.value(arg[2]))]
-		return n.putBool(arg[3], ok)
-	},
 	"napi_define_properties": defineProperties,
-	"napi_get_array_length": func(n *nodeAPI, arg []uint64) uint64 {
-		a, ok := n.value(arg[1]).(array)
-		if !ok {
-			return statusArrayExpected
-		}
-		return n.put(arg[2], uint32(len(a)))
-	},
-	"napi_get_element": func(n *nodeAPI, arg []uint64) uint64 {
-		a, ok := n.value(arg[1]).(array)
-		if !ok {
-			return statusArrayExpected
-		}
-		return n.give(arg[3], a[uint32(arg[2])])
-	},
-	"napi_set_element": func(n *nodeAPI, arg []uint64) uint64 {
-		a, ok := n.value(arg[1]).(array)
-		if !ok {
-			return statusArrayExpected
-		}
-		a[uint32(arg[2])] = n.value(arg[3])
-		return statusOK
-	},
 	"napi_get_value_bool": func(n *nodeAPI, arg []uint64) uint64 {
 		b, ok := n.value(arg[1]).(bool)
 		if !ok {
@@ -147,24 +99,17 @@ var hostFunctions = map[string]hostFunction{
 		n.references = append(n.references, n.value(arg[1]))
 		return n.put(arg[3], uint32(len(n.references))) // from 1: 0 is none
 	},
-	"napi_get_reference_value": func(n *nodeAPI, arg []uint64) uint64 {
-		return n.give(arg[2], n.references[uint32(arg[1])-1])
-	},
-	"_emnapi_is_main_runtime_thread": func(*nodeAPI, []uint64) uint64 { return 1 },
-	"_emnapi_get_now": func(*nodeAPI, []uint64) uint64 {
-		return api.EncodeF64(float64(time.Now().UnixMicro()) / 1000)
-	},
 }
 
 // hostNothing are the functions that have nothing to do here: every value
 // lives until the next call, and there are no threads and no event loop.
 var hostNothing = []string{
-	"napi_open_handle_scope", "napi_close_handle_scope", "_emnapi_open_handle_scope", "_emnapi_close_handle_scope",
-	"napi_add_env_cleanup_hook", "napi_remove_env_cleanup_hook", "napi_set_last_error", "napi_delete_reference", "napi_reference_unref",
-	"_emnapi_env_ref", "_emnapi_env_unref", "_emnapi_env_check_gc_access", "_emnapi_is_main_browser_thread", "_emnapi_worker_ref",
+
+	"napi_add_env_cleanup_hook", "napi_set_last_error",
+	"_emnapi_env_ref", "_emnapi_env_check_gc_access",
 	"_emnapi_runtime_keepalive_push", "_emnapi_runtime_keepalive_pop",
 	"_emnapi_ctx_increase_waiting_request_counter", "_emnapi_ctx_decrease_waiting_request_counter",
-	"_emnapi_node_emit_async_init", "_emnapi_node_emit_async_destroy", "emnapi_is_node_binding_available",
+	"_emnapi_node_emit_async_init",
 }
 
 func createFunction(n *nodeAPI, arg []uint64) uint64 {
@@ -373,7 +318,7 @@ func (h *nodeAPIHost) start(ctx context.Context) (n *nodeAPI, err error) {
 		}
 		return nil // the runtime's
 	})
-	n.module, err = h.runtime.InstantiateModule(resolving, h.compiler, unnamed.WithStartFunctions("_initialize").WithSysWalltime().WithSysNanotime())
+	n.module, err = h.runtime.InstantiateModule(resolving, h.compiler, unnamed.WithStartFunctions("_initialize").WithStderr(os.Stderr)) // where it says why it panicked
 	if err != nil {
 		return nil, errors.Join(err, n.env.Close(ctx))
 	}
@@ -384,7 +329,11 @@ func (h *nodeAPIHost) start(ctx context.Context) (n *nodeAPI, err error) {
 			}
 		}
 	}
-	if _, err := n.module.ExportedFunction("napi_register_wasm_v1").Call(ctx, 1, uint64(n.add(n.exported))); err != nil {
+	register := n.module.ExportedFunction("napi_register_wasm_v1")
+	if register == nil {
+		return nil, errors.Join(errors.New("this is not the Solid compiler that Solid publishes: it has no napi_register_wasm_v1"), n.close(ctx))
+	}
+	if _, err := register.Call(ctx, 1, uint64(n.add(n.exported))); err != nil {
 		return nil, errors.Join(err, n.close(ctx))
 	}
 	return n, nil
@@ -407,7 +356,14 @@ func (e thrownError) Error() string { return e.message }
 
 // call calls a function the module exports. An error other than a
 // thrownError leaves the instance unusable.
-func (n *nodeAPI) call(ctx context.Context, name string, arguments ...any) (any, error) {
+func (n *nodeAPI) call(ctx context.Context, name string, arguments ...any) (value any, err error) {
+	// wazero recovers what panics in the module, but not a callback that is no
+	// function, nor a result that is no handle, of a module udone does not fit.
+	defer func() {
+		if p := recover(); p != nil {
+			value, err = nil, fmt.Errorf("the Solid compiler's %s: %v", name, p)
+		}
+	}()
 	f, ok := n.exported[name].(function)
 	if !ok {
 		return nil, fmt.Errorf("the Solid compiler has no %s", name)

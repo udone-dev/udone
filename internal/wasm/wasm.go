@@ -103,56 +103,47 @@ func (h *Helper) compileModule() error {
 		return errors.New("this udone was built without the Solid compiler: set UDONE_WASM to a solid.wasm")
 	}
 	start := time.Now()
+	// It takes the instructions for threads, which the compiler that Solid
+	// publishes is built with, though it starts none here.
+	config := wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads)
+	err := errors.New("no directory for it")
 	if h.cacheDir != "" {
-		runtime, cache, module, err := h.compileCached()
+		h.cache, err = wazero.NewCompilationCacheWithDir(h.cacheDir)
 		if err == nil {
-			h.log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
-			h.runtime, h.cache, h.module = runtime, cache, module
-			return h.readyHost()
+			if err = h.open(config.WithCompilationCache(h.cache)); err != nil {
+				err = errors.Join(err, h.cache.Close(h.ctx))
+			}
 		}
+	}
+	if err != nil {
 		// The cache is only a cache: a load does not fail because it cannot
 		// be read or written. On Windows, writing it fails while another
 		// process writes or reads the same entry, since a file that is open
 		// cannot be replaced.
 		h.log.Debug("wasm cache not used", "error", err)
-	}
-	runtime := wazero.NewRuntimeWithConfig(h.ctx, runtimeConfig())
-	module, err := compile(h.ctx, runtime, h.binary)
-	if err != nil {
-		return errors.Join(fmt.Errorf("compile wasm: %w", err), runtime.Close(h.ctx))
+		h.cache = nil
+		if err := h.open(config); err != nil {
+			return fmt.Errorf("compile wasm: %w", err)
+		}
 	}
 	h.log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
-	h.runtime, h.module = runtime, module
-	return h.readyHost()
+	return nil
 }
 
-// readyHost gives the module the host it wants, if that is one with Node-API.
-func (h *Helper) readyHost() (err error) {
-	if forNodeAPI(h.module) {
-		h.nodeAPI, err = newNodeAPIHost(h.ctx, h.runtime, h.module)
-	}
-	return err
-}
-
-// runtimeConfig takes the instructions for threads, which the compiler that
-// Solid publishes is built with, though it starts none here.
-func runtimeConfig() wazero.RuntimeConfig {
-	return wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads)
-}
-
-// compileCached compiles the module with its machine code cached in
-// cacheDir, reading it from there when it is cached already.
-func (h *Helper) compileCached() (wazero.Runtime, wazero.CompilationCache, wazero.CompiledModule, error) {
-	cache, err := wazero.NewCompilationCacheWithDir(h.cacheDir)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	runtime := wazero.NewRuntimeWithConfig(h.ctx, runtimeConfig().WithCompilationCache(cache))
+// open compiles, in a runtime of its own, the module and what its instances
+// need of a host, whose machine code is cached beside the module's.
+func (h *Helper) open(config wazero.RuntimeConfig) error {
+	runtime := wazero.NewRuntimeWithConfig(h.ctx, config)
 	module, err := compile(h.ctx, runtime, h.binary)
-	if err != nil {
-		return nil, nil, nil, errors.Join(err, runtime.Close(h.ctx), cache.Close(h.ctx))
+	var host *nodeAPIHost
+	if err == nil && forNodeAPI(module) {
+		host, err = newNodeAPIHost(h.ctx, runtime, module)
 	}
-	return runtime, cache, module, nil
+	if err != nil {
+		return errors.Join(err, runtime.Close(h.ctx))
+	}
+	h.runtime, h.module, h.nodeAPI = runtime, module, host
+	return nil
 }
 
 // startServe starts a compile instance.

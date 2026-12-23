@@ -1,6 +1,7 @@
 package wasm
 
 import (
+	"bytes"
 	"slices"
 
 	"github.com/tetratelabs/wazero/api"
@@ -10,8 +11,8 @@ import (
 // https://webassembly.github.io/spec/core/binary/modules.html
 
 const (
-	importSection, functionKind, tableKind, memoryKind = 2, 0, 1, 2
-	hasMaximum, sharedWithMaximum                      = 1, 3 // the limits of a memory
+	importSection, functionKind, memoryKind = 2, 0, 2
+	hasMaximum, sharedWithMaximum           = 1, 3 // the limits of a memory
 )
 
 func uleb(n uint32) []byte {
@@ -49,63 +50,9 @@ func envModule(functions []api.FunctionDefinition, minPages uint32) []byte {
 	)
 }
 
-// unshared is module with the shared memory it imports a plain one, for a
-// module that is built for threads and starts none. Any other, one that is no
-// module included, is given back as it is.
+// unshared is module with the shared memory it imports as env.memory a plain
+// one, for a module that is built for threads and starts none.
 func unshared(module []byte) []byte {
-	at := 8 // after the magic number and the version
-	ok := len(module) > at
-	next := func() byte {
-		if at >= len(module) {
-			ok = false
-			return 0
-		}
-		at++
-		return module[at-1]
-	}
-	number := func() int {
-		n := 0
-		for shift := 0; shift < 35; shift += 7 {
-			b := next()
-			n |= int(b&0x7f) << shift
-			if b < 0x80 {
-				break
-			}
-		}
-		return n
-	}
-	for ok && at < len(module) {
-		id, size := next(), number()
-		if id != importSection {
-			at += size
-			continue
-		}
-		for n := number(); n > 0 && ok; n-- {
-			for range 2 { // the names of the module and of what it has
-				length := number()
-				at += length
-			}
-			switch next() {
-			case functionKind:
-				number()
-			case tableKind:
-				next()
-				if next()&hasMaximum != 0 {
-					number()
-				}
-				number()
-			case memoryKind:
-				if next() != sharedWithMaximum || !ok {
-					return module
-				}
-				changed := slices.Clone(module)
-				changed[at-1] = hasMaximum
-				return changed
-			default: // a global
-				at += 2
-			}
-		}
-		break
-	}
-	return module
+	imported := slices.Concat(name("env"), name("memory"), []byte{memoryKind})
+	return bytes.Replace(module, append(imported, sharedWithMaximum), append(imported[:len(imported):len(imported)], hasMaximum), 1)
 }
