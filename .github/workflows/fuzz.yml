@@ -49,9 +49,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('rust/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('internal/solid/Cargo.lock') }}
       - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
-      - run: cargo +1.100 build --manifest-path rust/Cargo.toml --locked --release --target wasm32-wasip1
+      - run: cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
       # go test stops a fuzz worker that spends 10 s on an input, as the first
       # one does while it compiles the WASM. Running the seeds first leaves
       # the machine code in the cache, where the workers find it.

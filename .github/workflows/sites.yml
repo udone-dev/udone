@@ -53,11 +53,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('rust/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('internal/solid/Cargo.lock') }}
       - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
       - name: Build udone
         run: |
-          cargo +1.100 build --manifest-path rust/Cargo.toml --locked --release --target wasm32-wasip1
+          cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
           cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
       # web/ and each demo are udone apps: build reads its js.lock and js.importmap.json,

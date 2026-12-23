@@ -28,9 +28,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('rust/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('internal/solid/Cargo.lock') }}
       - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
-      - run: cargo +1.100 build --manifest-path rust/Cargo.toml --locked --release --target wasm32-wasip1
+      - run: cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: udone-solid.wasm

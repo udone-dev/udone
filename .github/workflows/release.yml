@@ -41,7 +41,7 @@ jobs:
       - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
       - name: Build the Solid compiler
         run: |
-          cargo +1.100 build --manifest-path rust/Cargo.toml --locked --release --target wasm32-wasip1
+          cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
           cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
       - name: Build udone for each system
         run: |

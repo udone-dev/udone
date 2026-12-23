@@ -13,7 +13,7 @@ The Solid compiler is Rust, built to WASM. Build it, then run an example app wit
 
 ```sh
 rustup toolchain install 1.100 --target wasm32-wasip1
-cargo +1.100 build --manifest-path rust/Cargo.toml --release --target wasm32-wasip1
+cargo +1.100 build --manifest-path internal/solid/Cargo.toml --release --target wasm32-wasip1
 export UDONE_WASM=$PWD/target/wasm32-wasip1/release/udone-solid.wasm
 
 go run ./cmd/udone dev examples/solid
@@ -37,14 +37,14 @@ The Rust tests run as WASM, with wazero as the runner:
 
 ```sh
 CARGO_TARGET_WASM32_WASIP1_RUNNER="go run github.com/tetratelabs/wazero/cmd/wazero run" \
-  cargo +1.100 test --manifest-path rust/Cargo.toml --target wasm32-wasip1
+  cargo +1.100 test --manifest-path internal/solid/Cargo.toml --target wasm32-wasip1
 ```
 
 ## Where things are
 
 | Path | Contents |
 |---|---|
-| `rust/` | Solid transform and dependency resolution (Rust, built to WASM) |
+| `internal/solid/` | The Solid compiler (Rust, built to WASM), and npm dependency resolution until it is in Go (#302) |
 | `cmd/udone/` | The command (Go). The release builds the WASM into it |
 | `cmd/udone-wasm/` | Browser WASM entrypoint for the playground |
 | `internal/` | The steps the commands run: resolving and fetching packages, the import map, `tidy`, `build`, the dev server and HMR, and more |
