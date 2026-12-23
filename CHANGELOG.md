@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `build` preloads every package the page's file imports, so the browser asks for them all at once. A package that only a lazy module in that file imports, and the module that adds a package's style sheet, as `import "@fontsource-variable/inter"` does, were asked for only once the file had arrived, a round trip later.
+
 ## [v0.7.0] - 2026-12-23
 
 **Breaking, if your app is served below a path:** `build` now writes URLs from the root of the host. For an app at `https://example.com/app/`, build with `udone build -base /app/`. An app at the root of its host needs no change. See "Changed".
