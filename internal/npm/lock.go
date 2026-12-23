@@ -46,8 +46,9 @@ type lockPackage struct {
 // ("name@range") with lock, or ok false if it cannot tell: the lock is not
 // as the resolver writes it, does not match reqs, or a range is not one it
 // knows how the resolver writes. jsrRegistry is JSR's registry, as the
-// resolver is told it.
-func lockAnswer(reqs []string, lock []byte, jsrRegistry string) (packages []Package, written []byte, ok bool) {
+// resolver is told it. Unless frozen, the lock may have more than reqs, as
+// when a dependency was removed: the answer is then without it.
+func lockAnswer(reqs []string, lock []byte, jsrRegistry string, frozen bool) (packages []Package, written []byte, ok bool) {
 	text := strings.ReplaceAll(string(lock), "\r\n", "\n")
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
@@ -64,11 +65,7 @@ func lockAnswer(reqs []string, lock []byte, jsrRegistry string) (packages []Pack
 		if !ok {
 			return nil, nil, false
 		}
-		normalized, ok := normalizeRange(version)
-		if !ok {
-			return nil, nil, false
-		}
-		specKey := "npm:" + name + "@" + normalized
+		specKey := "npm:" + name + "@" + specifierRange(version)
 		locked, ok := file.Specifiers[specKey]
 		if !ok {
 			return nil, nil, false
@@ -76,9 +73,11 @@ func lockAnswer(reqs []string, lock []byte, jsrRegistry string) (packages []Pack
 		seenSpecs[specKey] = true
 		roots = append(roots, name+"@"+locked)
 	}
-	if len(seenSpecs) != len(file.Specifiers) {
+	removed := len(seenSpecs) != len(file.Specifiers)
+	if removed && frozen {
 		return nil, nil, false
 	}
+	maps.DeleteFunc(file.Specifiers, func(key, _ string) bool { return !seenSpecs[key] })
 	// How deno_lockfile reads a dependency written as a name alone: the
 	// version of the package of that name, the last one by id.
 	ids := slices.Sorted(maps.Keys(file.NPM))
@@ -126,7 +125,7 @@ func lockAnswer(reqs []string, lock []byte, jsrRegistry string) (packages []Pack
 	// The resolver writes only what the requirements reach, so a lock with
 	// more is not one it wrote, nor one printed differently.
 	printed, ok := printLock(file, reached)
-	if !ok || printed != text {
+	if !ok || printed != text && !removed {
 		return nil, nil, false
 	}
 	seen := map[string]bool{} // name@version

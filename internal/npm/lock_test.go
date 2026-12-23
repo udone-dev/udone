@@ -115,7 +115,7 @@ func TestLockAnswer_AsResolver(t *testing.T) {
 			t.Run(name+" "+ending, func(t *testing.T) {
 				want := frozen(t, ctx, a.reqs, lock)
 
-				packages, written, ok := lockAnswer(a.reqs, []byte(lock), Public.JSR)
+				packages, written, ok := lockAnswer(a.reqs, []byte(lock), Public.JSR, true)
 
 				require.True(t, ok, "a lock the resolver wrote is answered in Go")
 				assert.Equal(t, want.Packages, packages)
@@ -174,7 +174,7 @@ func TestLockAnswer_GivesUp(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, _, ok := lockAnswer(tt.reqs, []byte(tt.lock), Public.JSR)
+			_, _, ok := lockAnswer(tt.reqs, []byte(tt.lock), Public.JSR, true)
 
 			assert.False(t, ok, "the resolver answers")
 		})
@@ -182,7 +182,7 @@ func TestLockAnswer_GivesUp(t *testing.T) {
 
 	t.Run("duplicate normalized requirements", func(t *testing.T) {
 		lock := "{\n  \"version\": \"5\",\n  \"specifiers\": {\n    \"npm:a@1\": \"1.0.0\"\n  },\n  \"npm\": {\n    \"a@1.0.0\": {}\n  }\n}\n"
-		pkgs, _, ok := lockAnswer([]string{"a@^1.0.0", "a@1"}, []byte(lock), Public.JSR)
+		pkgs, _, ok := lockAnswer([]string{"a@^1.0.0", "a@1"}, []byte(lock), Public.JSR, true)
 		assert.True(t, ok)
 		assert.Len(t, pkgs, 1)
 	})
