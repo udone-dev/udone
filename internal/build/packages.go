@@ -268,15 +268,14 @@ func (h *hostedPackages) preload(page string) ([]string, error) {
 			}
 			file, ok := h.made.Imports[specifier]
 			if !ok {
-				file = path.Join(path.Dir(importer), specifier)
+				file, ok = relativeFile(h.made, importer, specifier)
 			}
-			next, ok := h.codes[file]
-			if !ok || listed[file] {
-				continue // not a package's, or listed with what it imports
+			if !ok || listed[file] || !isScript(file) {
+				continue // not a package's, listed with what it imports, or JSON
 			}
 			listed[file] = true
 			h.made.Preload = append(h.made.Preload, file)
-			if err := follow(file, string(next)); err != nil {
+			if err := follow(file, string(h.codes[file])); err != nil {
 				return err
 			}
 		}
@@ -312,8 +311,12 @@ func staticImports(code string) ([]string, error) {
 			})
 		}}},
 	})
-	if len(result.Errors) > 0 {
-		return nil, fmt.Errorf("reading the imports of a module: %s", result.Errors[0].Text)
+	for _, m := range result.Errors {
+		// esbuild resolves an import() by a pattern itself, and cannot here
+		// (see esImports): it is no static import.
+		if m.PluginName != "" || !strings.HasPrefix(m.Text, "Could not resolve ") {
+			return nil, fmt.Errorf("reading the imports of a module: %s", m.Text)
+		}
 	}
 	slices.Sort(specifiers)
 	return specifiers, nil
