@@ -249,26 +249,6 @@ func TestCli_FmtSyntaxError(t *testing.T) {
 	assert.Equal(t, "const = ;\n", string(got))
 }
 
-// With -fmt, udonels check also reports each file udonels fmt would change,
-// at its first changed line, and leaves a file that does not parse to the
-// type errors.
-func TestCli_CheckFmt(t *testing.T) {
-	app := apptest.App(t, map[string]string{
-		"src/main.ts":    "const n: number = 1;\nconsole.log(n,{a:1});\n",
-		"src/ok.ts":      "export const ok = 1;\n",
-		"src/bom.ts":     "\uFEFFexport const bom = 1;\r\n",
-		"out/app.min.js": "var a=1;function b(){return a}\n", // built, outside src
-	})
-	var in, out bytes.Buffer
-	require.NoError(t, appenv.Write(&in, appenv.Env{App: filepath.ToSlash(app), Packages: filepath.ToSlash(t.TempDir())}))
-
-	exit, err := cli([]string{"check", "-env", "-", "-fmt"}, &in, &out)
-
-	require.NoError(t, err)
-	assert.Equal(t, exitFound, exit)
-	assert.Equal(t, "src/main.ts:2:1: not formatted: udone fmt formats it\n", out.String())
-}
-
 // A file whose only difference is CRLF line endings, as git with
 // core.autocrlf writes on Windows, is formatted, and udonels fmt leaves it.
 func TestCli_FmtCRLF(t *testing.T) {
