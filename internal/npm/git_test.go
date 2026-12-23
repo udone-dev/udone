@@ -7,7 +7,6 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -45,7 +44,7 @@ const gitLock = `{
 func TestClient_Resolve_GitFrozen(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	client := NewClient(Registries{}, &fakeResolver{err: errors.New("asked the resolver")}, 0, "", slog.New(slog.DiscardHandler))
+	client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 
 	packages, lock, err := client.Resolve(ctx, []string{"github.com/acme/greet@git:v1.0.0"}, []byte(gitLock), true)
 
@@ -70,7 +69,7 @@ func TestClient_Resolve_GitFrozenMismatch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			client := NewClient(Registries{}, &fakeResolver{err: errors.New("asked the resolver")}, 0, "", slog.New(slog.DiscardHandler))
+			client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 
 			_, _, err := client.Resolve(ctx, tt.reqs, []byte(gitLock), true)
 
@@ -84,7 +83,7 @@ func TestClient_Resolve_GitFrozenMismatch(t *testing.T) {
 func TestClient_Resolve_GitNotEnabled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	client := NewClient(Registries{}, &fakeResolver{err: errors.New("asked the resolver")}, 0, "", slog.New(slog.DiscardHandler))
+	client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 
 	_, _, err := client.Resolve(ctx, []string{"github.com/acme/greet@git:v1.0.0"}, nil, false)
 
@@ -116,12 +115,11 @@ func TestClient_Resolve_GitFrozenWithStaleNPM(t *testing.T) {
 `
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	errAsked := errors.New("asked the resolver")
-	client := NewClient(Registries{}, &fakeResolver{err: errAsked}, 0, "", slog.New(slog.DiscardHandler))
+	client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 
 	_, _, err := client.Resolve(ctx, []string{"github.com/acme/greet@git:v1.0.0"}, []byte(staleLock), true)
 
-	assert.ErrorIs(t, err, errAsked)
+	assert.ErrorContains(t, err, `no longer declared: ["npm:foo@^1.0.0"]`)
 }
 
 func testSingleFilePack(tb testing.TB, filename, content string) (pack []byte, commitSHA string) {
@@ -164,7 +162,7 @@ func TestClient_Resolve_GitRejectsAliasAndNameMismatch(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			client := NewClient(Registries{}, &fakeResolver{err: errors.New("asked the resolver")}, 0, "", slog.New(slog.DiscardHandler))
+			client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 			client.EnableGit(ghpkg.NewSource(map[string]string{"github.com": srv.URL}, srv.Client()))
 
 			_, _, err := client.Resolve(ctx, []string{tt.req}, nil, false)
@@ -177,7 +175,7 @@ func TestClient_Resolve_GitRejectsAliasAndNameMismatch(t *testing.T) {
 func TestClient_Fetch_PathConflict(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	client := NewClient(Registries{}, &fakeResolver{}, 0, "", slog.New(slog.DiscardHandler))
+	client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 	tree := t.TempDir() + "/tree"
 
 	err := client.Fetch(ctx, t.TempDir(), tree, []Package{
@@ -325,7 +323,7 @@ func TestClient_ResolveAndFetch_GitMonorepoSubdirs(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	client := NewClient(Registries{}, &fakeResolver{err: errors.New("asked the resolver")}, 0, "", slog.New(slog.DiscardHandler))
+	client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
 	client.EnableGit(ghpkg.NewSource(map[string]string{"github.com": srv.URL}, srv.Client()))
 
 	reqs := []string{
@@ -419,7 +417,7 @@ func TestClient_Resolve_GitMinAge(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			client := NewClient(Registries{}, &fakeResolver{err: errors.New("asked the resolver")}, tt.minAge, "", slog.New(slog.DiscardHandler))
+			client := NewClient(Registries{}, tt.minAge, slog.New(slog.DiscardHandler))
 			client.EnableGit(ghpkg.NewSource(map[string]string{"github.com": srv.URL}, srv.Client()))
 
 			pkgs, _, err := client.Resolve(ctx, []string{"github.com/acme/greet@" + tt.req}, nil, false)

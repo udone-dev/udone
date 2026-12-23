@@ -43,7 +43,7 @@ jobs:
       - name: Build the Solid compiler
         run: |
           cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
-          cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
+          cp target/wasm32-wasip1/release/solid.wasm cmd/udone/embed/
       - name: Build udone for each system
         run: |
           version="${GITHUB_REF_NAME#v}"

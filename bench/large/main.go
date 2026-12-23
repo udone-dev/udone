@@ -9,7 +9,7 @@
 // has none, and an "again" start keeps it. udone keeps nothing per app.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/large -udone ./udone -wasm udone-solid.wasm
+//	go run ./bench/large -udone ./udone -wasm solid.wasm
 package main
 
 import (
@@ -32,7 +32,7 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "udone-solid.wasm")
+	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 5, "starts per tool, size and kind")
 	sizes := flag.String("modules", "100,1000", "app sizes, in components, separated by commas")

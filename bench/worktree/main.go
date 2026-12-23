@@ -7,7 +7,7 @@
 // same Counter. Every tool starts from files in git, lockfile included.
 //
 //	go build -o udone.exe ./cmd/udone
-//	go run ./bench/worktree -udone udone.exe -wasm target/wasm32-wasip1/release/udone-solid.wasm
+//	go run ./bench/worktree -udone udone.exe -wasm target/wasm32-wasip1/release/solid.wasm
 package main
 
 import (
@@ -38,7 +38,7 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "udone-solid.wasm")
+	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 5, "runs per tool and cache state")
 	many := flag.Int("worktrees", 10, "worktrees made at once, in the last measurement")

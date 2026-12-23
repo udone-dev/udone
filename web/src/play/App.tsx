@@ -120,10 +120,10 @@ export default function App() {
     } else if (nextStatus === "loading-solid") {
       loadingKind = "solid";
       loadStarted = performance.now();
-      pushBuildLog("Loading udone-solid.wasm…");
+      pushBuildLog("Loading solid.wasm…");
     } else if (nextStatus === "ready" && loadingKind) {
       const elapsed = Math.round(performance.now() - loadStarted);
-      const name = loadingKind === "solid" ? "udone-solid.wasm" : "udone.wasm";
+      const name = loadingKind === "solid" ? "solid.wasm" : "udone.wasm";
       loadingKind = null;
       pushBuildLog(`${name} ready (${elapsed} ms)`);
     } else if (nextStatus === "error") {
@@ -166,7 +166,7 @@ export default function App() {
     const shown = preview.show(outcome.result);
     if (shown === "loaded") setConsoleEntries([]);
     const count = Object.keys(outcome.result.compiled ?? {}).length;
-    const engine = fw === "solid" ? "udone-solid.wasm + esbuild" : "udone.wasm / esbuild";
+    const engine = fw === "solid" ? "solid.wasm + esbuild" : "udone.wasm / esbuild";
     const how = shown === "updated" ? ", preview updated in place" : "";
     pushBuildLog(`Compiled ${count} modules in ${outcome.durationMs} ms (${engine})${how}`);
   };
@@ -499,12 +499,12 @@ export default function App() {
       case "loading-go":
         return "Loading udone.wasm…";
       case "loading-solid":
-        return "Loading udone-solid.wasm…";
+        return "Loading solid.wasm…";
       case "error":
         return "Compiler error";
       case "ready": {
         if (compileError()) return "Build failed";
-        const engine = framework() === "solid" ? "udone-solid.wasm + esbuild" : "udone.wasm (esbuild)";
+        const engine = framework() === "solid" ? "solid.wasm + esbuild" : "udone.wasm (esbuild)";
         const ms = durationMs();
         return ms === null ? engine : `Compiled in ${ms} ms · ${engine}`;
       }

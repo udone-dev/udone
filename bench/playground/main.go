@@ -1,5 +1,5 @@
 // Command playground benchmarks browser-native playground engines (udone,
-// udone-solid, StackBlitz WebContainer, and CodeSandbox Sandpack) in headless
+// solid, StackBlitz WebContainer, and CodeSandbox Sandpack) in headless
 // Chrome on the same Counter app.
 package main
 
@@ -93,12 +93,12 @@ func main() {
 	flag.StringVar(&cfg.previewPath, "preview", "web/src/play/preview.js", "path to preview.js")
 	flag.StringVar(&cfg.wasmPath, "wasm", "web/src/play/wasm/udone.wasm", "path to udone.wasm")
 	flag.StringVar(&cfg.wasmExecPath, "wasm-exec", "web/src/play/wasm/wasm_exec.js", "path to wasm_exec.js")
-	flag.StringVar(&cfg.solidWasmPath, "solid-wasm", "web/src/play/wasm/udone-solid.wasm", "path to udone-solid.wasm")
+	flag.StringVar(&cfg.solidWasmPath, "solid-wasm", "web/src/play/wasm/solid.wasm", "path to solid.wasm")
 	flag.StringVar(&cfg.wasiPath, "wasi", "web/src/play/wasm/wasi.js", "path to wasi.js")
 	flag.StringVar(&cfg.chromePath, "chrome", browser.DefaultPath(), "path to Chrome")
 	flag.IntVar(&cfg.runs, "n", 3, "runs per engine")
 	flag.IntVar(&cfg.edits, "edits", 5, "live edits per run")
-	flag.StringVar(&cfg.only, "only", "udone,udone-solid,webcontainer,sandpack", "comma-separated engines")
+	flag.StringVar(&cfg.only, "only", "udone,solid,webcontainer,sandpack", "comma-separated engines")
 	flag.DurationVar(&cfg.timeout, "timeout", 120*time.Second, "per-run timeout")
 	flag.StringVar(&cfg.commit, "commit", "", "revision of udone, for the report")
 	flag.StringVar(&cfg.jsonPath, "json", "", "write JSON report to path")
@@ -150,7 +150,7 @@ func run(ctx context.Context, cfg config) error {
 	}
 	allEngines := []engineSpec{
 		{name: "udone", path: "/udone/", expect: "udone + React", coopCoep: false},
-		{name: "udone-solid", path: "/udone-solid/", expect: "udone + Solid", coopCoep: false},
+		{name: "solid", path: "/solid/", expect: "udone + Solid", coopCoep: false},
 		{name: "webcontainer", path: "/webcontainer/", expect: "udone + React", coopCoep: true},
 		{name: "sandpack", path: "/sandpack/", expect: "udone + React", coopCoep: false},
 	}
@@ -287,7 +287,7 @@ func newHandler(cfg config) http.Handler {
 	mux.HandleFunc("/udone/preview.js", serveFile(cfg.previewPath, "text/javascript; charset=utf-8"))
 	mux.HandleFunc("/udone/wasm/udone.wasm", serveFile(cfg.wasmPath, "application/wasm"))
 	mux.HandleFunc("/udone/wasm/wasm_exec.js", serveFile(cfg.wasmExecPath, "text/javascript; charset=utf-8"))
-	mux.HandleFunc("/udone/wasm/udone-solid.wasm", serveFile(cfg.solidWasmPath, "application/wasm"))
+	mux.HandleFunc("/udone/wasm/solid.wasm", serveFile(cfg.solidWasmPath, "application/wasm"))
 	mux.HandleFunc("/udone/wasm/wasi.js", serveFile(cfg.wasiPath, "text/javascript; charset=utf-8"))
 	mux.HandleFunc("/udone/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -295,7 +295,7 @@ func newHandler(cfg config) http.Handler {
 		_, _ = io.WriteString(w, udonePageHTML("react"))
 	})
 
-	mux.HandleFunc("/udone-solid/", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/solid/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = io.WriteString(w, udonePageHTML("solid"))

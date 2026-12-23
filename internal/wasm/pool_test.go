@@ -19,7 +19,7 @@ func testHelper(tb testing.TB, instances int) *Helper {
 	tb.Helper()
 	path := os.Getenv("UDONE_WASM")
 	if path == "" {
-		path = filepath.Join("..", "..", "target", "wasm32-wasip1", "release", "udone-solid.wasm")
+		path = filepath.Join("..", "..", "target", "wasm32-wasip1", "release", "solid.wasm")
 	}
 	binary, err := os.ReadFile(path)
 	require.NoError(tb, err, "build the WASM first (see README), or set UDONE_WASM")

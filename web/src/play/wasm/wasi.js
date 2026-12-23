@@ -1,4 +1,4 @@
-// Minimal in-memory WASI snapshot_preview1 runtime for udone-solid.wasm.
+// Minimal in-memory WASI snapshot_preview1 runtime for solid.wasm.
 // Re-reads memory.buffer on every call because WASM memory may grow.
 
 const ERRNO_SUCCESS = 0;

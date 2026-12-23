@@ -1,190 +1,201 @@
 package npm
 
 import (
-	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// ask runs the resolver on a request and reads its answer.
-func ask(tb testing.TB, ctx context.Context, request map[string]any) resolution {
+// locked reads the lock of an app of this repository, and what it declares.
+func locked(tb testing.TB, dir string) (reqs []string, lock string) {
 	tb.Helper()
-	body, err := json.Marshal(request)
+	manifest, err := os.ReadFile(filepath.Join("..", "..", dir, "package.json"))
 	require.NoError(tb, err)
-	answer, err := wasmtest.Helper(tb).Resolve(ctx, body, false)
+	declared, err := ParseManifest(manifest)
 	require.NoError(tb, err)
-	var result resolution
-	require.NoError(tb, json.Unmarshal(answer, &result))
-	require.Empty(tb, result.Missing)
-	return result
+	text, err := os.ReadFile(filepath.Join("..", "..", dir, "js.lock"))
+	require.NoError(tb, err)
+	return declared.Reqs(), strings.ReplaceAll(string(text), "\r\n", "\n")
 }
 
-// frozen asks the resolver for a frozen resolve of reqs with lock.
-func frozen(tb testing.TB, ctx context.Context, reqs []string, lock string) resolution {
+// older is a lock that udone wrote before 0.8.0, with two versions of a name,
+// an alias, a peer, an optional peer, an optional dependency, os and cpu, and
+// the flags.
+func older(tb testing.TB) (reqs []string, lock string) {
 	tb.Helper()
-	return ask(tb, ctx, map[string]any{
-		"reqs": reqs, "frozen": true, "lock": lock, "packuments": map[string]any{},
-		"registries": map[string]string{"@jsr": Public.JSR}, // as the client sends them
-	})
+	text, err := os.ReadFile(filepath.Join("testdata", "older.lock"))
+	require.NoError(tb, err)
+	return []string{"a@^1.0.0", "b@^2.0.0"}, strings.ReplaceAll(string(text), "\r\n", "\n")
 }
 
-// packument is a registry document of name with these versions, each with
-// its fields beside its dist.
-func packument(name string, versions map[string]map[string]any) map[string]any {
-	all := map[string]any{}
-	times := map[string]any{}
-	latest := ""
-	for v, fields := range versions {
-		info := map[string]any{
-			"version": v,
-			"dist": map[string]any{
-				"tarball":   fmt.Sprintf("https://registry.npmjs.org/%s/-/%s-%s.tgz", name, name, v),
-				"integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
-			},
-		}
-		for k, value := range fields {
-			info[k] = value
-		}
-		all[v] = info
-		times[v] = "2020-01-01T00:00:00.000Z"
-		if latest == "" || v > latest {
-			latest = v
-		}
-	}
-	return map[string]any{"name": name, "dist-tags": map[string]any{"latest": latest}, "versions": all, "time": times}
-}
-
-// TestLockAnswer_AsResolver holds lockAnswer to the resolver's answers, for
-// the repository's apps and for a lock with what an app's seldom has.
-func TestLockAnswer_AsResolver(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
-	defer cancel()
+// A lock udone wrote comes back as it is, whatever its line endings: dev and
+// build tell by its bytes whether js.importmap.json is made from it.
+func TestReadLock_AsWritten(t *testing.T) {
 	type app struct {
-		reqs []string
-		lock string
+		reqs     []string
+		lock     string
+		packages int
 	}
 	apps := map[string]app{}
-	for _, dir := range []string{"demos/preact", "demos/react", "demos/solid", "examples/preact", "examples/react", "examples/solid", "web"} {
-		manifest, err := os.ReadFile(filepath.Join("..", "..", dir, "package.json"))
-		require.NoError(t, err)
-		declared, err := ParseManifest(manifest)
-		require.NoError(t, err)
-		lock, err := os.ReadFile(filepath.Join("..", "..", dir, "js.lock"))
-		require.NoError(t, err)
-		apps[dir] = app{declared.Reqs(), strings.ReplaceAll(string(lock), "\r\n", "\n")}
+	for dir, packages := range map[string]int{"demos/preact": 1, "demos/react": 6, "demos/solid": 6, "examples/react": 7, "web": 31} {
+		reqs, lock := locked(t, dir)
+		apps[dir] = app{reqs, lock, packages}
 	}
-	// Two versions of one name, an alias, a peer, an optional peer, an
-	// optional dependency,
-	// os and cpu, and the flags, in a lock the resolver writes.
-	reqs := []string{"a@^1.0.0", "b@^2.0.0"}
-	made := ask(t, ctx, map[string]any{"reqs": reqs, "packuments": map[string]any{
-		"a": packument("a", map[string]map[string]any{"1.2.0": {
-			"dependencies":         map[string]string{"b": "^1.0.0", "alias": "npm:d@^1.0.0", "e": "^1.0.0", "f": "^1.0.0"},
-			"optionalDependencies": map[string]string{"d": "^1.0.0"},
-			"os":                   []string{"darwin", "linux"}, "cpu": []string{"x64", "arm64"},
-			"deprecated": "use b", "scripts": map[string]string{"postinstall": "x"}, "bin": map[string]string{"a": "a.js"},
-		}}),
-		"b": packument("b", map[string]map[string]any{"1.0.0": {}, "2.1.0": {}}),
-		"d": packument("d", map[string]map[string]any{"1.0.0": {}}),
-		"e": packument("e", map[string]map[string]any{"1.0.0": {"peerDependencies": map[string]string{"b": "^1.0.0"}}}),
-		"f": packument("f", map[string]map[string]any{"1.0.0": {
-			"peerDependencies":     map[string]string{"b": "^1.0.0"},
-			"peerDependenciesMeta": map[string]any{"b": map[string]bool{"optional": true}},
-		}}),
-	}})
-	apps["made"] = app{reqs, made.Lock}
-	// A package of JSR's registry, with its tarball there.
-	apps["JSR"] = app{[]string{"@jsr/a__b@1.0.0"}, oneLocked("@jsr/a__b", Public.JSR+"~/11/@jsr/a__b/1.0.0.tgz")}
-	require.Contains(t, made.Lock, `"os": ["darwin", "linux"]`, "the made lock has what the test is for")
-	require.Contains(t, made.Lock, `"alias@npm:d@1.0.0"`)
-	require.Contains(t, made.Lock, `"b@1.0.0"`)
-	require.Contains(t, made.Lock, `_b@1.0.0`)
-	require.Contains(t, made.Lock, `"optionalPeers"`)
-
+	reqs, lock := older(t)
+	apps["an older lock"] = app{reqs, lock, 6}
+	apps["JSR"] = app{[]string{"@jsr/a__b@1.0.0"}, oneLocked("@jsr/a__b", Public.JSR+"~/11/@jsr/a__b/1.0.0.tgz"), 1}
 	for name, a := range apps {
-		for ending, lock := range map[string]string{"LF": a.lock, "CRLF": strings.ReplaceAll(a.lock, "\n", "\r\n")} {
+		for ending, text := range map[string]string{"LF": a.lock, "CRLF": strings.ReplaceAll(a.lock, "\n", "\r\n"), "tabs": strings.ReplaceAll(a.lock, "  ", "\t")} {
 			t.Run(name+" "+ending, func(t *testing.T) {
-				want := frozen(t, ctx, a.reqs, lock)
+				packages, written, err := readLock(a.reqs, []byte(text), Public.JSR, true)
 
-				packages, written, ok := lockAnswer(a.reqs, []byte(lock), Public.JSR, true)
-
-				require.True(t, ok, "a lock the resolver wrote is answered in Go")
-				assert.Equal(t, want.Packages, packages)
-				assert.Equal(t, want.Lock, string(written))
+				require.NoError(t, err)
+				assert.Equal(t, a.lock, string(written))
+				assert.Len(t, packages, a.packages)
 			})
 		}
 	}
 }
 
-func TestLockAnswer_GivesUp(t *testing.T) {
-	lock, err := os.ReadFile(filepath.Join("..", "..", "examples", "react", "js.lock"))
-	require.NoError(t, err)
-	manifest, err := os.ReadFile(filepath.Join("..", "..", "examples", "react", "package.json"))
-	require.NoError(t, err)
-	declared, err := ParseManifest(manifest)
-	require.NoError(t, err)
-	text := strings.ReplaceAll(string(lock), "\r\n", "\n")
-	reqs := declared.Reqs()
-	// Printed as the resolver prints it, but with two variants of b@1.0.0.
-	variants := `{
-  "version": "5",
-  "specifiers": {
-    "npm:a@1.0.0": "1.0.0"
-  },
-  "npm": {
-    "a@1.0.0": {
-      "dependencies": [
-        "b@1.0.0_c@1.0.0",
-        "x@npm:b@1.0.0_c@1.0.0_c@1.0.0"
-      ]
-    },
-    "b@1.0.0_c@1.0.0": {},
-    "b@1.0.0_c@1.0.0_c@1.0.0": {}
-  }
-}
-`
+func TestReadLock_Packages(t *testing.T) {
+	reqs, lock := older(t)
 
+	packages, _, err := readLock(reqs, []byte(lock), Public.JSR, true)
+
+	require.NoError(t, err)
+	var ids []string
+	for _, p := range packages {
+		ids = append(ids, p.Name+"@"+p.Version)
+		assert.Equal(t, defaultTarball(p.Name, p.Version), p.Dist.Tarball)
+		assert.Regexp(t, sha512Integrity, p.Dist.Integrity)
+	}
+	assert.Equal(t, []string{"a@1.2.0", "b@1.0.0", "b@2.1.0", "d@1.0.0", "e@1.0.0", "f@1.0.0"}, ids, "e and f without the versions of their peers")
+}
+
+// Every range is found in a lock an older udone wrote, by how that wrote it.
+func TestReadLock_OlderRanges(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join("testdata", "lock_ranges.json"))
+	require.NoError(t, err)
+	var ranges [][2]string // as package.json has it, and as the lock does
+	require.NoError(t, json.Unmarshal(text, &ranges))
+	require.NotEmpty(t, ranges)
+	for _, r := range ranges {
+		lock, err := json.Marshal(map[string]any{"version": "5", "specifiers": map[string]string{"npm:p@" + r[1]: "4.2.1"}, "npm": map[string]any{"p@4.2.1": map[string]any{}}})
+		require.NoError(t, err)
+
+		packages, _, err := readLock([]string{"p@" + r[0]}, lock, Public.JSR, true)
+
+		if assert.NoError(t, err, "%q, written %q", r[0], r[1]) {
+			assert.Len(t, packages, 1)
+		}
+	}
+}
+
+// Two ranges that differ in what they take are not taken for each other.
+func TestMeaning_Differs(t *testing.T) {
+	for _, r := range [][2]string{{"^4", "^5"}, {"^4", ">=4"}, {">4.1.0", ">=4.1.0"}, {"<5.0.0", "<=5.0.0"}, {"4.2.1", "^4.2.1"}, {"<5.0.0-beta.1", "<5"}, {"^3 || ^4", "^3"}, {"latest", "next"}, {"*", ">=1"}} {
+		assert.NotEqual(t, meaning(r[0]), meaning(r[1]), "%s and %s", r[0], r[1])
+	}
+}
+
+// Without frozen, what is no longer declared is dropped, and what only it
+// reached.
+func TestReadLock_Removed(t *testing.T) {
+	_, lock := older(t)
+
+	packages, written, err := readLock([]string{"b@^2.0.0"}, []byte(lock), Public.JSR, false)
+
+	require.NoError(t, err)
+	assert.Len(t, packages, 1)
+	assert.NotContains(t, string(written), "a@1")
+	assert.Contains(t, string(written), `"b@2.1.0"`)
+}
+
+func TestReadLock_Refused(t *testing.T) {
+	reqs, text := locked(t, "examples/react")
+	field := func(name, value string) string {
+		return `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{` + `"` + name + `":` + value + `}}}`
+	}
+	a := []string{"a@^1.0.0"}
 	tests := map[string]struct {
-		reqs []string
-		lock string
+		reqs    []string
+		lock    string
+		wantErr string
 	}{
-		"a requirement not locked":          {reqs: append(reqs[:len(reqs):len(reqs)], "zod@^4.0.0"), lock: text},
-		"a requirement changed":             {reqs: append([]string{"react@^19.0.0"}, reqs[1:]...), lock: text},
-		"a range the resolver writes":       {reqs: append([]string{"react@>=19.3.1 <20"}, reqs[1:]...), lock: text},
-		"a package not reached":             {reqs: reqs, lock: strings.Replace(text, `  "npm": {`, `  "npm": {`+"\n    \"x@1.0.0\": {},", 1)},
-		"variants of one version":           {reqs: []string{"a@1.0.0"}, lock: variants},
-		"printed differently":               {reqs: reqs, lock: strings.ReplaceAll(text, "  ", "\t")},
-		"another version":                   {reqs: reqs, lock: strings.Replace(text, `"version": "5"`, `"version": "4"`, 1)},
-		"not JSON":                          {reqs: reqs, lock: "{"},
-		"explicit tarball":                  {reqs: []string{"a@^1.0.0"}, lock: "{\n  \"version\": \"5\",\n  \"specifiers\": {\n    \"npm:a@1\": \"1.0.0\"\n  },\n  \"npm\": {\n    \"a@1.0.0\": {\n      \"tarball\": \"https://example.com/a.tgz\"\n    }\n  }\n}\n"},
-		"the registry's tarball":            {reqs: []string{"a@^1.0.0"}, lock: "{\n  \"version\": \"5\",\n  \"specifiers\": {\n    \"npm:a@1\": \"1.0.0\"\n  },\n  \"npm\": {\n    \"a@1.0.0\": {\n      \"tarball\": \"https://registry.npmjs.org/a/-/a-1.0.0.tgz\"\n    }\n  }\n}\n"},
-		"an optional peer not locked":       {reqs: []string{"a@^1.0.0"}, lock: "{\n  \"version\": \"5\",\n  \"specifiers\": {\n    \"npm:a@1\": \"1.0.0\"\n  },\n  \"npm\": {\n    \"a@1.0.0\": {\n      \"optionalPeers\": [\n        \"b\"\n      ]\n    }\n  }\n}\n"},
-		"an optional peer not a dep":        {reqs: []string{"a@^1.0.0", "b@^1.0.0"}, lock: "{\n  \"version\": \"5\",\n  \"specifiers\": {\n    \"npm:a@1\": \"1.0.0\",\n    \"npm:b@1\": \"1.0.0\"\n  },\n  \"npm\": {\n    \"a@1.0.0\": {\n      \"optionalPeers\": [\n        \"b\"\n      ]\n    },\n    \"b@1.0.0\": {}\n  }\n}\n"},
-		"a JSR package without its tarball": {reqs: []string{"@jsr/a__b@1.0.0"}, lock: oneLocked("@jsr/a__b", "")},
-		"a JSR package's tarball elsewhere": {reqs: []string{"@jsr/a__b@1.0.0"}, lock: oneLocked("@jsr/a__b", "https://registry.npmjs.org/@jsr/a__b/-/a__b-1.0.0.tgz")},
+		"a requirement not locked":          {reqs: append(reqs[:len(reqs):len(reqs)], "zod@^4.0.0"), lock: text, wantErr: `not locked: ["npm:zod@4"]`},
+		"a requirement no longer declared":  {reqs: reqs[1:], lock: text, wantErr: "no longer declared"},
+		"a requirement changed":             {reqs: append([]string{"react@^19.0.0"}, reqs[1:]...), lock: text, wantErr: "run udone tidy"},
+		"another version":                   {reqs: reqs, lock: strings.Replace(text, `"version": "5"`, `"version": "4"`, 1), wantErr: `unsupported version "4"`},
+		"not JSON":                          {reqs: reqs, lock: "{", wantErr: "js.lock"},
+		"a tarball elsewhere":               {reqs: a, lock: field("tarball", `"https://example.com/a.tgz"`), wantErr: "not the npm registry's"},
+		"a dependency not there":            {reqs: a, lock: field("dependencies", `["b"]`), wantErr: "a@1.0.0 depends on b"},
+		"a weak hash":                       {reqs: a, lock: field("integrity", `"sha1-AAAA"`), wantErr: "unsupported integrity"},
+		"a package not there":               {reqs: a, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"}}`, wantErr: "a@1.0.0 is asked for"},
+		"a JSR package without its tarball": {reqs: []string{"@jsr/a__b@1.0.0"}, lock: oneLocked("@jsr/a__b", ""), wantErr: "run udone tidy -u"},
+		"a JSR package's tarball elsewhere": {reqs: []string{"@jsr/a__b@1.0.0"}, lock: oneLocked("@jsr/a__b", "https://registry.npmjs.org/@jsr/a__b/-/a__b-1.0.0.tgz"), wantErr: "run udone tidy -u"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, _, ok := lockAnswer(tt.reqs, []byte(tt.lock), Public.JSR, true)
+			_, _, err := readLock(tt.reqs, []byte(tt.lock), Public.JSR, true)
 
-			assert.False(t, ok, "the resolver answers")
+			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
 
-	t.Run("duplicate normalized requirements", func(t *testing.T) {
-		lock := "{\n  \"version\": \"5\",\n  \"specifiers\": {\n    \"npm:a@1\": \"1.0.0\"\n  },\n  \"npm\": {\n    \"a@1.0.0\": {}\n  }\n}\n"
-		pkgs, _, ok := lockAnswer([]string{"a@^1.0.0", "a@1"}, []byte(lock), Public.JSR, true)
-		assert.True(t, ok)
-		assert.Len(t, pkgs, 1)
+// What an older udone or an editor may have left is read.
+func TestReadLock_Taken(t *testing.T) {
+	variants := `{"version":"5","specifiers":{"npm:a@1.0.0":"1.0.0"},"npm":{"a@1.0.0":{"dependencies":["b@1.0.0_c@1.0.0","x@npm:b@1.0.0_d@1.0.0"]},"b@1.0.0_c@1.0.0":{},"b@1.0.0_d@1.0.0":{}}}`
+	tests := map[string]struct {
+		reqs     []string
+		lock     string
+		packages int
+	}{
+		"variants of one version by its peers": {reqs: []string{"a@1.0.0"}, lock: variants, packages: 2},
+		"the npm registry's tarball":           {reqs: []string{"a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{"tarball":"https://registry.npmjs.org/a/-/a-1.0.0.tgz"}}}`, packages: 1},
+		"an optional peer not locked":          {reqs: []string{"a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{"optionalPeers":["b"]}}}`, packages: 1},
+		"one range declared twice":             {reqs: []string{"a@^1.0.0", "a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{}}}`, packages: 1},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			packages, written, err := readLock(tt.reqs, []byte(tt.lock), Public.JSR, true)
+
+			require.NoError(t, err)
+			assert.Len(t, packages, tt.packages)
+			_, again, err := readLock(tt.reqs, written, Public.JSR, true)
+			require.NoError(t, err, "what it writes is read")
+			assert.Equal(t, string(written), string(again))
+		})
+	}
+}
+
+// FuzzReadLock checks that any lock is read or refused, and that what is
+// written for one that is read gives the same again. reqs are separated by
+// newlines. go test runs only the seeds; .github/workflows/fuzz.yml fuzzes.
+func FuzzReadLock(f *testing.F) {
+	for _, dir := range []string{"demos/react", "examples/preact", "examples/solid", "web"} {
+		reqs, lock := locked(f, dir)
+		f.Add(strings.Join(reqs, "\n"), lock)
+	}
+	reqs, lock := older(f)
+	f.Add(strings.Join(reqs, "\n"), lock)
+	f.Fuzz(func(t *testing.T, reqs, lock string) {
+		list := strings.Split(reqs, "\n")
+		packages, written, err := readLock(list, []byte(lock), Public.JSR, true)
+		if err != nil {
+			return
+		}
+
+		again, same, err := readLock(list, written, Public.JSR, true)
+
+		require.NoError(t, err)
+		assert.Equal(t, packages, again)
+		assert.Equal(t, string(written), string(same))
 	})
 }
 
@@ -192,11 +203,11 @@ func TestNormalizeRange_Others(t *testing.T) {
 	for _, r := range []string{">=1", "1 - 2", "^1 || ^2", "latest", "1.2.3-beta.1", "v1", "=1.2.3", "01.2.3", "1.x.3", "npm:a@1", "workspace:*", "^ 1"} {
 		_, ok := normalizeRange(r)
 
-		assert.False(t, ok, "%q is left to the resolver", r)
+		assert.False(t, ok, "%q is kept as written", r)
 	}
 }
 
-// oneLocked is a lock, as the resolver prints it, of name@1.0.0 alone,
+// oneLocked is a lock of name@1.0.0 alone,
 // with tarball unless it is empty.
 func oneLocked(name, tarball string) string {
 	field := ""

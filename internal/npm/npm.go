@@ -4,9 +4,6 @@ package npm
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -89,24 +86,10 @@ type Package struct {
 	Git *GitDist `json:"git,omitempty"`
 }
 
-// resolver answers one JSON request; quick says that it holds no
-// packuments, so that little of the resolver runs.
-type resolver interface {
-	Resolve(ctx context.Context, request []byte, quick bool) ([]byte, error)
-}
-
-// named is a resolver whose answers depend only on the request and on what ID
-// returns.
-type named interface {
-	ID() string
-}
-
 // Client talks to the registries.
 type Client struct {
 	registries Registries
-	resolver   resolver
 	minAge     time.Duration // versions published more recently are ignored
-	kept       string        // where Resolve keeps what a frozen lock resolves to; "" keeps nothing
 	http       *http.Client
 	log        *slog.Logger
 	// unpacking is held by Fetch and FetchTypes: dev may call them from two
@@ -122,15 +105,10 @@ type Client struct {
 	archivesMu sync.Mutex
 }
 
-// NewClient returns a client for registries that resolves with r and ignores
-// versions younger than minAge; 0 allows any. If r has an ID method and kept
-// is not empty, what a frozen lock resolves to is kept there, so that the next
-// command with the same lock need not run r.
-func NewClient(registries Registries, r resolver, minAge time.Duration, kept string, log *slog.Logger) *Client {
-	return &Client{
-		registries: registries, resolver: r, minAge: minAge, kept: kept,
-		http: &http.Client{Timeout: 2 * time.Minute}, log: log,
-	}
+// NewClient returns a client for registries that ignores versions younger than
+// minAge; 0 allows any.
+func NewClient(registries Registries, minAge time.Duration, log *slog.Logger) *Client {
+	return &Client{registries: registries, minAge: minAge, http: &http.Client{Timeout: 2 * time.Minute}, log: log}
 }
 
 // Resolve returns the packages that satisfy reqs ("name@range") and the
@@ -166,59 +144,21 @@ func (c *Client) Resolve(ctx context.Context, reqs []string, lock []byte, frozen
 }
 
 func (c *Client) resolveNPM(ctx context.Context, reqs []string, lock []byte, frozen bool) ([]Package, []byte, error) {
-	if lock != nil {
-		if packages, written, ok := lockAnswer(reqs, lock, c.registries.JSR, frozen); ok {
-			c.log.Info("resolved", "packages", len(packages), "documents", 0)
-			return packages, written, nil
+	if lock == nil {
+		if frozen {
+			return nil, nil, errors.New("js.lock is missing; run udone tidy")
 		}
+		return c.resolveNew(ctx, reqs, nil)
 	}
-	if !frozen {
-		return c.resolveNew(ctx, reqs, lock)
+	packages, written, err := readLock(reqs, lock, c.registries.JSR, frozen)
+	if err == nil {
+		c.log.Info("resolved", "packages", len(packages), "documents", 0)
+		return packages, written, nil
 	}
-	return c.resolveFrozen(ctx, reqs, lock)
-}
-
-// resolveFrozen has the resolver in the WASM read a lock that lockAnswer does
-// not, or say what is wrong with it.
-func (c *Client) resolveFrozen(ctx context.Context, reqs []string, lock []byte) ([]Package, []byte, error) {
-	if reqs == nil {
-		reqs = []string{} // no dependencies: the resolver expects a list, not null
-	}
-	input := map[string]any{
-		"reqs": reqs, "frozen": true, "packuments": map[string]any{},
-		// js.lock records the tarball of each package of JSR's registry.
-		"registries": map[string]string{strings.TrimSuffix(jsrScope, "/"): c.registries.JSR},
-	}
-	if lock != nil {
-		input["lock"] = string(lock)
-	}
-	kept := c.keptPath(reqs, lock)
-	if kept != "" {
-		if response, err := os.ReadFile(kept); err == nil {
-			var result resolution
-			if err := json.Unmarshal(response, &result); err == nil {
-				c.log.Info("resolved", "packages", len(result.Packages), "documents", 0)
-				return result.Packages, []byte(result.Lock), nil
-			}
-		}
-	}
-	request, err := json.Marshal(input)
-	if err != nil {
+	if frozen {
 		return nil, nil, err
 	}
-	response, err := c.resolver.Resolve(ctx, request, true)
-	if err != nil {
-		return nil, nil, err
-	}
-	var result resolution
-	if err := json.Unmarshal(response, &result); err != nil {
-		return nil, nil, err
-	}
-	c.log.Info("resolved", "packages", len(result.Packages), "documents", 0)
-	if kept != "" {
-		keep(kept, response)
-	}
-	return result.Packages, []byte(result.Lock), nil
+	return c.resolveNew(ctx, reqs, lock)
 }
 
 // notOnNPM says, of a scoped package that the npm registry does not have, how
@@ -236,27 +176,6 @@ type statusError int
 
 func (s statusError) Error() string {
 	return fmt.Sprintf("%d %s", int(s), http.StatusText(int(s)))
-}
-
-// resolution is the resolver's answer.
-type resolution struct {
-	Missing  []string  `json:"missing"`
-	Packages []Package `json:"packages"`
-	Lock     string    `json:"lock"`
-}
-
-// keptPath is where Resolve keeps what resolving reqs with lock gives, or ""
-// if it keeps nothing. The resolver answers a frozen resolve from the lock
-// alone, so the answer depends on nothing else.
-func (c *Client) keptPath(reqs []string, lock []byte) string {
-	r, ok := c.resolver.(named)
-	if !ok || lock == nil || c.kept == "" {
-		return ""
-	}
-	key := sha256.New()
-	key.Write([]byte(r.ID() + "\x00" + strings.Join(reqs, "\x00") + "\x00\x00"))
-	key.Write(lock)
-	return filepath.Join(c.kept, hex.EncodeToString(key.Sum(nil))+".json")
 }
 
 // keep writes data to name, for a later command. Failing only makes that

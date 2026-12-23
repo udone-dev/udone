@@ -264,7 +264,7 @@ var solidMajor = regexp.MustCompile(`^\s*(?:[\^~]|=)?\s*v?(\d+)(?:[.\s]|$)`)
 // version before 2.0, or empty. udone compiles Solid with the official Solid
 // 2.0 compiler, whose output needs Solid 2's runtime (ADR 0001), so an app on
 // Solid 1 must move first. A range udone cannot read as one major is left
-// alone: the resolver then settles it.
+// alone: resolving then settles it.
 func (m Manifest) SolidBeforeTwo() string {
 	for _, deps := range []map[string]string{m.Dependencies, m.DevDependencies} {
 		r, ok := deps["solid-js"]

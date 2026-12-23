@@ -13,7 +13,7 @@
 // tree, and the color of all of them.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/hmr -udone ./udone -wasm udone-solid.wasm
+//	go run ./bench/hmr -udone ./udone -wasm solid.wasm
 package main
 
 import (
@@ -38,7 +38,7 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "udone-solid.wasm")
+	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 20, "edits of each kind per tool")
 	modules := flag.Int("modules", 0, "edit a generated app of this many components instead of the counter")

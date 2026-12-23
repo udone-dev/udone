@@ -1,10 +1,9 @@
-// Package wasm runs udone-solid.wasm, the Rust helper that resolves npm
-// packages and compiles Solid TSX, inside wazero.
+// Package wasm runs solid.wasm, the Solid compiler, which is Rust, inside
+// wazero.
 package wasm
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,19 +28,13 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
-// Helper is the compiled module. Resolve starts a short-lived instance per
-// call; Compile talks to long-lived instances, each one file at a time, and
-// starts another while all are busy, up to one per CPU and at most
-// maxInstances. The instances share the module's machine code; each has its
-// own memory.
+// Helper is the compiled module. Compile talks to long-lived instances, each
+// one file at a time, and starts another while all are busy, up to one per CPU
+// and at most maxInstances. The instances share the module's machine code;
+// each has its own memory.
 //
-// The module is compiled when either is first called, so that a command that
-// needs neither, as a build of a React app whose resolution is kept, does not
-// pay for it. Until the module's machine code is in the cache, a quick
-// Resolve runs the module in wazero's interpreter instead, which compiles no
-// machine code: making the machine code of the whole module takes seconds,
-// while a request without packuments runs little of it. Once cached, the
-// machine code loads sooner than the interpreter starts.
+// The module is compiled when Compile is first called, so that a command that
+// does not need it, as a build of a React app, does not pay for it.
 type Helper struct {
 	ctx      context.Context
 	binary   []byte
@@ -54,11 +47,6 @@ type Helper struct {
 	runtime wazero.Runtime
 	cache   wazero.CompilationCache
 	module  wazero.CompiledModule
-
-	quickOnce    sync.Once
-	quickErr     error // why the interpreted module is not loaded, once quickOnce has run
-	quickRuntime wazero.Runtime
-	quickModule  wazero.CompiledModule
 
 	slots chan struct{}  // one per compile in flight, as many as there may be instances
 	busy  sync.WaitGroup // the compiles in flight, which Close waits for
@@ -85,7 +73,7 @@ type instance struct {
 // errClosed is why a closed helper refuses work.
 var errClosed = errors.New("compiler closed")
 
-// New returns the helper for the module binary, which it compiles on first
+// New returns the helper for the module binary, nil for none, which it compiles on first
 // use, caching the machine code in cacheDir when it is not empty. The compile
 // instance is started on first Compile. Close releases them.
 func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) *Helper {
@@ -106,14 +94,15 @@ func (h *Helper) load() error {
 }
 
 func (h *Helper) compileModule() error {
+	if h.binary == nil {
+		return errors.New("this udone was built without the Solid compiler: set UDONE_WASM to a solid.wasm")
+	}
 	start := time.Now()
 	if h.cacheDir != "" {
 		runtime, cache, module, err := h.compileCached()
 		if err == nil {
 			h.log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
 			h.runtime, h.cache, h.module = runtime, cache, module
-			// not actionable: without it, only a cache with another module's marker falls back to the interpreter
-			_ = os.WriteFile(h.cachedMark(), nil, 0o644)
 			return nil
 		}
 		// The cache is only a cache: a load does not fail because it cannot
@@ -147,92 +136,6 @@ func (h *Helper) compileCached() (wazero.Runtime, wazero.CompilationCache, wazer
 	return runtime, cache, module, nil
 }
 
-// cachedMark is the file that says the machine code of the module is in the
-// cache. It is in the cache's directory, so that it goes with the cache.
-func (h *Helper) cachedMark() string {
-	return filepath.Join(h.cacheDir, h.id+".cached")
-}
-
-// machineCodeCached tells whether the machine code of the module has been
-// cached for this wazero version and platform, and so loads soon.
-//
-// A cache directory without any .cached marker (for example, a copied cache
-// directory) still counts as cached when wazero's directory already holds a
-// compiled entry; loading it then writes this module's marker. A marker for
-// another module ID without this module's marker means this binary has not
-// been compiled yet.
-func (h *Helper) machineCodeCached() bool {
-	if h.cacheDir == "" || !h.hasWazeroCacheEntry() {
-		return false
-	}
-	entries, err := os.ReadDir(h.cacheDir)
-	if err != nil {
-		return false
-	}
-	want := h.id + ".cached"
-	hasOther := false
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".cached") {
-			continue
-		}
-		if e.Name() == want {
-			return true
-		}
-		hasOther = true
-	}
-	return !hasOther
-}
-
-// wazeroCacheDir is the version- and platform-specific directory wazero writes
-// compiled modules into.
-func (h *Helper) wazeroCacheDir() string {
-	ver := "dev"
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, dep := range info.Deps {
-			if dep.Path == "github.com/tetratelabs/wazero" && dep.Version != "" && dep.Version != "(devel)" {
-				ver = dep.Version
-				break
-			}
-		}
-	}
-	return filepath.Join(h.cacheDir, "wazero-"+ver+"-"+goruntime.GOARCH+"-"+goruntime.GOOS)
-}
-
-// hasWazeroCacheEntry reports whether wazero's compilation cache directory
-// holds at least one completed cache file (a 64-character hex filename,
-// ignoring in-progress .tmp files).
-func (h *Helper) hasWazeroCacheEntry() bool {
-	entries, err := os.ReadDir(h.wazeroCacheDir())
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if e.IsDir() || len(e.Name()) != sha256.Size*2 {
-			continue
-		}
-		if _, err := hex.DecodeString(e.Name()); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// loadQuick readies the module for the interpreter, once.
-func (h *Helper) loadQuick() error {
-	h.quickOnce.Do(func() {
-		runtime := wazero.NewRuntimeWithConfig(h.ctx, wazero.NewRuntimeConfigInterpreter())
-		start := time.Now()
-		module, err := compile(h.ctx, runtime, h.binary)
-		if err != nil {
-			h.quickErr = errors.Join(fmt.Errorf("compile wasm: %w", err), runtime.Close(h.ctx))
-			return
-		}
-		h.log.Debug("wasm loaded for the interpreter", "took", time.Since(start).Round(time.Millisecond))
-		h.quickRuntime, h.quickModule = runtime, module
-	})
-	return h.quickErr
-}
-
 // startServe starts a compile instance.
 func (h *Helper) startServe() *instance {
 	stdinR, stdinW := io.Pipe()
@@ -242,7 +145,7 @@ func (h *Helper) startServe() *instance {
 		defer close(in.done)
 		// The instance runs until its stdin closes, or the runtime does.
 		_, err := h.runtime.InstantiateModule(h.ctx, h.module, wazero.NewModuleConfig().WithName("").
-			WithArgs("udone-solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
+			WithArgs("solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
 		exited := errors.New("compiler exited")
 		if err != nil {
 			exited = fmt.Errorf("compiler exited: %w", err)
@@ -301,7 +204,7 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 		return nil, err
 	}
 	// wazero lowers each function on its own, so the machine code is made on
-	// every CPU; the interpreter takes no notice.
+	// every CPU.
 	return runtime.CompileModule(experimental.WithCompilationWorkers(ctx, goruntime.GOMAXPROCS(0)), binary)
 }
 
@@ -312,19 +215,15 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 // the runtime under a running instance races with it.
 func (h *Helper) Close(ctx context.Context) error {
 	h.once.Do(func() { h.loadErr = errClosed })
-	h.quickOnce.Do(func() { h.quickErr = errClosed })
 	h.mu.Lock()
 	h.closed = true
 	h.mu.Unlock()
 	h.busy.Wait() // no compile acquires an instance after closed is set
 	all := h.all
-	var err error
-	if h.quickRuntime != nil {
-		err = h.quickRuntime.Close(context.WithoutCancel(ctx))
-	}
 	if h.runtime == nil {
-		return err
+		return nil
 	}
+	var err error
 	for _, in := range all {
 		err = errors.Join(err, in.stdin.Close())
 	}
@@ -342,41 +241,6 @@ func (h *Helper) Close(ctx context.Context) error {
 		err = errors.Join(err, h.cache.Close(context.WithoutCancel(ctx)))
 	}
 	return err
-}
-
-// Resolve runs the resolver on one JSON request and returns its JSON answer.
-// quick says that the request holds no packuments, so that little of the
-// resolver runs: it then runs in the interpreter, unless the module's machine
-// code is cached. A request with packuments parses them, which the
-// interpreter does many times slower.
-func (h *Helper) Resolve(ctx context.Context, request []byte, quick bool) ([]byte, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err // before the module is compiled, which takes seconds
-	}
-	var runtime wazero.Runtime
-	var module wazero.CompiledModule
-	if quick && !h.machineCodeCached() {
-		if err := h.loadQuick(); err != nil {
-			return nil, err
-		}
-		runtime, module = h.quickRuntime, h.quickModule
-	} else {
-		if err := h.load(); err != nil {
-			return nil, err
-		}
-		runtime, module = h.runtime, h.module
-	}
-	var out, errOut bytes.Buffer
-	mod, err := runtime.InstantiateModule(ctx, module, wazero.NewModuleConfig().WithName("").
-		WithArgs("udone-solid", "resolve").WithStdin(bytes.NewReader(request)).
-		WithStdout(&out).WithStderr(&errOut))
-	if mod != nil {
-		err = errors.Join(err, mod.Close(ctx))
-	}
-	if err != nil {
-		return nil, fmt.Errorf("resolve: %w: %s", err, errOut.String())
-	}
-	return out.Bytes(), nil
 }
 
 // Compile turns Solid TSX into browser JavaScript for development: with dev
