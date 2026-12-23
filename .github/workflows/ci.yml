@@ -8,17 +8,32 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request stops the run of the one before. Each commit of main
+# runs to its end, as it saves the caches.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   # The WASM is the same on every platform, so it is built once.
   wasm:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      # The Solid compiler seldom changes: one built from the same sources, by a
+      # run of main whose lint and tests passed, is taken as it is.
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/wasm32-wasip1/release/udone-solid.wasm
+          key: solid-wasm-1.100-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'src/**', 'go.mod', '.github/workflows/ci.yml') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false # only for wazero
-      - id: cargo
+      - if: steps.built.outputs.cache-hit != 'true'
+        id: cargo
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -26,19 +41,24 @@ jobs:
             ~/.cargo/git
             target
           key: cargo-${{ runner.os }}-1.100-${{ hashFiles('Cargo.lock') }}
-      - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1 --component rustfmt,clippy
-      - name: Format
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1 --component rustfmt,clippy
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: Format
         run: cargo +1.100 fmt --check
-      - name: Lint
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: Lint
         run: cargo +1.100 clippy --locked --target wasm32-wasip1 --all-targets -- -D warnings
       # Tests run as WASM, the way the code is used, with wazero as the runner.
-      - name: Test
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: Test
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: go run github.com/tetratelabs/wazero/cmd/wazero run # the version in go.mod
         run: cargo +1.100 test --locked --target wasm32-wasip1
-      - name: Build
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: Build
         run: cargo +1.100 build --locked --release --target wasm32-wasip1
-      - if: github.event_name == 'push' && steps.cargo.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && steps.cargo.outputs.cache-hit != 'true' && steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -46,6 +66,11 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ steps.cargo.outputs.cache-primary-key }}
+      - if: github.event_name != 'x' && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/wasm32-wasip1/release/udone-solid.wasm
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: udone-solid.wasm
@@ -100,6 +125,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
+            target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
       # Go marks what it uses of the cache, at most once an hour: aged, what this
@@ -132,6 +158,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
+            target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
       - name: udone itself has no TypeScript compiler; udonels does
         run: |
@@ -181,34 +208,42 @@ jobs:
           # earlier one's page.
           port=8765
           render() {
-            port=$((port + 1))
+            port=$2 out="$RUNNER_TEMP/render-$2"
+            mkdir "$out"
             python3 -m http.server "$port" --bind 127.0.0.1 --directory "$1" >/dev/null 2>&1 &
             curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 --output /dev/null "http://127.0.0.1:$port/"
             # --no-sandbox: the runner's Ubuntu does not let Chrome make its sandbox.
             google-chrome --headless --no-sandbox \
-              --user-data-dir="$RUNNER_TEMP/chrome" --enable-logging=stderr --v=0 \
+              --user-data-dir="$out/profile" --enable-logging=stderr --v=0 \
               --virtual-time-budget=10000 --dump-dom "http://127.0.0.1:$port/" \
-              > "$RUNNER_TEMP/dom.html" 2> "$RUNNER_TEMP/chrome.log"
+              > "$out/dom.html" 2> "$out/chrome.log"
             kill $!
             wait $! || true
-            if grep 'CONSOLE.*Uncaught' "$RUNNER_TEMP/chrome.log"; then
+            if grep 'CONSOLE.*Uncaught' "$out/chrome.log"; then
               echo "::error::$1 throws when it loads"
               return 1
             fi
             # The site's #root holds plain HTML for readers without JavaScript,
             # which the app replaces.
-            if grep -q 'class="fallback"' "$RUNNER_TEMP/dom.html"; then
+            if grep -q 'class="fallback"' "$out/dom.html"; then
               echo "::error::$1 still shows its fallback: the app did not run"
               return 1
             fi
-            if ! grep -Eq 'id="root"[^>]*>[[:space:]]*<' "$RUNNER_TEMP/dom.html"; then
+            if ! grep -Eq 'id="root"[^>]*>[[:space:]]*<' "$out/dom.html"; then
               echo "::error::$1 renders nothing in #root"
               return 1
             fi
           }
+          # Four at a time, as many as the runner has cores.
+          failed=0 pids=()
+          finish() { for pid in "${pids[@]}"; do wait "$pid" || failed=1; done; pids=(); }
           for app in react preact solid demo-react demo-preact demo-solid demo-lit demo-vanilla site docs play; do
-            render "$RUNNER_TEMP/$app"
+            port=$((port + 1))
+            render "$RUNNER_TEMP/$app" "$port" & pids+=($!)
+            [ "${#pids[@]}" -lt 4 ] || finish
           done
+          finish
+          exit "$failed"
       # The playground's preview takes each kind of edit as udone dev's page
       # does: in place, keeping React's state, or loaded anew.
       - name: the playground's preview shows each edit right
