@@ -240,7 +240,6 @@ func (s statusError) Error() string {
 
 // resolution is the resolver's answer.
 type resolution struct {
-	Missing  []string  `json:"missing"`
 	Packages []Package `json:"packages"`
 	Lock     string    `json:"lock"`
 }

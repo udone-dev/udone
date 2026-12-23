@@ -337,3 +337,32 @@ func TestRelocate_Base(t *testing.T) {
 
 	assert.Equal(t, page, relocate(page, 2), "the URLs resolve against <base>")
 }
+
+func TestShell_IgnoresComments(t *testing.T) {
+	const page = `<!doctype html>
+<html>
+  <head>
+    <!-- <base href="/ignored/"> -->
+    <!-- <title>Ignored</title> -->
+    <title>Real</title>
+    <link rel="stylesheet" href="./a.css">
+  </head>
+  <body>
+    <!-- <div id="fake"></div> -->
+    <div id="root"></div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>`
+	s, err := newShell(page)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"root"}, s.mounts)
+
+	got := s.write(1, rendered{Title: "Updated", Mounts: map[string]string{"root": "<p>ok</p>"}}, "")
+
+	assert.Contains(t, got, `href="../a.css"`, "commented <base> does not disable relocate")
+	assert.Contains(t, got, `src="../src/main.js"`)
+	assert.Contains(t, got, `<title>Updated</title>`, "commented <title> does not block replacement")
+	assert.Contains(t, got, `<!-- <title>Ignored</title> -->`)
+	assert.Contains(t, got, `<!-- <div id="fake"></div> -->`)
+	assert.Contains(t, got, `<div id="root"><p>ok</p></div>`)
+}

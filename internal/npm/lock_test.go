@@ -22,10 +22,13 @@ func ask(tb testing.TB, ctx context.Context, request map[string]any) resolution 
 	require.NoError(tb, err)
 	answer, err := wasmtest.Helper(tb).Resolve(ctx, body, false)
 	require.NoError(tb, err)
-	var result resolution
+	var result struct {
+		resolution
+		Missing []string `json:"missing"`
+	}
 	require.NoError(tb, json.Unmarshal(answer, &result))
 	require.Empty(tb, result.Missing)
-	return result
+	return result.resolution
 }
 
 // frozen asks the resolver for a frozen resolve of reqs with lock.
