@@ -22,8 +22,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/evanw/esbuild/pkg/api"
+	esbuild "github.com/evanw/esbuild/pkg/api"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
@@ -47,6 +48,7 @@ type Helper struct {
 	runtime wazero.Runtime
 	cache   wazero.CompilationCache
 	module  wazero.CompiledModule
+	nodeAPI *nodeAPIHost // for the compiler Solid publishes; nil for the one built here
 
 	slots chan struct{}  // one per compile in flight, as many as there may be instances
 	busy  sync.WaitGroup // the compiles in flight, which Close waits for
@@ -62,8 +64,11 @@ type Helper struct {
 // rarely has more files ready to compile than this.
 const maxInstances = 8
 
-// instance is a long-lived compile instance and the pipes to it.
+// instance is a long-lived compile instance: one with Node-API, or else the
+// pipes to one that serves.
 type instance struct {
+	nodeAPI *nodeAPI
+
 	stdin  *io.PipeWriter
 	stdout *bufio.Reader
 	out    *io.PipeReader // under stdout: closed to stop an instance that failed
@@ -103,7 +108,7 @@ func (h *Helper) compileModule() error {
 		if err == nil {
 			h.log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
 			h.runtime, h.cache, h.module = runtime, cache, module
-			return nil
+			return h.readyHost()
 		}
 		// The cache is only a cache: a load does not fail because it cannot
 		// be read or written. On Windows, writing it fails while another
@@ -111,14 +116,28 @@ func (h *Helper) compileModule() error {
 		// cannot be replaced.
 		h.log.Debug("wasm cache not used", "error", err)
 	}
-	runtime := wazero.NewRuntimeWithConfig(h.ctx, wazero.NewRuntimeConfig())
+	runtime := wazero.NewRuntimeWithConfig(h.ctx, runtimeConfig())
 	module, err := compile(h.ctx, runtime, h.binary)
 	if err != nil {
 		return errors.Join(fmt.Errorf("compile wasm: %w", err), runtime.Close(h.ctx))
 	}
 	h.log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
 	h.runtime, h.module = runtime, module
-	return nil
+	return h.readyHost()
+}
+
+// readyHost gives the module the host it wants, if that is one with Node-API.
+func (h *Helper) readyHost() (err error) {
+	if forNodeAPI(h.module) {
+		h.nodeAPI, err = newNodeAPIHost(h.ctx, h.runtime, h.module)
+	}
+	return err
+}
+
+// runtimeConfig takes the instructions for threads, which the compiler that
+// Solid publishes is built with, though it starts none here.
+func runtimeConfig() wazero.RuntimeConfig {
+	return wazero.NewRuntimeConfig().WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesThreads)
 }
 
 // compileCached compiles the module with its machine code cached in
@@ -128,7 +147,7 @@ func (h *Helper) compileCached() (wazero.Runtime, wazero.CompilationCache, wazer
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	runtime := wazero.NewRuntimeWithConfig(h.ctx, wazero.NewRuntimeConfig().WithCompilationCache(cache))
+	runtime := wazero.NewRuntimeWithConfig(h.ctx, runtimeConfig().WithCompilationCache(cache))
 	module, err := compile(h.ctx, runtime, h.binary)
 	if err != nil {
 		return nil, nil, nil, errors.Join(err, runtime.Close(h.ctx), cache.Close(h.ctx))
@@ -176,7 +195,12 @@ func (h *Helper) acquire(ctx context.Context) (*instance, error) {
 		h.idle = h.idle[:n-1]
 		return in, nil
 	}
-	in := h.startServe()
+	in := &instance{done: make(chan struct{})}
+	if h.nodeAPI == nil {
+		in = h.startServe()
+	} else {
+		close(in.done) // nothing runs between its calls
+	}
 	h.all = append(h.all, in)
 	return in, nil
 }
@@ -187,11 +211,15 @@ func (h *Helper) acquire(ctx context.Context) (*instance, error) {
 // Close, which waits for every instance in all, need not wait long.
 func (h *Helper) release(in *instance, failed bool) {
 	h.mu.Lock()
-	if failed {
+	switch {
+	case failed && h.nodeAPI != nil:
+		in.nodeAPI = nil // started again by the next compile it is given
+		h.idle = append(h.idle, in)
+	case failed:
 		err := errors.New("compiler stopped: it failed")
 		in.out.CloseWithError(err)
 		in.stdin.CloseWithError(err)
-	} else {
+	default:
 		h.idle = append(h.idle, in)
 	}
 	h.mu.Unlock()
@@ -205,7 +233,7 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 	}
 	// wazero lowers each function on its own, so the machine code is made on
 	// every CPU.
-	return runtime.CompileModule(experimental.WithCompilationWorkers(ctx, goruntime.GOMAXPROCS(0)), binary)
+	return runtime.CompileModule(experimental.WithCompilationWorkers(ctx, goruntime.GOMAXPROCS(0)), unshared(binary))
 }
 
 // Close waits for the compiles in flight, stops the compile instances and
@@ -225,7 +253,9 @@ func (h *Helper) Close(ctx context.Context) error {
 	}
 	var err error
 	for _, in := range all {
-		err = errors.Join(err, in.stdin.Close())
+		if in.stdin != nil {
+			err = errors.Join(err, in.stdin.Close())
+		}
 	}
 	for _, in := range all {
 		select {
@@ -487,19 +517,38 @@ func (h *Helper) compileSource(ctx context.Context, name string, source []byte, 
 	if err != nil {
 		return "", err
 	}
-	status, body, err := in.compile(name, source, production)
-	h.release(in, err != nil)
+	body, err := h.compileWith(in, name, source, production)
+	h.release(in, err != nil && !errors.As(err, new(thrownError)))
 	if err != nil {
 		return "", err
 	}
-	if status != "ok" {
-		return "", errors.New(body)
-	}
-	result := api.Transform(body, transformOptions(name, production))
+	result := esbuild.Transform(body, transformOptions(name, production))
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
 	}
 	return string(result.Code), nil
+}
+
+// compileWith compiles one file on the instance. A thrownError is of the
+// file; the instance has failed with any other.
+func (h *Helper) compileWith(in *instance, name string, source []byte, production bool) (code string, err error) {
+	if h.nodeAPI == nil {
+		status, body, err := in.compile(name, source, production)
+		if err == nil && status != "ok" {
+			return "", thrownError{body}
+		}
+		return body, err
+	}
+	if in.nodeAPI == nil {
+		if in.nodeAPI, err = h.nodeAPI.start(h.ctx); err != nil {
+			return "", err
+		}
+	}
+	code, err = in.nodeAPI.compile(h.ctx, name, string(source), production)
+	if err != nil && !errors.As(err, new(thrownError)) {
+		err = errors.Join(err, in.nodeAPI.close(context.WithoutCancel(h.ctx)))
+	}
+	return code, err
 }
 
 // compile sends one file to the instance and reads its answer: the status,
@@ -530,9 +579,9 @@ func (in *instance) compile(name string, source []byte, production bool) (status
 
 // transformOptions are the esbuild options that the module's output for name
 // is finished with: its types dropped and, for production, minified.
-func transformOptions(name string, production bool) api.TransformOptions {
-	return api.TransformOptions{
-		Loader: api.LoaderTS, Format: api.FormatDefault, Sourcefile: name,
+func transformOptions(name string, production bool) esbuild.TransformOptions {
+	return esbuild.TransformOptions{
+		Loader: esbuild.LoaderTS, Format: esbuild.FormatDefault, Sourcefile: name,
 		MinifyWhitespace: production, MinifyIdentifiers: production, MinifySyntax: production,
 	}
 }

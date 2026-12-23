@@ -2,9 +2,19 @@
 package wasmtest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha512"
+	"encoding/base64"
 	"errors"
+	"github.com/foalk-inc/udone/internal/files"
+	"github.com/stretchr/testify/assert"
+	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -42,6 +52,52 @@ func Paths(tb testing.TB) (wasm, cache string) {
 	root, err := moduleRoot()
 	require.NoError(tb, err)
 	return wasmPath(root), cacheDir(root)
+}
+
+// The compiler that Solid publishes, of the version that the one built from
+// internal/solid is of (its Cargo.toml has the revision).
+const (
+	publishedTarball   = "https://registry.npmjs.org/@solidjs/compiler-wasm32-wasi/-/compiler-wasm32-wasi-2.0.4.tgz"
+	publishedIntegrity = "sha512-OlEZ3YFoEezbaYkhHYzuXJd3JNULEMb0rnpvvI5zZQXfaChVRT0xLNdAfcWxke7cjnbUTxrKISkdOAwnVfLTaQ=="
+	publishedFile      = "package/compiler.wasm32-wasi.wasm"
+)
+
+// Published is Paths for the compiler that Solid publishes, which it fetches
+// once. The test is skipped where the registry cannot be reached.
+func Published(tb testing.TB) (wasm, cache string) {
+	tb.Helper()
+	root, err := moduleRoot()
+	require.NoError(tb, err)
+	name := filepath.Join(root, "target", "solid-published", "2.0.4.wasm")
+	if _, err := os.Stat(name); err == nil {
+		return name, cacheDir(root)
+	}
+	res, err := http.Get(publishedTarball)
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		tb.Skip(err)
+	}
+	require.NoError(tb, err)
+	defer func() { assert.NoError(tb, res.Body.Close()) }()
+	body, err := io.ReadAll(res.Body)
+	require.NoError(tb, err)
+	sum := sha512.Sum512(body)
+	require.Equal(tb, publishedIntegrity, "sha512-"+base64.StdEncoding.EncodeToString(sum[:]))
+	unzipped, err := gzip.NewReader(bytes.NewReader(body))
+	require.NoError(tb, err)
+	for archive := tar.NewReader(unzipped); ; {
+		header, err := archive.Next()
+		require.NoError(tb, err, "%s is in the archive", publishedFile)
+		if header.Name != publishedFile {
+			continue
+		}
+		module, err := io.ReadAll(archive)
+		require.NoError(tb, err)
+		require.NoError(tb, os.MkdirAll(filepath.Dir(name), 0o755))
+		_, err = files.Replace(name, module)
+		require.NoError(tb, err)
+		return name, cacheDir(root)
+	}
 }
 
 func wasmPath(root string) string {
