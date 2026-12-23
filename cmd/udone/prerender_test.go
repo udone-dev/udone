@@ -149,6 +149,19 @@ createRoot(document.getElementById("root")!).render(
 		t.Cleanup(host.Close)
 		assertTakesOver(t, host.URL, "/no/such", "#root > main")
 	})
+	t.Run("written again outside the app", func(t *testing.T) {
+		app := exampleApp(t, "react", main, []string{"prerender"})
+		listPages(t, app, "/404")
+		out := t.TempDir()
+		require.NoError(t, buildApp(t, app, "-out", out))
+		changed := strings.ReplaceAll(main, "No such page", "Nothing here")
+		require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.tsx"), []byte(changed), 0o644))
+		require.NoError(t, buildApp(t, app, "-out", out))
+
+		page, err := os.ReadFile(filepath.Join(out, "404.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(page), `<h1>Nothing here</h1>`, "the page of the build before is not the app's own file")
+	})
 	t.Run("the app's own", func(t *testing.T) {
 		app := exampleApp(t, "react", main, []string{"prerender"})
 		listPages(t, app, "/404")

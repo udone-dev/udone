@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"testing/synctest"
 	"time"
 
@@ -64,7 +65,7 @@ func TestCrawl(t *testing.T) {
 		"/elsewhere": nil,
 	}}
 
-	results, warnings := crawl(t.Context(), []string{"/", "/404"}, 10, f.render, testOrigin, dir)
+	results, warnings := crawl(t.Context(), []string{"/", "/404"}, 10, f.render, testOrigin, os.DirFS(dir), dir)
 
 	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
 	assert.Empty(t, warnings)
@@ -84,7 +85,7 @@ func TestCrawl_Max(t *testing.T) {
 		"/a": nil, "/b": nil, "/c": nil,
 	}}
 
-	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, t.TempDir())
+	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Len(t, results, 3)
 	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered"}, warnings)
@@ -115,7 +116,7 @@ func TestCrawl_SlowPage(t *testing.T) {
 			return pageResult{rendered: rendered{Mounts: map[string]string{"root": p}}, links: links[p]}, nil
 		}
 
-		results, warnings := crawl(t.Context(), []string{"/"}, 10, render, testOrigin, t.TempDir())
+		results, warnings := crawl(t.Context(), []string{"/"}, 10, render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 		assert.Equal(t, []string{"/", "/a", "/b", "/slow"}, paths(results))
 		assert.Empty(t, warnings)
@@ -128,7 +129,7 @@ func TestCrawl_Canceled(t *testing.T) {
 	cancel()
 	f := &fakeSite{links: map[string][]string{"/": nil}}
 
-	results, _ := crawl(ctx, []string{"/"}, 10, f.render, testOrigin, t.TempDir())
+	results, _ := crawl(ctx, []string{"/"}, 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Empty(t, results)
 }
@@ -293,10 +294,10 @@ func TestRun_OwnFile(t *testing.T) {
 	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
 	require.NoError(t, err)
 
-	rep, err := Run(t.Context(), Options{OutDir: dir, Paths: []string{"/", "/404"}, Browser: browser.Options{Endpoint: nowhere}})
+	rep, err := Run(t.Context(), Options{App: os.DirFS(dir), OutDir: dir, Paths: []string{"/", "/404"}, Browser: browser.Options{Endpoint: nowhere}})
 
 	require.ErrorContains(t, err, "no browser")
-	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file the output has already, as an app's own 404.html, so that is kept and the page is not rendered`}, rep.Warnings)
+	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file of the app's own, which is kept, so the page is not rendered`}, rep.Warnings)
 }
 
 func TestWrite(t *testing.T) {
