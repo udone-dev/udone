@@ -246,6 +246,23 @@ func TestRun_NoBrowser(t *testing.T) {
 	}
 }
 
+func TestRun_Canceled(t *testing.T) {
+	for name, allow := range map[string]bool{"fails": false, "allowed": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := apptest.App(t, map[string]string{"index.html": testPage})
+			nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			rep, err := Run(ctx, Options{OutDir: dir, AllowUnrendered: allow, Browser: browser.Options{Endpoint: nowhere}})
+
+			assert.EqualError(t, err, context.Canceled.Error(), "not that there is no browser")
+			assert.Empty(t, rep.Warnings)
+		})
+	}
+}
+
 func TestRun_NoMount(t *testing.T) {
 	page := `<html><body><div id="root">Loading</div></body></html>`
 	dir := apptest.App(t, map[string]string{"index.html": page})
@@ -350,7 +367,7 @@ func TestWrite_TakeOverBase(t *testing.T) {
 
 // TestWrite_NotRendered names every page that did not render, with why, and
 // writes none, not even those that did. A path that cannot be a file's is
-// only warned of.
+// not one of them.
 func TestWrite_NotRendered(t *testing.T) {
 	dir := apptest.App(t, map[string]string{"index.html": testPage})
 	s, err := newShell(testPage)
@@ -368,7 +385,6 @@ func TestWrite_NotRendered(t *testing.T) {
 
 	require.ErrorIs(t, err, threw)
 	assert.EqualError(t, err, "pages that did not render (-allow-unrendered writes them as they were built):\n/broken: the page threw: x\n/slow: not rendered within 15s")
-	assert.Equal(t, []string{"prerender: /a:b: /a:b cannot be a file's path"}, rep.Warnings)
 	assert.Zero(t, rep.Rendered)
 	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)

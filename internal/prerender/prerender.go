@@ -147,6 +147,9 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 
 	b, err := browser.Launch(ctx, o.Browser)
 	if err != nil {
+		if ctx.Err() != nil {
+			return rep, ctx.Err()
+		}
 		if !o.AllowUnrendered {
 			return rep, fmt.Errorf("no browser to render the pages in (-allow-unrendered writes them as they were built): %w", err)
 		}
@@ -281,10 +284,25 @@ func below(root string, h http.Handler) http.Handler {
 	})
 }
 
+// unrendered is an error for each page that did not render, but for those
+// whose path cannot be a file's, which are not written in any case.
+func unrendered(results []crawled) error {
+	var errs []error
+	for _, c := range results {
+		if _, _, err := outputFile(c.path); err == nil && c.err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", c.path, c.err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // write writes each page that rendered into its file. One that did not is an
 // error, and then no page is written; with o.AllowUnrendered it is written as
 // it was built, with a warning.
 func write(o Options, s shell, results []crawled, rep *Report) error {
+	if err := unrendered(results); err != nil && !o.AllowUnrendered {
+		return fmt.Errorf("pages that did not render (-allow-unrendered writes them as they were built):\n%w", err)
+	}
 	s.inPlace = o.RendersInPlace
 	sum := sha256.Sum256([]byte(takeOverScript))
 	takeOver := "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
@@ -292,18 +310,11 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 	// answer with the page at / for a page deeper down; from ./,
 	// relative to the output (see fromPage).
 	takeOverURL := o.Base + takeOver
-	takesOver := false           // whether a page has the script
-	pages := map[string]string{} // by the file each is written into
-	count := 0                   // the pages rendered
-	var failed []error
+	takesOver := false // whether a page has the script
 	for _, c := range results {
 		file, depth, err := outputFile(c.path)
 		if err != nil {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: %v", c.path, err))
-			continue
-		}
-		if c.err != nil && !o.AllowUnrendered {
-			failed = append(failed, fmt.Errorf("%s: %w", c.path, c.err))
 			continue
 		}
 		var r rendered
@@ -314,20 +325,14 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 			}
 		} else {
 			r = c.result.rendered
-			count++
+			rep.Rendered++
 		}
 		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
 		}
 		page := s.write(depth, r, takeOverURL)
 		takesOver = takesOver || strings.Contains(page, takeOver)
-		pages[filepath.Join(o.OutDir, filepath.FromSlash(file))] = page
-	}
-	if len(failed) > 0 {
-		return fmt.Errorf("pages that did not render (-allow-unrendered writes them as they were built):\n%w", errors.Join(failed...))
-	}
-	rep.Rendered = count
-	for target, page := range pages {
+		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
