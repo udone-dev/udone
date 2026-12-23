@@ -229,7 +229,7 @@ jobs:
               echo "::error::$1 still shows its fallback: the app did not run"
               return 1
             fi
-            if ! grep -Eq 'id="root"[^>]*>[[:space:]]*<' "$out/dom.html"; then
+            if ! grep -Eq 'id="root"[^>]*>[[:space:]]*<[^/]' "$out/dom.html"; then
               echo "::error::$1 renders nothing in #root"
               return 1
             fi
