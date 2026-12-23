@@ -198,7 +198,7 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
-	inspect, fmt                                           bool
+	inspect, fmt, allowUnrendered                          bool
 	tests                                                  []string // the test files udone test names, if any
 	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
 	shot                                                   shotConfig
@@ -415,6 +415,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "build":
 		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist, and DIR/docs.dist for docs.index.html)")
 		own.StringVar(&cfg.base, "base", "/", "the path the output is served at, as /app/; ./ writes URLs relative to index.html")
+		own.BoolVar(&cfg.allowUnrendered, "allow-unrendered", false, "with the prerender experiment: write a page that does not render as it was built, with a warning, rather than fail")
 	case "new":
 		own.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
 	}
@@ -947,7 +948,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
 			if experiments.On(experiment.Prerender) {
-				if err := prerenderPages(ctx, outDir, cfg.base, cacheDir, runtime, prerenderPaths(name, names, declared.Udone.Prerender)); err != nil {
+				if err := prerenderPages(ctx, cfg, outDir, cacheDir, runtime, prerenderPaths(name, names, declared.Udone.Prerender)); err != nil {
 					return err
 				}
 			}
@@ -1171,21 +1172,21 @@ func prerenderPaths(name string, names, paths []string) []string {
 	return paths
 }
 
-// prerenderPages renders the pages of the app built into outDir, to be
-// served at base, into their HTML: the prerender experiment.
-func prerenderPages(ctx context.Context, outDir, base, cacheDir, runtime string, paths []string) error {
+// prerenderPages renders the pages of the app built into outDir, as cfg
+// says, into their HTML: the prerender experiment.
+func prerenderPages(ctx context.Context, cfg config, outDir, cacheDir, runtime string, paths []string) error {
 	b, err := browserOptions("build", cacheDir)
 	if err != nil {
 		return err
 	}
-	o := prerender.Options{OutDir: outDir, Base: base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), Browser: b}
+	o := prerender.Options{OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), AllowUnrendered: cfg.allowUnrendered, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
-	if err != nil {
-		return fmt.Errorf("prerender: %w", err)
-	}
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+	}
+	if err != nil {
+		return fmt.Errorf("prerender: %w", err)
 	}
 	fmt.Printf("prerendered %d pages in %s\n", rep.Rendered, time.Since(start).Round(time.Millisecond))
 	return nil

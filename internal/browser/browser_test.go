@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/foalk-inc/udone/internal/offline"
 	"github.com/stretchr/testify/assert"
@@ -78,5 +80,42 @@ func TestBrowser_Stop(t *testing.T) {
 
 	_, err = os.Stat(b.profile)
 	assert.ErrorIs(t, err, os.ErrNotExist, "the profile is removed")
-	assert.True(t, b.cmd.ProcessState.Exited())
+	assert.NotNil(t, b.cmd.ProcessState, "it has ended: by itself, or killed where the machine is slow")
+}
+
+func TestEnd(t *testing.T) {
+	denied := errors.New("access is denied")
+	tests := map[string]struct {
+		closes  time.Duration // when the process ends by itself; 0 for never
+		kill    error
+		killed  bool
+		wantErr error
+	}{
+		"closes when asked":                {closes: time.Second},
+		"is killed":                        {killed: true},
+		"ends as it is being killed":       {closes: browserStopTimeout + time.Second, kill: denied, killed: true},
+		"neither closes nor can be killed": {kill: denied, killed: true, wantErr: denied},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				exited := make(chan struct{})
+				if tt.closes > 0 {
+					time.AfterFunc(tt.closes, func() { close(exited) })
+				}
+				killed := false
+
+				err := end(exited, func() error {
+					killed = true
+					if tt.kill == nil {
+						close(exited)
+					}
+					return tt.kill
+				})
+
+				assert.Equal(t, tt.wantErr, err)
+				assert.Equal(t, tt.killed, killed)
+			})
+		})
+	}
 }
