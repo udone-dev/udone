@@ -63,10 +63,6 @@ const commandGroups: readonly CommandGroup[] = [
             Prints the app's type errors and exits with 1 when there are any. With -browsers or
             -baseline, also checks the web features the app uses against Baseline. See{" "}
             <a href="/getting-started#type-checking">Getting started</a>.
-            <span data-since="0.8.0">
-              {" "}
-              It also reports each file of src whose format udone fmt would change, unless -fmt=false.
-            </span>
           </>
         ),
         since: "0.5.0",
@@ -239,12 +235,6 @@ const flagGroups: readonly FlagGroup[] = [
   {
     title: "check",
     items: [
-      {
-        name: "-fmt",
-        value: "false",
-        body: "Leave out the files whose format udone fmt would change.",
-        since: "0.8.0",
-      },
       {
         name: "-browsers",
         value: "",

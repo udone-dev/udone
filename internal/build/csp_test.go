@@ -85,7 +85,8 @@ func TestWriteCSP(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(out, "about"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(out, "index.html"), []byte(
 		"<script type=\"importmap\">{\"imports\":{}}</script><script src=\"./a.js\"></script>"+
-			"<SCRIPT>let a = 1;\r\nlet b = 2;</SCRIPT><script type=\"module\" src=\"./main.js\"></script><p>text</p>"), 0o644))
+			"<SCRIPT>let a = 1;\r\nlet b = 2;</SCRIPT><script type=\"module\" src=\"./main.js\"></script><p>text</p>"+
+			"<script type=\"application/ld+json\">{\"@type\":\"Thing\"}</script>"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(out, "about", "index.html"), []byte(
 		`<script type="importmap">{"imports":{"a":"../a.js"}}</script><script type="importmap">{"imports":{}}</script>`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(out, "notes.txt"), []byte(`<script>not a page</script>`), 0o644))
@@ -97,7 +98,7 @@ func TestWriteCSP(t *testing.T) {
 	slices.Sort(want)
 	assert.Equal(t, append([]string{"'self'"}, want...), got,
 		"each inline script of every page once, hashed as the browser reads it, with its line ends made line feeds; "+
-			"a script with a src, and a file that is no page, need nothing")
+			"a script with a src, structured data, and a file that is no page need nothing")
 	assert.Equal(t, got, readCSP(t, out))
 }
 
