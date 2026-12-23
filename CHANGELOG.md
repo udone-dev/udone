@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The `prerender` experiment writes the head each page's components give it: the `<meta>` and `<link>` of React's JSX or Solid's `useHead`, as a description, the social tags or a canonical link, and the `lang` and `dir` the app sets on `<html>`. It wrote only the title, so link previews, which run no scripts, saw the same head for every page. An element with the address the page was rendered at is left out, with a warning.
 
+### Fixed
+
+- `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
+
 ### Changed
 
 - `build` takes out of the page's file the code that only lazy modules share, once it splits the bundle (#470): what two or more `import()`ed modules reach goes in a file of its own, one for each set of them that shares 4 KiB or more of minified code and one for the rest, and an `import()` asks for the files it needs at once, alongside its own. A lazy module smaller than 4 KiB that shares such code has a file too, which costs no round trip more; what one with no file reaches stays in the page's file, as before. Every module still runs once, in the order it would unbundled. On a SolidJS console whose pages are all `lazy()`, the page's file went from 312 KiB to 196 KiB, and what a first visit downloads from 166 KiB to 110 KiB with brotli.
