@@ -1,16 +1,16 @@
 import { For, Show } from "solid-js";
-import BrandIcon, { type BrandName } from "../components/BrandIcon.tsx";
-import ButtonLink from "../components/ButtonLink.tsx";
-import FeatureGrid from "../components/FeatureGrid.tsx";
-import type { Feature } from "../components/FeatureGrid.tsx";
-import AgentPrompt from "../features/hero/AgentPrompt.tsx";
-import Install from "../features/hero/Install.tsx";
-import Terminal from "../features/hero/Terminal.tsx";
-import Version from "../features/hero/Version.tsx";
-import type { Line } from "../features/hero/Terminal.tsx";
-import DemoFrame from "../features/demo/DemoFrame.tsx";
-import Benchmarks from "../features/bench/Benchmarks.tsx";
-import Footprint from "../features/bench/Footprint.tsx";
+import BrandIcon, { type BrandName } from "@/www/components/BrandIcon.tsx";
+import ButtonLink from "@/www/components/ButtonLink.tsx";
+import FeatureGrid from "@/www/components/FeatureGrid.tsx";
+import type { Feature } from "@/www/components/FeatureGrid.tsx";
+import AgentPrompt from "@/www/features/hero/AgentPrompt.tsx";
+import Install from "@/www/features/hero/Install.tsx";
+import Terminal from "@/www/features/hero/Terminal.tsx";
+import Version from "@/www/features/hero/Version.tsx";
+import type { Line } from "@/www/features/hero/Terminal.tsx";
+import DemoFrame from "@/www/features/demo/DemoFrame.tsx";
+import Benchmarks from "@/www/features/bench/Benchmarks.tsx";
+import Footprint from "@/www/features/bench/Footprint.tsx";
 
 const repo = "https://github.com/udone-dev/udone";
 const docs = "https://docs.udone.dev";

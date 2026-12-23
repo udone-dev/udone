@@ -1,4 +1,4 @@
-import CopyButton from "../../components/CopyButton.tsx";
+import CopyButton from "@/www/components/CopyButton.tsx";
 
 const prompt = "Set up a new app with https://udone.dev";
 
