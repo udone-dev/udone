@@ -276,7 +276,10 @@ var (
 	// In esbuild's output, minified or not: an import with a clause, a list
 	// of names re-exported from a module, an export * or export * as from
 	// it, and an import().
-	writtenImport     = regexp.MustCompile(`import\s*([^"'();]*?)\s*from\s*("(?:[^"\\\n]|\\.)*")`)
+	writtenImport = regexp.MustCompile(`import\s*([^"'();]*?)\s*from\s*("(?:[^"\\\n]|\\.)*")`)
+	// The import statement that starts minified code, by its clause, if any,
+	// and its specifier.
+	leadingImport     = regexp.MustCompile(`\Aimport(?:\s*([^"'();]*?)\s*from)?\s*("(?:[^"\\\n]|\\.)*");`)
 	writtenExportFrom = regexp.MustCompile(`export\s*\{([^}]*)\}\s*from\s*("(?:[^"\\\n]|\\.)*")`)
 	writtenExportStar = regexp.MustCompile(`export\s*\*[^"';]*?from\s*("(?:[^"\\\n]|\\.)*")`)
 	// The URL of a file relative to the module's, as new URL("./w.js",
@@ -1071,7 +1074,53 @@ func (s *shaker) shake(module string, m *shakeable, taken *uses) ([]byte, error)
 		decided.Members = nil
 	}
 	s.decide(module, decided)
-	return code, nil
+	return dropUnusedImports(code), nil
+}
+
+// dropUnusedImports is code, a module as joinModule writes it, without the
+// names its imports bind and it never mentions, so that what it imports from
+// can leave them out as well: esbuild keeps such a name of a module outside
+// the one it writes. An import left with no name still loads its module.
+//
+// It reads only the imports that start the code, where no string or template
+// can hold what looks like one. esbuild writes those of joined files further
+// down, which stay as they are.
+func dropUnusedImports(code []byte) []byte {
+	rest := string(code)
+	var imports [][]string
+	for {
+		m := leadingImport.FindStringSubmatch(rest)
+		if m == nil {
+			break
+		}
+		imports = append(imports, m)
+		rest = rest[len(m[0]):]
+	}
+	mentioned := map[string]bool{}
+	for word := range strings.FieldsFuncSeq(rest, func(r rune) bool { return r < 0x80 && !identifierByte(byte(r)) }) {
+		mentioned[word] = true
+	}
+	var b strings.Builder
+	for _, m := range imports {
+		bindings := importmap.ClauseBindings(m[1])
+		var kept []string
+		whole := false
+		for _, local := range slices.Sorted(maps.Keys(bindings)) {
+			whole = whole || bindings[local] == importmap.WholeModule
+			if mentioned[local] {
+				kept = append(kept, bindings[local]+" as "+local)
+			}
+		}
+		switch {
+		case whole || len(kept) == len(bindings):
+			b.WriteString(m[0])
+		case len(kept) == 0:
+			b.WriteString("import" + m[2] + ";")
+		default:
+			b.WriteString("import{" + strings.Join(kept, ",") + "}from" + m[2] + ";")
+		}
+	}
+	return []byte(b.String() + rest)
 }
 
 // namespaceOf is the file whose namespace the module exports as name, as
