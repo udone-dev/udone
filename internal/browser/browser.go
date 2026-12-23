@@ -300,19 +300,36 @@ func (b *Browser) Stop() error {
 			cancel()
 			err = b.cdp.close()
 		}
-		select {
-		case <-b.exited:
-		case <-time.After(browserStopTimeout):
-			if kill := b.cmd.Process.Kill(); kill != nil {
-				err = errors.Join(err, fmt.Errorf("the browser did not close (%v), nor could it be killed: %w", closed, kill))
-			}
-			<-b.exited
+		if kill := end(b.exited, b.cmd.Process.Kill); kill != nil {
+			err = errors.Join(err, fmt.Errorf("the browser did not close (%v), nor could it be killed: %w", closed, kill))
 		}
 	}
 	if b.untie != nil {
 		err = errors.Join(err, b.untie()) // the helper processes, should one be left
 	}
 	return errors.Join(err, removeAll(b.profile))
+}
+
+// end waits for a process that was asked to close, and kills it if it does
+// not. A kill may fail because the process is just ending, as Windows then
+// denies access to it: that is an error only if the process stays.
+func end(exited <-chan struct{}, kill func() error) error {
+	select {
+	case <-exited:
+		return nil
+	case <-time.After(browserStopTimeout):
+	}
+	err := kill()
+	if err == nil {
+		<-exited
+		return nil
+	}
+	select {
+	case <-exited:
+		return nil
+	case <-time.After(browserStopTimeout):
+		return err
+	}
 }
 
 // removeAll removes dir, retrying for a while: on Windows the browser's
