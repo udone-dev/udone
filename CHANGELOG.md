@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking, with the `prerender` experiment:** `build` fails if a page throws, renders nothing or takes over 15 s, and names each such page and why, or if there is no browser to render in. It wrote the page without its content and only warned, so a broken page could be published unnoticed. `udone build -allow-unrendered` does as before.
 - `tidy` resolves npm packages in Go, about ten times faster: an app with `radix-ui`, 73 packages, in 1 s where it took 12 s. It picks one version for each name, as udone needs, and where no single version satisfies everyone it says who asks for what, instead of only the two versions it ended with. A package's `peerDependencies` that the app's versions do not satisfy are warned of. A new `js.lock` has plain versions, as `react-dom@19.3.1` for `react-dom@19.3.1_react@19.3.1`; one from an older udone is read as before.
 - `tidy` warns when a local package's range does not take the version the app has for every range npm knows, as `>=1.2 <3`, `1.x || 2.x` or `^2.0.0-beta.1`, where it left out all but the common forms.
 - `build` preloads every package the page's file imports, so the browser asks for them all at once. A package that only a lazy module in that file imports, and the module that adds a package's style sheet, as `import "@fontsource-variable/inter"` does, were asked for only once the file had arrived, a round trip later.
