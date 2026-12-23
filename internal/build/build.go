@@ -136,7 +136,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	defer minifying.Wait()
 	defer cancelHost()
 	minifying.Go(func() {
-		m := &minifier{pack: minified, esbuild: version}
+		m := &minifier{pack: minified, esbuild: version, define: importmap.Defines(plugins)}
 		if hosted, hostErr = hostPackages(hostCtx, pkgDir, m, &made.Production, page); hostErr == nil {
 			m.keep()
 		}

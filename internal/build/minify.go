@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -33,7 +34,8 @@ import (
 // use.
 type minifier struct {
 	pack    string
-	esbuild string // the version of esbuild, as esbuildVersion gives it
+	esbuild string            // the version of esbuild, as esbuildVersion gives it
+	define  map[string]string // besides NODE_ENV, as importmap.Defines gives it
 
 	mu       sync.Mutex
 	read     bool
@@ -52,7 +54,7 @@ func (m *minifier) packageFile(file, hash string, format api.Format, whitespace 
 		code, err := source()
 		return code, nil, err
 	}
-	options := minifyOptions(file, format, whitespace)
+	options := m.options(file, format, whitespace)
 	entry := m.entry("file", options, []byte(hash))
 	if code, legal, ok := m.lookup(entry); ok {
 		return code, legal, nil
@@ -70,7 +72,7 @@ func (m *minifier) minify(file string, source []byte, format api.Format) (code [
 	if !isScript(file) {
 		return source, nil, nil
 	}
-	options := minifyOptions(file, format, true)
+	options := m.options(file, format, true)
 	entry := m.entry("source", options, source)
 	if code, legal, ok := m.lookup(entry); ok {
 		return code, legal, nil
@@ -78,18 +80,16 @@ func (m *minifier) minify(file string, source []byte, format api.Format) (code [
 	return m.transform(entry, file, source, options)
 }
 
-func minifyOptions(file string, format api.Format, whitespace bool) api.TransformOptions {
+func (m *minifier) options(file string, format api.Format, whitespace bool) api.TransformOptions {
+	define := map[string]string{"process.env.NODE_ENV": `"production"`}
+	maps.Copy(define, m.define)
 	return api.TransformOptions{
 		Loader: api.LoaderJS, Format: format, Sourcefile: file,
 		Charset:          api.CharsetUTF8,
 		MinifyWhitespace: whitespace, MinifyIdentifiers: true, MinifySyntax: true,
 		LegalComments: api.LegalCommentsExternal,
-		// What package code reads as it is in a browser, so that code that
-		// never runs there folds away: Solid's router keeps its server-forms
-		// code, and what it imports from @solidjs/web/server-functions, behind
-		// a check of __SOLID_SERVER_COMPONENTS__, which only a server sets.
-		Define:   map[string]string{"process.env.NODE_ENV": `"production"`, "__SOLID_SERVER_COMPONENTS__": "false"},
-		LogLevel: api.LogLevelSilent,
+		Define:        define,
+		LogLevel:      api.LogLevelSilent,
 	}
 }
 
