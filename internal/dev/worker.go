@@ -54,6 +54,9 @@ func (s *server) worker(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	for _, warning := range made.Warnings {
+		s.log.Warn(warning)
+	}
 	code := made.Code
 	if s.tests != nil {
 		if code, err = wrapWorkerPrelude(code, r.URL.Query()); err != nil {

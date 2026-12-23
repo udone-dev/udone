@@ -341,6 +341,52 @@ func TestHostedPackages_Shake_Dropped(t *testing.T) {
 	assert.Equal(t, map[string]string{"p/a": "p/1.0.0/a.js", "p/b": "p/1.0.0/b.js"}, hosted.made.Imports)
 }
 
+// An entry of the import map that no module written imports by name stays if
+// the page loads it another way.
+func TestUnloadedEntries_Kept(t *testing.T) {
+	tests := map[string]struct {
+		made importmap.Map
+		a    string // a.js as written, which imported q before shaking
+		want []string
+	}{
+		"nothing loads it": {a: `export const a=1;`, want: []string{"q@1.0.0/index.js"}},
+		"a barrel's wrapper": {
+			a:    `export const a=1;`,
+			made: importmap.Map{Barrels: map[string]importmap.Barrel{"q": {Module: `export { q } from "udone:q/index.js";`}}},
+		},
+		"a file joined to a wrapper imports it": {
+			a:    `export const a=1;`,
+			made: importmap.Map{Barrels: map[string]importmap.Barrel{"b": {Module: `import{q}from"q";export const b=q;`}}},
+		},
+		"a CommonJS file requires it": {
+			a:    `export const a=1;`,
+			made: importmap.Map{Requires: map[string]map[string]string{"c@1.0.0/index.js": {"q": "q@1.0.0/index.js"}}},
+		},
+		"by its URL":           {a: `import"../../q/1.0.0/index.js";export const a=1;`},
+		"by a URL redirected":  {a: `import"../../q/1.0.0/index";export const a=1;`, made: importmap.Map{Redirects: map[string]string{"q@1.0.0/index": "q@1.0.0/index.js"}}},
+		"a redirect not taken": {a: `export const a=1;`, made: importmap.Map{Redirects: map[string]string{"q@1.0.0/index": "q@1.0.0/index.js"}}, want: []string{"q@1.0.0/index.js"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			made := tt.made
+			made.Imports = map[string]string{"a": "a@1.0.0/index.js", "q": "q@1.0.0/index.js"}
+			for _, b := range made.Barrels {
+				for _, specifier := range b.Files() {
+					made.Imports[specifier] = "q@1.0.0/index.js"
+				}
+			}
+			published := map[string][]byte{"a@1.0.0/index.js": []byte(`import{q}from"q";export const a=1;`), "q@1.0.0/index.js": []byte(`export const q=1;`)}
+			codes := map[string][]byte{"a@1.0.0/index.js": []byte(tt.a), "q@1.0.0/index.js": published["q@1.0.0/index.js"]}
+
+			got := unloadedEntries(&made, codes, published, [][]byte{[]byte(`import{a}from"a";`)})
+
+			assert.Equal(t, tt.want, got)
+			_, written := codes["q@1.0.0/index.js"]
+			assert.Equal(t, tt.want == nil, written)
+		})
+	}
+}
+
 // A package an import map entry names, which only a module shaking leaves
 // out imported, is no file of the output either, nor of the record; one
 // that the app, index.html or a module written still imports stays.

@@ -145,6 +145,12 @@ summary of group h
 // printed.
 func runBench(t *testing.T, app map[string]string, files []string, run string, bench *Bench) (string, error) {
 	t.Helper()
+	return runBenchFor(t, 2*time.Minute, app, files, run, bench)
+}
+
+// runBenchFor is runBench with a timeout for each file.
+func runBenchFor(t *testing.T, timeout time.Duration, app map[string]string, files []string, run string, bench *Bench) (string, error) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	b := testBrowser(t)
@@ -158,7 +164,7 @@ func runBench(t *testing.T, app map[string]string, files []string, run string, b
 			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: dir, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
 			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
 		},
-		Files: files, Run: run, Browser: b, Timeout: 2 * time.Minute, Bench: bench, Out: &out,
+		Files: files, Run: run, Browser: b, Timeout: timeout, Bench: bench, Out: &out,
 	})
 	return out.String(), err
 }
@@ -298,6 +304,42 @@ bench("runs", () => {});
 	assert.NotContains(t, out, "<anonymous>", "nor the frame of udone's call")
 	assert.Contains(t, benchResults(t, out), "runs")
 	assert.Contains(t, out, "FAIL\tsrc/my feature/パース_test.ts\t")
+}
+
+// TestRun_BenchStopped runs files whose benchmarks do not run to their end:
+// each fails its file, and says why.
+func TestRun_BenchStopped(t *testing.T) {
+	tests := map[string]struct {
+		code string
+		want string
+	}{
+		"one that never ends":     {code: `bench("hangs", () => new Promise(() => {}));`, want: "timed out after 3s"},
+		"a file that throws":      {code: `bench("a", () => {}); throw new Error("not loaded");`, want: "Error: not loaded"},
+		"b.end() with no start()": {code: `bench("ends", (b) => { b.end(); b.end(); });`, want: "b.end() twice without b.start() between"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			out, err := runBenchFor(t, 3*time.Second, map[string]string{"src/a_test.ts": `import { bench } from "udone:test"; ` + tt.code},
+				[]string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{N: 2}})
+
+			assert.ErrorIs(t, err, ErrFailed, out)
+			assert.Contains(t, out, tt.want)
+			assert.Contains(t, out, "FAIL\tsrc/a_test.ts\t")
+		})
+	}
+}
+
+// TestRun_BenchOnly runs the benchmark marked only, and fails for the mark,
+// as a test's does, so that it is not left in.
+func TestRun_BenchOnly(t *testing.T) {
+	out, err := runBench(t, map[string]string{
+		"src/a_test.ts": `import { bench } from "udone:test"; bench("other", () => {}); bench({ name: "this", only: true, fn: () => {} });`,
+	}, []string{"src/a_test.ts"}, "", &Bench{Time: Benchtime{N: 2}})
+
+	assert.ErrorIs(t, err, ErrFailed, out)
+	assert.Contains(t, benchResults(t, out), "this")
+	assert.NotContains(t, out, "Benchmarkother")
+	assert.Contains(t, out, "only")
 }
 
 // TestRun_Benchtime grows the calls of a run until it lasts -benchtime.

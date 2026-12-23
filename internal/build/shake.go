@@ -976,15 +976,18 @@ func unloadedEntries(made *importmap.Map, codes, published map[string][]byte, sc
 			urls[to] = append(urls[to], from)
 		}
 	}
+	names := func(code []byte, module string) bool {
+		return slices.ContainsFunc(specifiers[module], func(specifier string) bool {
+			return bytes.Contains(code, []byte(importmap.Quote(specifier)))
+		})
+	}
 	imports := func(importer string, code []byte, module string) bool {
 		for _, file := range urls[module] {
 			if bytes.Contains(code, []byte(importmap.Quote(relativeURL(path.Dir(hostedPath(importer)), hostedPath(file))))) {
 				return true
 			}
 		}
-		return slices.ContainsFunc(specifiers[module], func(specifier string) bool {
-			return bytes.Contains(code, []byte(importmap.Quote(specifier)))
-		})
+		return names(code, module)
 	}
 	var candidates []string
 	for _, module := range slices.Sorted(maps.Keys(specifiers)) {
@@ -1007,6 +1010,12 @@ func unloadedEntries(made *importmap.Map, codes, published map[string][]byte, sc
 		candidates = slices.DeleteFunc(candidates, func(module string) bool {
 			for file, code := range codes {
 				if file != module && isScript(file) && imports(file, code, module) {
+					return false
+				}
+			}
+			// The files joined to a wrapper are in it, with what they import.
+			for _, b := range made.Barrels {
+				if names([]byte(b.Module), module) || strings.Contains(b.Module, hostedPath(module)) {
 					return false
 				}
 			}

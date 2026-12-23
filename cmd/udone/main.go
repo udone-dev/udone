@@ -493,8 +493,18 @@ func shoot(ctx context.Context, cfg config, appDir, cacheDir string, d *dev.Opti
 	if err != nil {
 		return err
 	}
+	name := cfg.site()
+	if cfg.page == "" {
+		names, err := site.Names(os.DirFS(appDir))
+		if err != nil {
+			return err
+		}
+		if len(names) > 0 {
+			name = names[0] // as dev has it, where there is no apex
+		}
+	}
 	return testrun.Shot(ctx, testrun.ShotOptions{
-		Dev: d, Built: filepath.Join(appDir, site.Out(cfg.site())), Routes: cfg.shot.routes, Out: out,
+		Dev: d, Built: filepath.Join(appDir, site.Out(name)), Routes: cfg.shot.routes, Out: out,
 		Width: cfg.shot.width, Height: cfg.shot.height, Scale: cfg.shot.scale, Dark: cfg.shot.dark,
 		Browser: b, Verbose: cfg.verbose, Log: os.Stderr,
 	})

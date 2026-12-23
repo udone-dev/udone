@@ -25,6 +25,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/hot"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/reach"
@@ -215,8 +216,13 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
 	}
+	workerCompiler := o.Compiler
+	if r, ok := workerCompiler.(jsx.Compiler); ok {
+		r.Refresh = false // registers components with a runtime only the page has
+		workerCompiler = r
+	}
 	s.workers = &importmap.WorkerBundler{
-		Compiler: c, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
+		Compiler: workerCompiler, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
 	}
 	if o.PkgDir != "" {
 		s.workers.PkgDir = o.PkgDir
