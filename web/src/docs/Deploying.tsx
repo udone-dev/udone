@@ -283,8 +283,7 @@ export default function Deploying() {
         <h2 id="docker">Docker</h2>
         <p>
           The official image, <code>ghcr.io/udone-dev/udone</code>, ships udone for{" "}
-          <code>linux/amd64</code> and <code>linux/arm64</code> on Alpine, with{" "}
-          <code>ca-certificates</code> and <code>libstdc++</code> so Tailwind works too.
+          <code>linux/amd64</code> and <code>linux/arm64</code> on Alpine.
         </p>
         <p>
           Because <code>udone build</code> reads <code>js.lock</code> straight into its cache with
