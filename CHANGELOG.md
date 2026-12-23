@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Windows, unpacking packages, Tailwind or the headless browser into the cache no longer fails now and then with `Access is denied`. A file just unpacked may still be held open for a moment, by an antivirus scan or the search indexer, and Windows refuses to move the folder holding it into place until it is let go; udone now tries again for up to 5 seconds.
 - Ctrl-C during `udone check` or `udonels check` stops it. While the types were checked, it printed a stack trace, `panic: Checker was previously cancelled`
 - After `dev` reloads the page for an edit, the page is back where it was, and not at its top. With a `#` heading in the URL, it stays as far from that heading as it was, so an edit above the heading, which moves it, keeps the reader by it. The browser restores the position only if the page is that long when it loads, and an app that renders in the browser is not yet.
 - A package's style sheet that a sheet Tailwind compiles `@import`s, as `@import "@fontsource-variable/inter";` in `src/index.css`, keeps its fonts. Tailwind writes the package's sheet into the app's, where its `url(./files/….woff2)` pointed beside the app's sheet, at nothing, and `build` wrote no font. Now `tidy` records the files such a sheet names by `url()`, `build` writes them with the other package files, `dev` serves them, and the `url()`s point at them, for any package's sheet. Run `udone tidy` once: `build` says to if `js.importmap.json` lacks one (#499).

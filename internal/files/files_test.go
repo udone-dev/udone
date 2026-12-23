@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,4 +47,51 @@ func TestReplace_MissingDirectory(t *testing.T) {
 	_, err := Replace(filepath.Join(t.TempDir(), "nope", "js.lock"), []byte("a"))
 
 	assert.Error(t, err)
+}
+
+func TestMoveDir(t *testing.T) {
+	t.Run("moves", func(t *testing.T) {
+		dir := t.TempDir()
+		from, to := filepath.Join(dir, "tmp"), filepath.Join(dir, "tree")
+		require.NoError(t, os.MkdirAll(from, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(from, "a.js"), []byte("a"), 0o644))
+
+		require.NoError(t, MoveDir(from, to))
+		assert.FileExists(t, filepath.Join(to, "a.js"))
+		assert.NoDirExists(t, from)
+	})
+
+	t.Run("another made it first", func(t *testing.T) {
+		dir := t.TempDir()
+		from, to := filepath.Join(dir, "tmp"), filepath.Join(dir, "tree")
+		require.NoError(t, os.MkdirAll(from, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(from, "a.js"), []byte("mine"), 0o644))
+		require.NoError(t, os.MkdirAll(to, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(to, "a.js"), []byte("theirs"), 0o644))
+
+		require.NoError(t, MoveDir(from, to))
+		got, err := os.ReadFile(filepath.Join(to, "a.js"))
+		require.NoError(t, err)
+		assert.Equal(t, "theirs", string(got))
+	})
+
+	// On Windows a folder that holds an open file cannot be renamed, as just
+	// after unpacking, while an antivirus scans it.
+	t.Run("a file held open for a moment", func(t *testing.T) {
+		dir := t.TempDir()
+		from, to := filepath.Join(dir, "tmp"), filepath.Join(dir, "tree")
+		require.NoError(t, os.MkdirAll(from, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(from, "a.js"), []byte("a"), 0o644))
+		f, err := os.Open(filepath.Join(from, "a.js"))
+		require.NoError(t, err)
+		released := make(chan error, 1)
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			released <- f.Close()
+		}()
+
+		require.NoError(t, MoveDir(from, to))
+		require.NoError(t, <-released)
+		assert.FileExists(t, filepath.Join(to, "a.js"))
+	})
 }
