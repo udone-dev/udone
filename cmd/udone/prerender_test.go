@@ -166,7 +166,7 @@ func TestBuild_Prerender_Runtimes(t *testing.T) {
 // The heads of two pages, written in components as each framework has it:
 // React moves <title>, <meta> and <link> to the head, and Solid has useHead.
 // React leaves structured data where it is, so an effect adds that to the head.
-// The Product's text is another at each load.
+// The last Product of Solid's has another text at each load: useHead replaces it.
 const (
 	reactHead = `import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -184,7 +184,7 @@ function addData(data: object) {
 function Page() {
   useEffect(() => {
     addData({ "@type": "Organization", name: '</script><!--<script> & "店"' });
-    addData({ "@type": "Product", sku: String(performance.timeOrigin) });
+    addData({ "@type": "Product", sku: "a" });
   }, []);
   return (
     <main>
