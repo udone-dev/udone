@@ -3,7 +3,7 @@ name: Sites
 # Builds the sites of web/ with udone itself, udone.dev (index.html, with the
 # apps in demos/ under /demo/), docs.udone.dev (docs.index.html) and
 # play.udone.dev (play.index.html), and deploys each as a Cloudflare Worker
-# with static assets, configured in cloudflare/. The first deploy
+# with static assets, configured in web/cloudflare/. The first deploy
 # creates the Workers and their custom domains.
 #
 # Needs, set up once in this repository's settings:
@@ -53,11 +53,11 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('Cargo.lock') }}
+          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('rust/Cargo.lock') }}
       - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
       - name: Build udone
         run: |
-          cargo +1.100 build --locked --release --target wasm32-wasip1
+          cargo +1.100 build --manifest-path rust/Cargo.toml --locked --release --target wasm32-wasip1
           cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
       # web/ and each demo are udone apps: build reads its js.lock and js.importmap.json,
@@ -81,16 +81,16 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config cloudflare/site.jsonc
+          command: deploy --config web/cloudflare/site.jsonc
       - name: Deploy docs.udone.dev
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config cloudflare/docs.jsonc
+          command: deploy --config web/cloudflare/docs.jsonc
       - name: Deploy play.udone.dev
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config cloudflare/play.jsonc
+          command: deploy --config web/cloudflare/play.jsonc

@@ -5,7 +5,7 @@
 {
   "name": "udone-docs",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "../web/docs.dist", "not_found_handling": "single-page-application" },
+  "assets": { "directory": "../docs.dist", "not_found_handling": "single-page-application" },
   "routes": [{ "pattern": "docs.udone.dev", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false
