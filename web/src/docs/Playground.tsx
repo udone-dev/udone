@@ -3,7 +3,7 @@ import { playground } from "./playground.data.ts";
 
 const engineNames: Record<string, string> = {
   udone: "udone (React)",
-  "udone-solid": "udone (Solid)",
+  "solid": "udone (Solid)",
   sandpack: "Sandpack",
   webcontainer: "WebContainer",
 };
@@ -25,7 +25,7 @@ export default function Playground() {
         ]}
         rows={playground.engines.map((e) => ({
           label: engineNames[e.name] ?? e.name,
-          highlight: e.name === "udone" || e.name === "udone-solid",
+          highlight: e.name === "udone" || e.name === "solid",
           values: [e.cold_ms.median, e.edit_ms.median],
           details: [duration(e.cold_ms.median), duration(e.edit_ms.median)],
           ranges: [range(e.cold_ms.medianRange, duration), range(e.edit_ms.medianRange, duration)],

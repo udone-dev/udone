@@ -15,7 +15,7 @@ import { playground } from "./playground.data.ts";
 import { worktrees } from "./worktrees.data.ts";
 
 const reproduce = `go build -o udone ./cmd/udone
-go run ./bench/hmr -udone ./udone -wasm udone-solid.wasm -json hmr.json`;
+go run ./bench/hmr -udone ./udone -wasm solid.wasm -json hmr.json`;
 
 const workflow = "https://github.com/udone-dev/udone/blob/main/.github/workflows/bench.yml";
 

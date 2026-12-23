@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"github.com/foalk-inc/udone/internal/apptest"
 	"io"
 	"log/slog"
 	"os"
@@ -285,13 +286,31 @@ func TestCLI_BadBaseline(t *testing.T) {
 }
 
 func TestSolidCompiler_Flag(t *testing.T) {
-	path := t.TempDir() + "/udone-solid.wasm"
+	path := t.TempDir() + "/solid.wasm"
 	assert.NoError(t, os.WriteFile(path, []byte("wasm"), 0o644))
 
 	got, err := solidCompiler(path)
 
 	assert.NoError(t, err)
 	assert.Equal(t, []byte("wasm"), got)
+}
+
+// An app without Solid needs no Solid compiler: one that cannot run is not
+// even read.
+func TestBuild_WithoutSolid(t *testing.T) {
+	notWASM := filepath.Join(t.TempDir(), "solid.wasm")
+	require.NoError(t, os.WriteFile(notWASM, []byte("not wasm"), 0o644))
+	t.Setenv("UDONE_WASM", notWASM)
+	t.Setenv("UDONE_CACHE", t.TempDir())
+	app := apptest.App(t, map[string]string{
+		"package.json": `{"private":true}`,
+		"index.html":   `<!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
+		"src/main.tsx": `const n: number = 1; console.log(n);`,
+	})
+
+	assert.Equal(t, 0, cli([]string{"tidy", app}))
+	assert.Equal(t, 0, cli([]string{"build", app}))
+	assert.FileExists(t, filepath.Join(app, "dist", "index.html"))
 }
 
 func TestParse_TidyUpdate(t *testing.T) {

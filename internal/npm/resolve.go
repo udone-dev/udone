@@ -500,14 +500,9 @@ func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries R
 		pkg.Dist.Tarball, pkg.Dist.Integrity = c.info.Dist.Tarball, c.info.Dist.Integrity
 		packages = append(packages, pkg)
 	}
-	printed, ok := printLock(file, reached)
-	if !ok {
-		for _, p := range packages {
-			if p.Dist.Integrity != "" && !sha512Integrity.MatchString(p.Dist.Integrity) {
-				return nil, nil, fmt.Errorf("%s: unsupported integrity %q", p.ID, p.Dist.Integrity)
-			}
-		}
-		return nil, nil, errors.New("the lock cannot be written")
+	printed, err := printLock(file, reached)
+	if err != nil {
+		return nil, nil, err
 	}
 	slices.SortFunc(packages, func(a, b Package) int { return strings.Compare(a.ID, b.ID) })
 	return packages, []byte(printed), nil

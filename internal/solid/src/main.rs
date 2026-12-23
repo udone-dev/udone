@@ -1,16 +1,13 @@
 //! The official Solid compiler behind a stdin/stdout CLI.
 //!
-//!   udone-solid once <filename>   source on stdin, JavaScript on stdout
-//!   udone-solid serve             many files over one process
-//!   udone-solid resolve           npm dependency resolution (see resolve.rs)
+//!   solid once <filename>   source on stdin, JavaScript on stdout
+//!   solid serve             many files over one process
 //!
 //! serve framing: request  "<filename>\t<len>[\tproduction]\n<source>"
 //!                response "<ok|err>\t<len>\n<body>"
 //!
 //! A request is compiled for development unless it says production: then the
 //! output has no dev checks and no hot module code.
-
-mod resolve;
 
 use std::io::{self, BufRead, Read, Write};
 
@@ -63,12 +60,6 @@ fn main() -> io::Result<()> {
     let mut output = io::stdout().lock();
 
     match args.as_slice() {
-        ["resolve"] => {
-            let mut request = String::new();
-            input.read_to_string(&mut request)?;
-            let response = resolve::resolve(&request).map_err(io::Error::other)?;
-            output.write_all(response.as_bytes())?;
-        }
         ["serve"] => {
             let mut header = String::new();
             while input.read_line(&mut header)? > 0 {
@@ -89,7 +80,7 @@ fn main() -> io::Result<()> {
             }
         }
         _ => {
-            eprintln!("usage: udone-solid serve | resolve");
+            eprintln!("usage: solid serve");
             std::process::exit(2);
         }
     }

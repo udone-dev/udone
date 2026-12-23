@@ -78,7 +78,7 @@ async function ensureSolidWasm() {
 
   solidModulePromise = (async () => {
     postMessage({ type: "status", status: "loading-solid" });
-    const url = new URL("./wasm/udone-solid.wasm", import.meta.url);
+    const url = new URL("./wasm/solid.wasm", import.meta.url);
     const res = await fetchWasmBytes(url);
     const contentType = res.headers.get("content-type") || "";
     let mod;
@@ -121,9 +121,9 @@ async function precompileSolid(files) {
     chunks.push(header, body);
   }
 
-  const { code, stdout, stderr } = await runWasi(mod, ["udone-solid", "serve"], concatBytes(chunks));
+  const { code, stdout, stderr } = await runWasi(mod, ["solid", "serve"], concatBytes(chunks));
   if (code !== 0) {
-    const msg = decoder.decode(stderr).trim() || `udone-solid exited with code ${code}`;
+    const msg = decoder.decode(stderr).trim() || `solid exited with code ${code}`;
     throw new Error(msg);
   }
 
@@ -131,19 +131,19 @@ async function precompileSolid(files) {
   let offset = 0;
   for (const [name] of entries) {
     const nl = stdout.indexOf(10, offset);
-    if (nl < 0) throw new Error(`Malformed udone-solid response for ${name}`);
+    if (nl < 0) throw new Error(`Malformed solid response for ${name}`);
     const header = decoder.decode(stdout.subarray(offset, nl));
     const tab = header.indexOf("\t");
-    if (tab < 0) throw new Error(`Malformed udone-solid header: ${header}`);
+    if (tab < 0) throw new Error(`Malformed solid header: ${header}`);
     const status = header.slice(0, tab);
     const len = Number.parseInt(header.slice(tab + 1), 10);
     if (!Number.isFinite(len) || len < 0) {
-      throw new Error(`Invalid udone-solid length: ${header}`);
+      throw new Error(`Invalid solid length: ${header}`);
     }
     const bodyStart = nl + 1;
     const bodyEnd = bodyStart + len;
     if (bodyEnd > stdout.length) {
-      throw new Error(`Truncated udone-solid response for ${name}`);
+      throw new Error(`Truncated solid response for ${name}`);
     }
     const body = decoder.decode(stdout.subarray(bodyStart, bodyEnd));
     offset = bodyEnd;

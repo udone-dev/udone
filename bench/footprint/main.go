@@ -9,7 +9,7 @@
 // the scripts are counted, not run.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/footprint -udone ./udone -wasm udone-solid.wasm
+//	go run ./bench/footprint -udone ./udone -wasm solid.wasm
 package main
 
 import (
@@ -32,7 +32,7 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "udone-solid.wasm")
+	wasm := flag.String("wasm", "", "solid.wasm")
 	commit := flag.String("commit", "", "revision of udone, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()

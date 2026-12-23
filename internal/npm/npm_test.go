@@ -15,7 +15,6 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
 	"github.com/foalk-inc/udone/internal/offline"
-	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -105,7 +104,7 @@ func TestClient_FetchTypes_RequiresFetchFirst(t *testing.T) {
 	cache := t.TempDir()
 	missingTree := filepath.Join(cache, "missing-tree")
 	unist, _ := npmtest.Package(t, "@types/unist", "3.0.3", map[string]string{"index.d.ts": "export type V3 = 3;"})
-	client := npm.NewClient(npm.Registries{}, nil, 0, t.TempDir(), slog.New(slog.DiscardHandler))
+	client := npm.NewClient(npm.Registries{}, 0, slog.New(slog.DiscardHandler))
 
 	err := client.FetchTypes(t.Context(), cache, missingTree, []npm.Package{unist})
 
@@ -253,7 +252,7 @@ func TestClient_Resolve_JSR(t *testing.T) {
 	npmRegistry := npmtest.Registry(t, map[string][]string{"zod": {"4.0.0"}}, nil)
 	jsrRegistry := npmtest.Registry(t, map[string][]string{"@jsr/a__b": {"1.0.0"}, "@jsr/a__c": {"2.0.0"}},
 		map[string]map[string]string{"@jsr/a__b@1.0.0": {"@jsr/a__c": "2.0.0", "zod": "^4.0.0"}})
-	client := npm.NewClient(npm.Registries{NPM: npmRegistry, JSR: jsrRegistry}, wasmtest.Helper(t), 0, "", slog.New(slog.DiscardHandler))
+	client := npm.NewClient(npm.Registries{NPM: npmRegistry, JSR: jsrRegistry}, 0, slog.New(slog.DiscardHandler))
 	m, err := npm.ParseManifest([]byte(`{"dependencies":{"@a/b":"jsr:^1.0.0"}}`))
 	require.NoError(t, err)
 
@@ -307,7 +306,7 @@ func TestClient_Resolve_FrozenTarballElsewhere(t *testing.T) {
 
 	packages, _, err := npmtest.Client(t, npm.Public.NPM).Resolve(ctx, []string{"greet@^1.0.0"}, []byte(lock), true)
 
-	assert.ErrorContains(t, err, "does not match the expected registry origin")
+	assert.ErrorContains(t, err, "which is not the npm registry's")
 	assert.Empty(t, packages)
 }
 

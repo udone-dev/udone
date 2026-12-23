@@ -20,8 +20,7 @@ import (
 // Dependencies on git repositories ("github.com/owner/repo": "git:^1.2.0")
 // are an experiment: the client resolves them only once EnableGit gave it a
 // source. They are kept in js.lock beside the npm packages, in a "git" section
-// the npm resolver never sees: it is cut off before the lock goes to the
-// resolver and put back after.
+// that readLock does not read: it is cut off before and put back after.
 
 // gitEntry is one dependency in js.lock's "git" section, keyed by the
 // requirement as package.json has it ("github.com/owner/repo@git:^1.2.0").
@@ -52,7 +51,7 @@ func (c *Client) UseSolidCompiler(solid ghpkg.Compiler) { c.solid = solid }
 // gitMarker starts the git section, which udone writes last.
 const gitMarker = ",\n  \"git\": "
 
-// emptyLock is the lock the resolver writes for no requirements.
+// emptyLock is the lock of no requirements.
 const emptyLock = "{\n  \"version\": \"5\"\n}\n"
 
 // splitGitReqs separates the requirements on git hosts from npm's.
@@ -67,8 +66,8 @@ func splitGitReqs(reqs []string) (git, rest []string) {
 	return git, rest
 }
 
-// splitLock separates js.lock's git section from the rest, which is what the
-// resolver wrote.
+// splitLock separates js.lock's git section from the rest, which is
+// npm's.
 func splitLock(lock []byte) (npmLock []byte, git map[string]gitEntry, err error) {
 	if lock == nil {
 		return nil, nil, nil

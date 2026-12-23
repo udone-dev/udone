@@ -1,5 +1,5 @@
 [package]
-name = "udone-solid"
+name = "solid"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -8,15 +8,6 @@ publish = false
 # The Rust API is unstable upstream, so the revision is pinned.
 # default-features = false drops the Node-API binding (and TSRX).
 solidjs-compiler = { git = "https://github.com/solidjs/solid.git", rev = "c6b68980dfd19825eb7e5a072a4fd91ce436ace1", default-features = false }
-deno_npm = "0.73.0"
-deno_semver = "0.10"
-deno_lockfile = "0.63"
-chrono = { version = "0.4", default-features = false, features = ["serde"] }
-async-trait = "0.1"
-futures = "0.3"
-serde_json = "1"
-url = "2"
-serde = { version = "1", features = ["derive"] }
 
 [profile.release]
 lto = true

@@ -149,7 +149,7 @@ export const playground: PlaygroundReport = {
       }
     },
     {
-      "name": "udone-solid",
+      "name": "solid",
       "coop_coep_required": false,
       "cold_ms": {
         "median": 850.4,

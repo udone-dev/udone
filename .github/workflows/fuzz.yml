@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [FuzzNormalizeRange_AsResolver, FuzzLockAnswer_AsResolver] # in internal/npm
+        target: [FuzzReadLock] # in internal/npm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -42,19 +42,6 @@ jobs:
             target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
-      # The targets compare Go's answers with the resolver's, in the WASM.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('internal/solid/Cargo.lock') }}
-      - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
-      - run: cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
-      # go test stops a fuzz worker that spends 10 s on an input, as the first
-      # one does while it compiles the WASM. Running the seeds first leaves
-      # the machine code in the cache, where the workers find it.
       - name: Seeds
         run: go test ./internal/npm -run '^${{ matrix.target }}$'
       - name: Fuzz

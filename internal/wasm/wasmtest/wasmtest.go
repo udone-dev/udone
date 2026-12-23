@@ -35,7 +35,7 @@ func Helper(tb testing.TB) *wasm.Helper {
 	return h
 }
 
-// Paths are udone-solid.wasm and the cache of its machine code, for a test
+// Paths are solid.wasm and the cache of its machine code, for a test
 // that needs a Helper of its own.
 func Paths(tb testing.TB) (wasm, cache string) {
 	tb.Helper()
@@ -48,7 +48,7 @@ func wasmPath(root string) string {
 	if path := os.Getenv("UDONE_WASM"); path != "" {
 		return path
 	}
-	return filepath.Join(root, "target", "wasm32-wasip1", "release", "udone-solid.wasm")
+	return filepath.Join(root, "target", "wasm32-wasip1", "release", "solid.wasm")
 }
 
 // Every package's tests are a process of their own; the cache spares each of

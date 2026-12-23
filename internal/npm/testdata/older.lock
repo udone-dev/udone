@@ -1,0 +1,50 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:a@1": "1.2.0",
+    "npm:b@2": "2.1.0"
+  },
+  "npm": {
+    "a@1.2.0": {
+      "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
+      "dependencies": [
+        "alias@npm:d@1.0.0",
+        "b@1.0.0",
+        "e",
+        "f"
+      ],
+      "optionalDependencies": [
+        "d"
+      ],
+      "os": ["darwin", "linux"],
+      "cpu": ["x64", "arm64"],
+      "deprecated": true,
+      "scripts": true,
+      "bin": true
+    },
+    "b@1.0.0": {
+      "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=="
+    },
+    "b@2.1.0": {
+      "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=="
+    },
+    "d@1.0.0": {
+      "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=="
+    },
+    "e@1.0.0_b@1.0.0": {
+      "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
+      "dependencies": [
+        "b@1.0.0"
+      ]
+    },
+    "f@1.0.0_b@1.0.0": {
+      "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
+      "dependencies": [
+        "b@1.0.0"
+      ],
+      "optionalPeers": [
+        "b@1.0.0"
+      ]
+    }
+  }
+}

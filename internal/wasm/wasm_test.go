@@ -2,7 +2,6 @@ package wasm_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -215,81 +214,24 @@ func TestHelper_Compile_CacheEntryUnusable(t *testing.T) {
 
 	require.NoError(t, err, "a cache that cannot be used must not fail the load")
 	assert.Contains(t, code, "export const a = 1;")
-	assert.NoFileExists(t, filepath.Join(cacheDir, h.ID()+".cached"), "the machine code is not cached")
 }
 
-func TestHelper_Resolve(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
-	defer cancel()
-	h := wasmtest.Helper(t)
-	lock, err := os.ReadFile("../../examples/react/js.lock")
-	require.NoError(t, err)
-	request, err := json.Marshal(map[string]any{
-		"reqs":       []string{"react@^19.3.1", "react-dom@^19.3.1", "react-refresh@^0.19.0", "@types/react@^19", "@types/react-dom@^19"},
-		"frozen":     true,
-		"lock":       string(lock),
-		"packuments": map[string]any{},
-	})
-	require.NoError(t, err)
+// A udone built without the compiler says so once a file needs it.
+func TestHelper_Compile_None(t *testing.T) {
+	h := wasm.New(t.Context(), nil, "", slog.New(slog.DiscardHandler))
 
-	path, _ := wasmtest.Paths(t)
-	binary, err := os.ReadFile(path)
-	require.NoError(t, err)
-	uncached := wasm.New(ctx, binary, "", slog.New(slog.DiscardHandler)) // no machine code cached: the interpreter
-	defer func() { assert.NoError(t, uncached.Close(ctx)) }()
+	_, err := h.Compile(t.Context(), "a.tsx", []byte(`export const a = 1;`))
 
-	interpreted, err := uncached.Resolve(ctx, request, true)
-	require.NoError(t, err)
-	compiled, err := h.Resolve(ctx, request, false)
-	require.NoError(t, err)
-
-	assert.Contains(t, string(interpreted), `"react@19.`)
-	assert.Equal(t, string(compiled), string(interpreted), "the interpreter answers as the machine code does")
+	assert.ErrorContains(t, err, "set UDONE_WASM")
+	assert.NoError(t, h.Close(t.Context()))
 }
 
-func TestHelper_Resolve_MissingMarker(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
-	defer cancel()
-	path, _ := wasmtest.Paths(t)
-	binary, err := os.ReadFile(path)
-	require.NoError(t, err)
-	lock, err := os.ReadFile("../../examples/react/js.lock")
-	require.NoError(t, err)
-	request, err := json.Marshal(map[string]any{
-		"reqs":       []string{"react@^19.3.1", "react-dom@^19.3.1", "react-refresh@^0.19.0", "@types/react@^19", "@types/react-dom@^19"},
-		"frozen":     true,
-		"lock":       string(lock),
-		"packuments": map[string]any{},
-	})
-	require.NoError(t, err)
+func TestHelper_Compile_NotWasm(t *testing.T) {
+	h := wasm.New(t.Context(), []byte("not wasm"), "", slog.New(slog.DiscardHandler))
 
-	cacheDir := t.TempDir()
-	h1 := wasm.New(ctx, binary, cacheDir, slog.New(slog.DiscardHandler))
-	_, err = h1.Resolve(ctx, request, false)
-	require.NoError(t, err)
-	require.NoError(t, h1.Close(ctx))
+	_, err := h.Compile(t.Context(), "a.tsx", []byte(`export const a = 1;`))
 
-	marker := filepath.Join(cacheDir, h1.ID()+".cached")
-	require.FileExists(t, marker)
-	require.NoError(t, os.Remove(marker))
-
-	h2 := wasm.New(ctx, binary, cacheDir, slog.New(slog.DiscardHandler))
-	defer func() { assert.NoError(t, h2.Close(ctx)) }()
-
-	out, err := h2.Resolve(ctx, request, true)
-	require.NoError(t, err)
-	assert.Contains(t, string(out), `"react@19.`)
-	assert.FileExists(t, marker)
-}
-
-func TestHelper_Resolve_NotWasm(t *testing.T) {
-	for _, quick := range []bool{false, true} {
-		h := wasm.New(t.Context(), []byte("not wasm"), "", slog.New(slog.DiscardHandler))
-
-		_, err := h.Resolve(t.Context(), []byte(`{}`), quick)
-
-		assert.ErrorContains(t, err, "compile wasm", "the module is compiled on first use, quick %v", quick)
-	}
+	assert.ErrorContains(t, err, "compile wasm", "the module is compiled on first use")
 }
 
 func TestHelper_Close_Unused(t *testing.T) {
@@ -317,68 +259,14 @@ func TestHelper_InvalidInputLeavesUsable(t *testing.T) {
 	assert.Contains(t, code, "export const a = 1;")
 }
 
-// BenchmarkHelper_Resolve_Start is what a frozen resolve costs a new process:
-// a new helper, the module made ready, one quick request.
-func BenchmarkHelper_Resolve_Start(b *testing.B) {
-	path, cache := wasmtest.Paths(b)
-	binary, err := os.ReadFile(path)
-	require.NoError(b, err)
-	lock, err := os.ReadFile("../../examples/react/js.lock")
-	require.NoError(b, err)
-	request, err := json.Marshal(map[string]any{
-		"reqs":   []string{"react@^19.3.1", "react-dom@^19.3.1", "react-refresh@^0.19.0", "@types/react@^19", "@types/react-dom@^19"},
-		"frozen": true, "lock": string(lock), "packuments": map[string]any{},
-	})
-	require.NoError(b, err)
-	warm := wasm.New(b.Context(), binary, cache, slog.New(slog.DiscardHandler))
-	_, err = warm.Resolve(b.Context(), request, false) // caches the machine code, and marks it
-	require.NoError(b, err)
-	require.NoError(b, warm.Close(b.Context()))
-
-	cases := map[string]func(b *testing.B) string{
-		"interpreter":              func(*testing.B) string { return "" },
-		"cached machine code":      func(*testing.B) string { return cache },
-		"machine code, not cached": func(b *testing.B) string { return b.TempDir() },
-	}
-	for name, cacheDir := range cases {
-		b.Run(name, func(b *testing.B) {
-			for b.Loop() {
-				h := wasm.New(b.Context(), binary, cacheDir(b), slog.New(slog.DiscardHandler))
-				quick := name != "machine code, not cached" // as before: the machine code for every request
-				_, err := h.Resolve(b.Context(), request, quick)
-				require.NoError(b, err)
-				require.NoError(b, h.Close(b.Context()))
-			}
-		})
-	}
-}
-
 // A request already cancelled does not compile the module, which it would
 // wait seconds for.
 func TestHelper_CanceledContext(t *testing.T) {
-	tests := map[string]func(ctx context.Context, h *wasm.Helper) error{
-		"resolve": func(ctx context.Context, h *wasm.Helper) error {
-			_, err := h.Resolve(ctx, nil, false)
-			return err
-		},
-		"resolve with the interpreter": func(ctx context.Context, h *wasm.Helper) error {
-			_, err := h.Resolve(ctx, nil, true)
-			return err
-		},
-		"compile": func(ctx context.Context, h *wasm.Helper) error {
-			_, err := h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
-			return err
-		},
-	}
-	for name, call := range tests {
-		t.Run(name, func(t *testing.T) {
-			h := wasm.New(t.Context(), []byte("not wasm"), "", slog.New(slog.DiscardHandler)) // compiling it would fail
-			ctx, cancel := context.WithCancel(t.Context())
-			cancel()
+	h := wasm.New(t.Context(), []byte("not wasm"), "", slog.New(slog.DiscardHandler)) // compiling it would fail
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
 
-			err := call(ctx, h)
+	_, err := h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
 
-			assert.ErrorIs(t, err, context.Canceled)
-		})
-	}
+	assert.ErrorIs(t, err, context.Canceled)
 }

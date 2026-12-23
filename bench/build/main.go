@@ -25,7 +25,7 @@
 // can answer.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/build -udone ./udone -wasm udone-solid.wasm
+//	go run ./bench/build -udone ./udone -wasm solid.wasm
 package main
 
 import (
@@ -49,7 +49,7 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "udone-solid.wasm")
+	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	port := flag.Int("port", 8443, "port of the server for the page loads")
 	builds := flag.Int("builds", 10, "builds per tool")

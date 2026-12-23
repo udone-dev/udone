@@ -16,17 +16,16 @@ import (
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/npm"
-	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// Client resolves against registry with the shared helper and no age limit.
+// Client resolves against registry with no age limit.
 // registry stands for JSR's registry too, which serves other names.
 func Client(tb testing.TB, registry string) *npm.Client {
 	tb.Helper()
 	registries := npm.Registries{NPM: registry, JSR: registry}
-	return npm.NewClient(registries, wasmtest.Helper(tb), 0, "", slog.New(slog.DiscardHandler))
+	return npm.NewClient(registries, 0, slog.New(slog.DiscardHandler))
 }
 
 // archive is an npm style tarball: every file below "package/".

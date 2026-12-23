@@ -243,3 +243,54 @@ func InRange(text, v string) (in, ok bool) {
 	}
 	return r.allows(got), true
 }
+
+// meaning writes what a range takes, the same for two that are the same, as
+// "^4.0.0" and "4", or ">=4 <5": the first and the last version of each of its
+// alternatives. A tag means itself.
+func meaning(text string) string {
+	text = strings.TrimSpace(text)
+	alternatives, ok := parseRange(text)
+	if !ok {
+		return text
+	}
+	var all []string
+	for _, comparators := range alternatives {
+		low, high := comparator{op: ">="}, comparator{}
+		for _, c := range comparators {
+			if c.op != "<" && c.op != "<=" {
+				from := comparator{">=", c.at}
+				if c.op == ">" {
+					from.op = ">"
+				}
+				if order := from.at.compare(low.at); order > 0 || order == 0 && from.op == ">" {
+					low = from
+				}
+			}
+			if c.op != ">" && c.op != ">=" {
+				to := comparator{"<=", c.at}
+				if c.op == "<" {
+					to.op = "<"
+					if slices.Equal(to.at.prerelease, []string{"0"}) {
+						to.at.prerelease = nil // <2.0.0-0 is how <2 is read
+					}
+				}
+				if order := to.at.compare(high.at); high.op == "" || order < 0 || order == 0 && to.op == "<" {
+					high = to
+				}
+			}
+		}
+		all = append(all, low.String()+" "+high.String())
+	}
+	return strings.Join(all, " || ")
+}
+
+func (c comparator) String() string {
+	if c.op == "" {
+		return ""
+	}
+	at := c.at.String()
+	if len(c.at.prerelease) > 0 {
+		at += "-" + strings.Join(c.at.prerelease, ".")
+	}
+	return c.op + at
+}

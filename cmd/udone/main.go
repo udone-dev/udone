@@ -99,7 +99,7 @@ var (
 	date    = ""
 )
 
-// The release build puts udone-solid.wasm in embed/ (see embed/README.md).
+// The release build puts solid.wasm in embed/ (see embed/README.md).
 //
 //go:embed embed
 var embedded embed.FS
@@ -158,7 +158,7 @@ Environment:
   UDONE_CACHE    the cache directory, where -cache is not given
   UDONE_VERSION  the release upgrade installs, in place of the latest
   UDONELS        the udonels that check and dev run, in place of udone's
-  UDONE_WASM     a udone-solid.wasm to use in place of the built-in one,
+  UDONE_WASM     a solid.wasm to use in place of the built-in one,
                  for developing udone
 
 DIR is the app, the current directory by default. Flags come before it.
@@ -430,7 +430,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	}
 	if err := set.Parse(args[1:]); err != nil {
 		if strings.HasSuffix(err.Error(), "-wasm") {
-			return config{}, fmt.Errorf("%w: set UDONE_WASM to use another udone-solid.wasm", err)
+			return config{}, fmt.Errorf("%w: set UDONE_WASM to use another solid.wasm", err)
 		}
 		return config{}, err
 	}
@@ -642,14 +642,15 @@ func dirArg(command string) string {
 	return "[DIR]"
 }
 
-// solidCompiler is the WASM at path, UDONE_WASM's, or else the one built in.
+// solidCompiler is the WASM at path, UDONE_WASM's, or else the one built in,
+// or nil where there is none: only an app with Solid needs it.
 func solidCompiler(path string) ([]byte, error) {
 	if path != "" {
 		return os.ReadFile(path)
 	}
-	binary, err := embedded.ReadFile("embed/udone-solid.wasm")
+	binary, err := embedded.ReadFile("embed/solid.wasm")
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("this udone was built without udone-solid.wasm: set UDONE_WASM")
+		return nil, nil
 	}
 	return binary, err
 }
@@ -695,7 +696,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	h := wasm.New(ctx, binary, filepath.Join(cacheDir, "wazero"), log)
 	defer func() { err = errors.Join(err, h.Close(context.WithoutCancel(ctx))) }()
-	client := npm.NewClient(npm.Public, h, cfg.minAge, filepath.Join(cacheDir, "resolved"), log)
+	client := npm.NewClient(npm.Public, cfg.minAge, log)
 	client.UseSolidCompiler(h.Production())
 
 	manifestPath := filepath.Join(appDir, "package.json")
@@ -760,7 +761,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 	}
 	// A zero-dependency package has no js.lock of its own; let check and env
-	// answer from an empty lock in Go without invoking the WASM resolver.
+	// answer from an empty lock.
 	if locked == nil && len(declared.Reqs()) == 0 && (cfg.command == "check" || cfg.command == "env") && isPkg {
 		locked = []byte("{\n  \"version\": \"5\"\n}\n")
 	}

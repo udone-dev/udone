@@ -1,4 +1,4 @@
-// Command bench compares ways of driving udone-solid from Go.
+// Command bench compares ways of driving solid from Go.
 package main
 
 import (
@@ -69,8 +69,8 @@ func fatal(err error) {
 }
 
 func main() {
-	native := flag.String("native", "", "path to the native udone-solid binary")
-	wasm := flag.String("wasm", "", "path to udone-solid.wasm")
+	native := flag.String("native", "", "path to the native solid binary")
+	wasm := flag.String("wasm", "", "path to solid.wasm")
 	input := flag.String("input", "examples/solid/src/Counter.tsx", "source file")
 	n := flag.Int("n", 100, "iterations")
 	flag.Parse()
@@ -148,7 +148,7 @@ func main() {
 		done := make(chan error, 1)
 		go func() {
 			_, err := runtime.InstantiateModule(ctx, module,
-				base.WithArgs("udone-solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
+				base.WithArgs("solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
 			stdoutW.CloseWithError(err)
 			done <- err
 		}()
