@@ -46,6 +46,16 @@ export default function Experiments() {
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.
       </p>
+      <p data-since="0.8.0">
+        The page's language and head are written too: the <code>lang</code> and <code>dir</code> of{" "}
+        <code>&lt;html&gt;</code>, the title, and the <code>meta</code> and <code>link</code>{" "}
+        elements your app adds or changes, so link previews and search engines see each page's own.
+        Write them in your components, as your framework has it: React moves the{" "}
+        <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> in your
+        JSX to the head, and Solid has <code>useHead</code>. The language is{" "}
+        <code>document.documentElement.lang</code>. An element with the address the page was
+        rendered at is left out, with a warning: write your site's own address in it.
+      </p>
       <p>
         A page that throws, renders nothing or takes over 15 s is written as without the
         experiment, with a warning; the build does not fail.

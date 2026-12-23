@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"maps"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -89,7 +91,13 @@ func outputFile(p string) (file string, depth int, err error) {
 type shell struct {
 	page   string
 	mounts []string // the ids of the elements the app renders into
+	// inPlace says that the app draws in place of what those elements hold
+	// (see Options.RendersInPlace).
+	inPlace bool
 }
+
+// tagAttrs matches the rest of a tag, whose quoted attributes may have a ">".
+const tagAttrs = `(?:"[^"]*"|'[^']*'|[^"'>])*`
 
 var (
 	// An element of the body with an id and nothing in it, as
@@ -97,6 +105,11 @@ var (
 	emptyElement = regexp.MustCompile(`(?is)<([a-z][a-z0-9-]*)\b[^>]*?\sid\s*=\s*["']([^"']+)["'][^>]*>\s*</([a-z][a-z0-9-]*)\s*>`)
 	bodyTag      = regexp.MustCompile(`(?i)<body\b`)
 	titleElement = regexp.MustCompile(`(?is)<title\b[^>]*>.*?</title\s*>`)
+	htmlTag      = regexp.MustCompile(`(?i)<html\b` + tagAttrs + `>`)
+	headEnd      = regexp.MustCompile(`(?i)</head\s*>`)
+	// The meta and link elements of a head, and before them what may hold
+	// text that only looks like one.
+	headElement  = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style|noscript|template)\b.*?</(?:script|style|noscript|template)\s*>|<(?:meta|link)\b` + tagAttrs + `>`)
 	baseTag      = regexp.MustCompile(`(?i)<base\b`)
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
 	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
@@ -132,24 +145,56 @@ func newShell(page string) (shell, error) {
 type rendered struct {
 	Mounts map[string]string `json:"mounts"` // the HTML in each element the app renders into, by its id
 	Title  string            `json:"title"`
+	// The language and direction the app gave the page, nil for those it left
+	// as they were built.
+	Lang *string `json:"lang"`
+	Dir  *string `json:"dir"`
+	// The meta and link elements of the head: how many were built, those of
+	// them the app changed, by their index, "" for one it removed, and those
+	// it added.
+	Tags    int            `json:"tags"`
+	Changed map[int]string `json:"changed"`
+	Added   []string       `json:"added"`
+}
+
+// dropLocal leaves out the head elements that name host, where the page was
+// rendered, and returns them: published, a canonical link to it would send
+// search engines to nowhere.
+func (r *rendered) dropLocal(host string) []string {
+	var dropped []string
+	local := func(element string) bool {
+		if !strings.Contains(element, host) {
+			return false
+		}
+		dropped = append(dropped, element)
+		return true
+	}
+	r.Added = slices.DeleteFunc(r.Added, local)
+	for _, i := range slices.Sorted(maps.Keys(r.Changed)) {
+		if local(r.Changed[i]) {
+			delete(r.Changed, i)
+		}
+	}
+	return dropped
 }
 
 // write is the HTML of the page depth directories below the output: the
 // shell, with its own URLs pointed at the same files from there, and with
-// r's content in its elements. takeOver, unless it is "", is the URL of
-// the script, from the output or from the root of the host, that removes the
-// content once the app draws its own; it is for frameworks that add to what
-// an element holds.
+// r's content in its elements and r's head. takeOver, unless it is "", is the
+// URL of the script, from the output or from the root of the host, that
+// removes what was written once the app adds its own: the content, for
+// frameworks that add to what an element holds, and the head's elements.
 func (s shell) write(depth int, r rendered, takeOver string) string {
 	page := relocate(s.page, depth)
+	marked := takeOver != "" && !s.inPlace && len(r.Mounts) > 0
 	for _, id := range s.mounts {
 		content, ok := r.Mounts[id]
 		if !ok {
 			continue
 		}
-		page = fill(page, id, content, takeOver != "")
+		page = fill(page, id, content, marked)
 	}
-	if takeOver != "" && len(r.Mounts) > 0 {
+	if marked || (takeOver != "" && len(r.Added) > 0) {
 		if i := moduleScript.FindStringIndex(page); i != nil {
 			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
@@ -159,7 +204,72 @@ func (s shell) write(depth int, r rendered, takeOver string) string {
 		open := t[:strings.Index(t, ">")+1]
 		page = page[:titles[0][0]] + open + html.EscapeString(r.Title) + "</title>" + page[titles[0][1]:]
 	}
+	page = changeHead(page, r.Tags, r.Changed)
+	page = addToHead(page, r.Added, takeOver != "")
+	page = setRootAttr(page, "lang", r.Lang)
+	return setRootAttr(page, "dir", r.Dir)
+}
+
+// headElements are where the meta and link elements of page's head are.
+func headElements(page string) [][]int {
+	if body := bodyTag.FindStringIndex(page); body != nil {
+		page = page[:body[0]]
+	}
+	return slices.DeleteFunc(headElement.FindAllStringIndex(page, -1), func(m []int) bool {
+		tag := strings.ToLower(page[m[0]:min(m[1], m[0]+5)])
+		return tag != "<meta" && tag != "<link"
+	})
+}
+
+// changeHead puts what the app made of the built head elements in their
+// places. built is how many there were when the app started: if a script had
+// added to them by then, their indexes name others, and the page keeps its own.
+func changeHead(page string, built int, changed map[int]string) string {
+	elements := headElements(page)
+	if len(elements) != built {
+		return page
+	}
+	for i, m := range slices.Backward(elements) {
+		if element, ok := changed[i]; ok {
+			page = page[:m[0]] + element + page[m[1]:]
+		}
+	}
 	return page
+}
+
+// addToHead puts the elements at the end of page's head, marking them as
+// prerendered if marked.
+func addToHead(page string, elements []string, marked bool) string {
+	end := headEnd.FindStringIndex(page)
+	if end == nil {
+		end = bodyTag.FindStringIndex(page)
+	}
+	if end == nil || len(elements) == 0 {
+		return page
+	}
+	var b strings.Builder
+	for _, element := range elements {
+		if marked {
+			// <meta and <link are as long.
+			element = element[:len("<meta")] + " data-udone-prerendered" + element[len("<meta"):]
+		}
+		b.WriteString(element)
+	}
+	return page[:end[0]] + b.String() + page[end[0]:]
+}
+
+// setRootAttr gives page's <html> the attribute name with the value, or takes
+// it away for "". A nil value leaves it.
+func setRootAttr(page, name string, value *string) string {
+	m := htmlTag.FindStringIndex(page)
+	if value == nil || m == nil {
+		return page
+	}
+	tag := regexp.MustCompile(`(?i)\s`+name+`\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)`).ReplaceAllString(page[m[0]:m[1]], "")
+	if *value != "" {
+		tag = tag[:len("<html")] + " " + name + `="` + html.EscapeString(*value) + `"` + tag[len("<html"):]
+	}
+	return page[:m[0]] + tag + page[m[1]:]
 }
 
 // fill puts content into the empty element with the id, marking it as
