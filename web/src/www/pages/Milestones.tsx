@@ -147,7 +147,8 @@ export default function Milestones() {
       clearTimeout: (id) => window.clearTimeout(id),
     },
   );
-  void closed.refresh();
+  // After the component: Solid lets it write no signal, as the saved answer does.
+  queueMicrotask(() => void closed.refresh());
   const onVisible = (): void => {
     if (document.visibilityState === "visible") closed.settle();
   };

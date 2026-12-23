@@ -654,6 +654,13 @@ func TestCheck(t *testing.T) {
 				"x.ts":         "export function send(c: { send?: () => void }) {\n  if (c.send === undefined) throw new TypeError(\"the channel is only to receive from\");\n  return { type: \"sent\" };\n}\n",
 			},
 		},
+		"imports of a module with a variable named module": {
+			files: map[string]string{
+				"package.json": `{"exports": "./x.ts", "sideEffects": false}`,
+				"x.ts":         "import c from \"lodash\";\nconst module = c;\nexport default module;\n",
+			},
+			want: []string{"x.ts: imports lodash, which package.json's dependencies and peerDependencies do not declare"},
+		},
 		"relative import escaping package": {
 			files: map[string]string{
 				"package.json": `{"exports": "./src/x.ts", "sideEffects": false}`,

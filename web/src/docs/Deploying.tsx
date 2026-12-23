@@ -70,7 +70,9 @@ export default function Deploying() {
           <code>import.meta.env.BASE_URL</code>, for its router's base and its own links.{" "}
           <code>-base ./</code> writes URLs relative to <code>index.html</code>, as udone did before
           0.7.0: they name the files from a page at the top of <code>dist/</code> only, so use it
-          for an app with no routes, whose output may be moved anywhere.
+          for an app with no routes, whose output may be moved anywhere. Neither changes a URL from
+          the root in a <code>srcset</code>, a <code>poster</code> or CSS: <code>build</code> warns
+          of it. In a style sheet, name the file from the sheet, as <code>url(../hero.png)</code>.
         </p>
         <CodeBlock code={subPath} label="Shell" />
         <p>

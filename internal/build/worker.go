@@ -28,10 +28,11 @@ type workerBuilds struct {
 	env     rewriter
 	files   *compat.Resolver
 
-	names map[string]string // by script, the file its bundle is written as
-	stack []string          // the scripts being bundled, each started by the one before
-	out   map[string]string // the bundles, by the file each is written as
-	legal map[string][]string
+	names    map[string]string // by script, the file its bundle is written as
+	stack    []string          // the scripts being bundled, each started by the one before
+	out      map[string]string // the bundles, by the file each is written as
+	legal    map[string][]string
+	warnings []string
 
 	mu   sync.Mutex // guards refs: esbuild loads modules at once
 	refs []string   // the files of the app the workers name by URL
@@ -92,6 +93,7 @@ func (w *workerBuilds) build(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("worker %s: %w", name, err)
 	}
+	w.warnings = append(w.warnings, made.Warnings...)
 	code, err := w.finish(ctx, made.Code)
 	if err != nil {
 		return "", err

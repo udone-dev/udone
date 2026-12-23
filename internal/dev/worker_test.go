@@ -16,6 +16,7 @@ import (
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
+	"github.com/foalk-inc/udone/internal/testapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,6 +24,14 @@ import (
 // The page loads its packages from the CDN when the cache has none, but a
 // worker's bundle needs them on disk.
 func TestServe_WorkerEmptyCache(t *testing.T) {
+	t.Run("dev", func(t *testing.T) { testWorkerEmptyCache(t, nil) })
+	t.Run("test", func(t *testing.T) {
+		testWorkerEmptyCache(t, &dev.Tests{Files: []string{"src/w_test.ts"}, Report: func(string, testapi.Event) {}})
+	})
+}
+
+func testWorkerEmptyCache(t *testing.T, tests *dev.Tests) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
@@ -30,15 +39,20 @@ func TestServe_WorkerEmptyCache(t *testing.T) {
 		"index.js":     `export const hello = "from greet";`,
 	})
 	app := apptest.App(t, map[string]string{
-		"index.html":  `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
-		"src/main.ts": `new Worker(new URL("./w.ts", import.meta.url), { type: "module" });`,
-		"src/w.ts":    `import { hello } from "greet"; self.postMessage(hello);`,
+		"index.html":    `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/w_test.ts": `import "./main.ts";`,
+		"src/main.ts":   `new Worker(new URL("./w.ts", import.meta.url), { type: "module" });`,
+		"src/w.ts":      `import { hello } from "greet"; export function Mixer() { return hello; } self.postMessage(Mixer());`,
 	})
-	packages := []npm.Package{greet}
+	refresh, _ := npmtest.Package(t, "react-refresh", "0.18.0", map[string]string{ // which the page's modules import
+		"package.json": `{"name":"react-refresh","version":"0.18.0","type":"module","exports":{"./runtime":"./runtime.js"}}`,
+		"runtime.js":   `export default {};`,
+	})
+	packages := []npm.Package{greet, refresh}
 	tidied := t.TempDir()
 	tree := filepath.Join(tidied, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, tidied, tree, packages))
-	record, err := importmap.Make(ctx, jsx.Compiler{}, jsx.Compiler{Production: true}, app, tree, packages, nil, nil)
+	record, err := importmap.Make(ctx, jsx.Compiler{Refresh: true}, jsx.Compiler{Production: true}, app, tree, packages, nil, nil)
 	require.NoError(t, err)
 	record.Lock = "lock-1"
 	_, err = importmap.Write(filepath.Join(app, "js.importmap.json"), record)
@@ -50,10 +64,10 @@ func TestServe_WorkerEmptyCache(t *testing.T) {
 	served := make(chan error, 1)
 	go func() {
 		served <- dev.Serve(serveCtx, ln, dev.Options{
-			Compiler: jsx.Compiler{}, Production: jsx.Compiler{Production: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, LockID: "lock-1",
+			Compiler: jsx.Compiler{Refresh: true}, Production: jsx.Compiler{Production: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, LockID: "lock-1",
 			CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
-			Packages: packages, Declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
-			CDN: "https://cdn.test/npm/", Log: slog.New(slog.DiscardHandler),
+			Packages: packages, Declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0", "react-refresh": "^0.18.0"}},
+			CDN: "https://cdn.test/npm/", Tests: tests, Log: slog.New(slog.DiscardHandler),
 		})
 	}()
 	defer func() {
@@ -71,6 +85,7 @@ func TestServe_WorkerEmptyCache(t *testing.T) {
 	require.NoError(t, res.Body.Close())
 	assert.Equal(t, http.StatusOK, res.StatusCode, string(body))
 	assert.Contains(t, string(body), "from greet")
+	assert.NotContains(t, string(body), "__udoneRefresh", "Fast Refresh, whose runtime only the page has")
 }
 
 // A browser gives a worker no import map, so dev points the modules that

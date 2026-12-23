@@ -219,6 +219,7 @@ func TestBuild_Base(t *testing.T) {
 			style, _ := readHashed(t, out, "src/style.css")
 			at := regexp.QuoteMeta(base)
 			assert.Contains(t, string(page), `<link rel="icon" href="`+base+`favicon.svg">`, "a root-relative URL of the page's own")
+			assert.FileExists(t, filepath.Join(out, "favicon.svg"))
 			assert.Contains(t, string(page), `<link rel="stylesheet" href="`+base+style+`">`, "a style sheet the page links")
 			assert.Contains(t, string(page), `<script type="module" src="`+base+script+`">`, "the entry's file")
 			assert.Regexp(t, `"greet":"`+at+`udone/npm/[0-9a-f]{8}/greet/1\.0\.0/index\.js"`, string(page), "the import map")
@@ -248,6 +249,7 @@ func TestBase(t *testing.T) {
 		"a parent":              {given: "/app/../x/", wantErr: "not a plain URL path"},
 		"a dot":                 {given: "/app/./x/", wantErr: "not a plain URL path"},
 		"an ampersand":          {given: "/a&lt/", wantErr: "not a plain URL path"},
+		"brackets":              {given: "/(shop)/", wantErr: "not a plain URL path"},
 		"a backslash":           {given: `/app\x/`, wantErr: "not a plain URL path"},
 		"rewritten by Git Bash": {given: "C:/Program Files/Git/app/", wantErr: "MSYS_NO_PATHCONV=1"},
 	}
@@ -1397,6 +1399,55 @@ func TestBuild_PackageSheetFaces(t *testing.T) {
 			restName, rest := readHashed(t, out, "udone/css/greet/style.css")
 			assert.Equal(t, tt.rest, rest)
 			assert.Regexp(t, `<head>.*<link rel="stylesheet" `+linked(restName, rest)+`>.*</head>`, string(page))
+		})
+	}
+}
+
+// / alone is the app's home below a base, but stays the root for ./: a page
+// with <base href="/"> means it.
+func TestBuiltPage_Home(t *testing.T) {
+	for base, want := range map[string]string{"/": "/", "/app/": "/app/", "./": "/"} {
+		got, err := builtPage(`<!-- importmap --><a href="/">Home</a>`, "", nil, base)
+
+		require.NoError(t, err)
+		assert.Equal(t, `<a href="`+want+`">Home</a>`, got, base)
+	}
+}
+
+// What names a file from the root where build does not put the base stays as
+// written, its file in the output, and build says so, unless the base is /.
+func TestBuild_BaseNotApplied(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	tests := map[string]struct {
+		page, css string
+		want      string // in the one warning
+	}{
+		"a srcset":            {page: `<img srcset="/a.png 1x,/hero.png 2x">`, want: "index.html names a file from the root"},
+		"a poster":            {page: `<video poster="/hero.png"></video>`, want: "index.html names a file from the root"},
+		"a style":             {page: `<div style="background:url(&quot;/hero.png&quot;)"></div>`, want: "index.html names a file from the root"},
+		"a sheet":             {css: `p { background: url("/hero.png") }`, want: "src/style.css names a file from the root"},
+		"a sheet, from there": {css: `p { background: url(../hero.png) }`},
+		"src, which gets it":  {page: `<img src="/hero.png">`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := testBuildApp(t, map[string]string{
+				"index.html": testPage + tt.page, "hero.png": "png", "src/main.tsx": `console.log(1);`, "src/style.css": tt.css + ` b { color: red }`,
+			})
+			for _, base := range []string{"/app/", "/"} {
+				out := filepath.Join(t.TempDir(), "dist")
+
+				warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, base, false, nil, nil)
+
+				require.NoError(t, err)
+				assert.FileExists(t, filepath.Join(out, "hero.png"), base)
+				if base == "/" || tt.want == "" {
+					assert.Empty(t, warnings, base)
+				} else if assert.Len(t, warnings, 1) {
+					assert.Contains(t, warnings[0], tt.want)
+				}
+			}
 		})
 	}
 }

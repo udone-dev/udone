@@ -110,6 +110,11 @@ export default function DevServer() {
         worklet; a service worker is served as it is.
       </p>
       <p>
+        A file that a package loads from beside itself, such as a <code>.wasm</code>, is not put
+        beside the worker yet: udone warns of it. Copy it into <code>src</code>, and give the
+        package its URL if it takes one.
+      </p>
+      <p>
         TypeScript does not know <code>registerProcessor</code> and the rest of a worklet's globals
         by itself. Add <code>@types/audioworklet</code> to <code>devDependencies</code>, and start
         the worklet's file with <code>{'/// <reference types="audioworklet" />'}</code>.
