@@ -161,14 +161,31 @@ func (c *Client) resolveNPM(ctx context.Context, reqs []string, lock []byte, fro
 	return c.resolveNew(ctx, reqs, lock)
 }
 
-// notOnNPM says, of a scoped package that the npm registry does not have, how
-// to declare it if it is a package of JSR.
+// UnknownPackageError is that the npm registry has no package by Name.
+type UnknownPackageError struct {
+	Name string
+	err  error
+}
+
+// Error says too, of a scoped package, how to declare it if it is one of JSR.
+func (e *UnknownPackageError) Error() string {
+	message := fmt.Sprintf("npm has no package %s: %v", e.Name, e.err)
+	if strings.HasPrefix(e.Name, "@") {
+		message += fmt.Sprintf(` (if %s is a package of JSR, declare it in package.json as "%s": "jsr:<range>")`, e.Name, e.Name)
+	}
+	return message
+}
+
+func (e *UnknownPackageError) Unwrap() error { return e.err }
+
+// notOnNPM makes err, of asking for name, an UnknownPackageError if it is that
+// the npm registry does not have it.
 func notOnNPM(name string, err error) error {
 	var status statusError
-	if !errors.As(err, &status) || status != http.StatusNotFound || !strings.HasPrefix(name, "@") || strings.HasPrefix(name, jsrScope) {
+	if !errors.As(err, &status) || status != http.StatusNotFound || strings.HasPrefix(name, jsrScope) {
 		return err
 	}
-	return fmt.Errorf(`%w (if %s is a package of JSR, declare it in package.json as "%s": "jsr:<range>")`, err, name, name)
+	return &UnknownPackageError{Name: name, err: err}
 }
 
 // statusError is a response's status that asking again does not change.

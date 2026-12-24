@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When npm has no package by a name the app imports, `udone tidy` says which file and line import it and what the name may be, not only `404 Not Found`: an alias of `deno.json`, `import_map.json` or `tsconfig.json`, with what to write instead, a package `deno.json` takes from JSR, with the line to declare it by, or, in an app that has a `vite.config.*`, perhaps an alias of that.
 - `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
 
 ### Changed
