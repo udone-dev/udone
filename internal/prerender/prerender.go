@@ -23,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -175,13 +176,46 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	rep.Warnings = append(rep.Warnings, crawlWarnings...)
+	address := localAddress(ln.Addr().String())
 	for i := range results {
 		c := &results[i]
-		for _, element := range c.result.rendered.dropLocal(ln.Addr().String()) {
+		for _, element := range c.result.rendered.dropLocal(address) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
 		}
 	}
+	rep.Warnings = append(rep.Warnings, localWarnings(results, address)...)
 	return rep, write(o, s, results, &rep)
+}
+
+// localWarnings warns of the pages whose content has address, where they were
+// rendered: once for the same place of many pages, naming the first.
+func localWarnings(results []crawled, address *regexp.Regexp) []string {
+	type found struct {
+		page, html string
+		more       int // other pages
+	}
+	var kinds []string
+	places := map[string]*found{}
+	for _, c := range results {
+		for _, p := range c.result.rendered.local(address) {
+			if f, ok := places[p.kind]; ok {
+				f.more++
+				continue
+			}
+			kinds = append(kinds, p.kind)
+			places[p.kind] = &found{page: c.path, html: p.html}
+		}
+	}
+	var warnings []string
+	for _, kind := range kinds {
+		f := places[kind]
+		pages := f.page
+		if f.more > 0 {
+			pages += fmt.Sprintf(" (and %d more)", f.more)
+		}
+		warnings = append(warnings, fmt.Sprintf("prerender: %s: wrote %s, which has the address the page was rendered at: write your site's there, or work it out when the visitor acts, as in the click handler", pages, f.html))
+	}
+	return warnings
 }
 
 // crawled is a page and how rendering it went.

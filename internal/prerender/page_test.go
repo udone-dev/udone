@@ -1,6 +1,7 @@
 package prerender
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -323,13 +324,78 @@ func TestRendered_DropLocal(t *testing.T) {
 	image := `<meta property="og:image" content="http://127.0.0.1:5000/a.png">`
 	public := `<link rel="canonical" href="https://example.com/a">`
 	data := `<script type="application/ld+json">{"url":"http:\/\/127.0.0.1:5000\/a"}</script>`
-	r := rendered{Added: []string{local, public, data}, Changed: map[int]string{0: image, 1: ""}}
+	share := `<meta name="share" content="https://x.com/intent/post?url=http%3A%2F%2F127.0.0.1%3A5000%2Fa">`
+	other := `<link rel="help" href="http://127.0.0.1:50001/">`
+	r := rendered{Added: []string{local, public, data, share, other}, Changed: map[int]string{0: image, 1: ""}}
 
-	dropped := r.dropLocal("127.0.0.1:5000")
+	dropped := r.dropLocal(localAddress("127.0.0.1:5000"))
 
-	assert.Equal(t, []string{local, data, image}, dropped)
-	assert.Equal(t, []string{public}, r.Added)
+	assert.Equal(t, []string{local, data, share, image}, dropped)
+	assert.Equal(t, []string{public, other}, r.Added)
 	assert.Equal(t, map[int]string{1: ""}, r.Changed)
+}
+
+func TestRendered_Local(t *testing.T) {
+	long := strings.Repeat("あ", 40)
+	tests := map[string]struct {
+		title   string
+		content string
+		want    []string
+	}{
+		"a link": {
+			content: `<p>Hi</p><a class="[&>p]:m-0" href="http://127.0.0.1:5000/en" rel="me">Link</a>`,
+			want:    []string{`<a href="http://127.0.0.1:5000/en">`},
+		},
+		"a share link": {
+			content: `<a href="https://x.com/intent/post?text=Hi&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fen">Share</a>`,
+			want:    []string{`<a href="https://x.com/intent/post?text=Hi&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fen">`},
+		},
+		"escaped in lower case": {
+			content: `<a href="/share?url=http%3a%2f%2f127.0.0.1%3a5000">Share</a>`,
+			want:    []string{`<a href="/share?url=http%3a%2f%2f127.0.0.1%3a5000">`},
+		},
+		"other attributes": {
+			content: `<img srcset="/a.png 1x, http://127.0.0.1:5000/b.png 2x"><input readonly="" value="http://127.0.0.1:5000/">`,
+			want:    []string{`<img srcset="/a.png 1x, http://127.0.0.1:5000/b.png 2x">`, `<input value="http://127.0.0.1:5000/">`},
+		},
+		"text": {
+			content: "<p class=\"at\">This page:\n  http://127.0.0.1:5000/en</p>",
+			want:    []string{`<p class="at">This page: http://127.0.0.1:5000/en`},
+		},
+		"text after an element, and alone": {
+			content: `127.0.0.1:5000<p><b>At</b> http://127.0.0.1:5000/</p>`,
+			want:    []string{`127.0.0.1:5000`, `</b>http://127.0.0.1:5000/`},
+		},
+		"structured data": {
+			content: `<script type="application/ld+json">{"url":"http:\/\/127.0.0.1:5000\/en"}</script>`,
+			want:    []string{`<script type="application/ld+json">{"url":"http:\/\/127.0.0.1:5000\/en"}`},
+		},
+		"long text is cut between characters": {
+			content: `<p>a` + long + `127.0.0.1:5000/` + long + `</p>`,
+			want:    []string{`<p>…` + long[:60] + `127.0.0.1:5000/` + long[:57] + `…`},
+		},
+		"two targets, one of them twice": {
+			content: `<a href="https://a.example/?u=http://127.0.0.1:5000/">A</a><a href="https://b.example/?u=http://127.0.0.1:5000/">B</a><a href="https://a.example/?t=2&amp;u=http://127.0.0.1:5000/">A</a>`,
+			want:    []string{`<a href="https://a.example/?u=http://127.0.0.1:5000/">`, `<a href="https://b.example/?u=http://127.0.0.1:5000/">`},
+		},
+		"the title": {title: "At 127.0.0.1:5000", want: []string{`<title>At 127.0.0.1:5000`}},
+		"other addresses": {
+			title:   "Shop",
+			content: `<a href="http://127.0.0.1:5199/">http://127.0.0.1:50001/ http://localhost:5000/ 127.0.0.1</a>`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := rendered{Title: tt.title, Mounts: map[string]string{"root": tt.content}}
+
+			var got []string
+			for _, p := range r.local(localAddress("127.0.0.1:5000")) {
+				got = append(got, p.html)
+			}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestRelocate_Base(t *testing.T) {

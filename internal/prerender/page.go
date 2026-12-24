@@ -118,6 +118,10 @@ var (
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
 	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
+	// A tag, and one cut off in the value of an attribute, as the browser
+	// writes them.
+	openTag  = regexp.MustCompile(`^</?[a-zA-Z]` + tagAttrs + `>`)
+	openAttr = regexp.MustCompile(`^<([a-zA-Z][^\s>]*)(?:\s[^\s"=]+="[^"]*")*\s([^\s"=]+)="([^"]*)$`)
 	// A URL with a scheme, or one that a page anywhere resolves alike.
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
 )
@@ -161,13 +165,20 @@ type rendered struct {
 	Added   []string       `json:"added"`
 }
 
-// dropLocal leaves out the head elements that name host, where the page was
-// rendered, and returns them: published, a canonical link to it would send
-// search engines to nowhere.
-func (r *rendered) dropLocal(host string) []string {
+// localAddress matches host, an address with its port where the pages are
+// rendered, as a URL has it and as a URL in another's query does, with its
+// ":" as %3A. The rest of the URL may be escaped in any way, as in JSON.
+func localAddress(host string) *regexp.Regexp {
+	return regexp.MustCompile(`(` + strings.Replace(regexp.QuoteMeta(host), ":", "(?::|%3[Aa])", 1) + `)(?:\D|$)`)
+}
+
+// dropLocal leaves out the head elements that have address, where the page
+// was rendered, and returns them: published, a canonical link to it would
+// send search engines to nowhere.
+func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	var dropped []string
 	local := func(element string) bool {
-		if !strings.Contains(element, host) {
+		if !address.MatchString(element) {
 			return false
 		}
 		dropped = append(dropped, element)
@@ -180,6 +191,62 @@ func (r *rendered) dropLocal(host string) []string {
 		}
 	}
 	return dropped
+}
+
+// localPlace is where a page's content has the address it was rendered at.
+type localPlace struct {
+	// kind is alike for the same place of another page, as a share link in
+	// the footer, whose URL and text name that page.
+	kind string
+	html string // the attribute in its element, or the text and the tag before it
+}
+
+// local finds where the title and the content have address, where the page
+// was rendered: one place of each kind.
+func (r rendered) local(address *regexp.Regexp) []localPlace {
+	contents := []string{"<title>" + html.EscapeString(r.Title) + "</title>"}
+	for _, id := range slices.Sorted(maps.Keys(r.Mounts)) {
+		contents = append(contents, r.Mounts[id])
+	}
+	var places []localPlace
+	for _, content := range contents {
+		for _, m := range address.FindAllStringSubmatchIndex(content, -1) {
+			p := placeOf(content, m[2], m[3])
+			if !slices.ContainsFunc(places, func(q localPlace) bool { return q.kind == p.kind }) {
+				places = append(places, p)
+			}
+		}
+	}
+	return places
+}
+
+// placeOf is the place of content[start:end], in HTML as the browser writes
+// it: attributes in double quotes.
+func placeOf(content string, start, end int) localPlace {
+	before, after := content[max(0, strings.LastIndex(content[:start], "<")):start], content[end:]
+	address := content[start:end]
+	if m := openAttr.FindStringSubmatch(before); m != nil {
+		open := "<" + m[1] + " " + m[2] + `="`
+		value, _, _ := strings.Cut(after, `"`)
+		// The query of a share link may have the page's title before its URL.
+		target, _, _ := strings.Cut(m[3], "?")
+		return localPlace{kind: open + target, html: open + around(m[3], address, value) + `">`}
+	}
+	text, _, _ := strings.Cut(after, "<")
+	tag := openTag.FindString(before)
+	return localPlace{kind: tag, html: tag + around(before[len(tag):], address, text)}
+}
+
+// around is address with some of what is before and after it, on one line.
+func around(before, address, after string) string {
+	const most = 60 // bytes on each side
+	if len(before) > most {
+		before = "…" + strings.ToValidUTF8(before[len(before)-most:], "")
+	}
+	if len(after) > most {
+		after = strings.ToValidUTF8(after[:most], "") + "…"
+	}
+	return strings.Join(strings.Fields(before+address+after), " ")
 }
 
 // write is the HTML of the page depth directories below the output: the

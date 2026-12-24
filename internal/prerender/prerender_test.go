@@ -19,6 +19,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/apptest"
 	"github.com/foalk-inc/udone/internal/browser"
+	"github.com/foalk-inc/udone/internal/browser/browsertest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -298,6 +299,48 @@ func TestRun_OwnFile(t *testing.T) {
 
 	require.ErrorContains(t, err, "no browser")
 	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file of the app's own, which is kept, so the page is not rendered`}, rep.Warnings)
+}
+
+// TestLocalWarnings warns once of a share link that every page has, though
+// its URL and text name the page, and apart of what one page has.
+func TestLocalWarnings(t *testing.T) {
+	page := func(p, content string) crawled {
+		share := `<a href="https://x.com/intent/post?text=` + p[1:] + `&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2F` + p[1:] + `">Share</a>`
+		return crawled{path: p, result: pageResult{rendered: rendered{Mounts: map[string]string{"root": content + share}}}}
+	}
+	const advice = `, which has the address the page was rendered at: write your site's there, or work it out when the visitor acts, as in the click handler`
+
+	got := localWarnings([]crawled{page("/a", ""), page("/b", "<p>http://127.0.0.1:5000/b</p>"), page("/c", "")}, localAddress("127.0.0.1:5000"))
+
+	assert.Equal(t, []string{
+		`prerender: /a (and 2 more): wrote <a href="https://x.com/intent/post?text=a&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fa">` + advice,
+		`prerender: /b: wrote <p>http://127.0.0.1:5000/b` + advice,
+	}, got)
+}
+
+// TestRun_Address renders two pages in a browser with a share link of each and
+// a mention of another local address, and warns once, of the first alone.
+func TestRun_Address(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const main = `const share = document.createElement("a");
+share.href = "https://x.com/intent/post?" + new URLSearchParams({ text: document.title, url: location.href });
+share.textContent = "Share";
+const note = document.createElement("p");
+note.textContent = "udone dev serves http://127.0.0.1:5199/";
+document.getElementById("root").append(share, note);
+`
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
+
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, rep.Rendered)
+	require.Len(t, rep.Warnings, 1)
+	t.Log(rep.Warnings[0])
+	assert.Regexp(t, `^prerender: / \(and 1 more\): wrote <a href="https://x\.com/intent/post\?text=Shop&amp;url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2F">, which has the address the page was rendered at: `, rep.Warnings[0])
+	about, err := os.ReadFile(filepath.Join(dir, "about", "index.html"))
+	require.NoError(t, err)
+	assert.Regexp(t, `url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fabout">Share</a>`, string(about), "the content is still written")
 }
 
 func TestWrite(t *testing.T) {
