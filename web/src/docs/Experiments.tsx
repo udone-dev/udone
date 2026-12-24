@@ -19,15 +19,41 @@ prerendered 3 pages in 1.4s
 built /home/me/app/dist`;
 
 const visitor = `const activated = document.prerendering
-  ? new Promise<void>((resolve) =>
-      document.addEventListener("prerenderingchange", () => resolve(), { once: true }))
+  ? new Promise<void>((resolve) => {
+      document.addEventListener(
+        "prerenderingchange",
+        () => resolve(),
+        { once: true },
+      );
+    })
   : Promise.resolve();
 
-export async function fetchMe() {
+export async function fetchMe(): Promise<{ name: string }> {
   await activated;
   const res = await fetch("/api/me");
   return res.json();
 }`;
+
+const readInSolid = `// Solid 2
+function Greeting() {
+  const me = createMemo(() => fetchMe());
+  return <p>Hello, {me().name}</p>;
+}
+
+<Loading fallback={<p>Signing in</p>}>
+  <Greeting />
+</Loading>`;
+
+const readInReact = `// React
+const me = fetchMe(); // once
+
+function Greeting() {
+  return <p>Hello, {use(me).name}</p>;
+}
+
+<Suspense fallback={<p>Signing in</p>}>
+  <Greeting />
+</Suspense>`;
 
 export default function Experiments() {
   return (
@@ -97,9 +123,17 @@ export default function Experiments() {
         </p>
         <CodeBlock code={visitor} label="src/me.ts" />
         <p>
-          Read it under <code>Loading</code> in Solid 2 or <code>Suspense</code> in React: the build
-          writes the fallback, since <code>prerenderingchange</code> never fires there, and a visitor
-          gets the real content. Data that everyone shares should not wait, so that it is in the HTML.
+          Read it under <code>Loading</code> in Solid 2 or <code>Suspense</code> in React. In React,
+          make the promise outside the component: <code>use(fetchMe())</code> requests again at each
+          render, without end.
+        </p>
+        <CodeBlock code={readInSolid} label="Solid 2" />
+        <CodeBlock code={readInReact} label="React" />
+        <p>
+          The build writes the fallback, since <code>prerenderingchange</code> never fires there, and a
+          visitor gets the real content. Animate a fallback with CSS: a script that keeps changing the
+          DOM keeps the page from being done, and the build fails. Data that everyone shares should not
+          wait, so that it is in the HTML.
         </p>
         <p>
           In browsers, the property tells of a page that Chrome prerenders before the visitor opens it,
@@ -117,7 +151,7 @@ export default function Experiments() {
         <li>
           The page is rendered once, 800 px wide, so content that depends on the visitor, date or
           screen shows as it was at build time
-          <span data-since="0.8.0">, unless it waits for <code>document.prerendering</code></span>.
+          <span data-since="0.8.0">, unless it waits until the page is seen (<code>prerenderingchange</code>)</span>.
         </li>
         <li>Styles added by CSS-in-JS at run time are not written.</li>
       </ul>

@@ -56,10 +56,13 @@ type Options struct {
 const maxPages = 500
 
 // How long a page has to render, and how long it must be still to count as
-// rendered.
+// rendered. React holds back the content that takes a Suspense fallback's
+// place until 300 ms after one last came or went (FALLBACK_THROTTLE_MS in
+// react-dom), though the data is there: a page still for less than that may be
+// taken with the fallback. The rest is for React to draw it.
 const (
 	pageTimeout = 15 * time.Second
-	pageQuiet   = 200 * time.Millisecond
+	pageQuiet   = 400 * time.Millisecond
 )
 
 // Report is what Run did.

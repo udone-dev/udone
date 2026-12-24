@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -129,12 +131,18 @@ func (n *network) listen(method string, params json.RawMessage) {
 	n.changed = time.Now()
 }
 
-// idle reports whether no request is in flight, nor has started or ended
-// within quiet.
-func (n *network) idle(quiet time.Duration) bool {
+// busy says what to wait for: the requests in flight, or that none starts or
+// ends within quiet. It is "" once there is nothing to wait for.
+func (n *network) busy(quiet time.Duration) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return len(n.inFlight) == 0 && time.Since(n.changed) >= quiet
+	if len(n.inFlight) > 0 {
+		return "requests to end: " + strings.Join(slices.Sorted(maps.Values(n.inFlight)), ", ")
+	}
+	if time.Since(n.changed) < quiet {
+		return "it to stop making requests"
+	}
+	return ""
 }
 
 // explain adds to err the requests that failed, if any.
@@ -150,7 +158,8 @@ func (n *network) explain(err error) error {
 // render opens url in a page of b and waits until it is rendered: loaded,
 // with no request in flight and its DOM unchanged for pageQuiet. It then
 // takes what the elements of mounts hold, and the page's links. An error
-// thrown that nothing caught fails the page.
+// thrown that nothing caught fails the page; one that is not rendered in time
+// says what it was waited for.
 func render(ctx context.Context, b *browser.Browser, url string, mounts []string) (_ pageResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
@@ -160,8 +169,9 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		return pageResult{}, err
 	}
 	defer func() { err = errors.Join(err, page.Close()) }()
-	tick := time.NewTicker(pageQuiet / 4)
+	tick := time.NewTicker(pageQuiet / 8)
 	defer tick.Stop()
+	waiting := "it to load"
 	for {
 		var state struct {
 			Complete bool     `json:"complete"`
@@ -173,13 +183,23 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 			if len(state.Errors) > 0 {
 				return pageResult{}, fmt.Errorf("the page threw: %s", state.Errors[0])
 			}
-			if state.Complete && time.Duration(state.Quiet*float64(time.Millisecond)) >= pageQuiet && n.idle(pageQuiet) {
+			var reasons []string
+			if !state.Complete {
+				reasons = append(reasons, "it to load")
+			} else if time.Duration(state.Quiet*float64(time.Millisecond)) < pageQuiet {
+				reasons = append(reasons, "its DOM to stop changing")
+			}
+			if busy := n.busy(pageQuiet); busy != "" {
+				reasons = append(reasons, busy)
+			}
+			if len(reasons) == 0 {
 				break
 			}
+			waiting = strings.Join(reasons, ", and ")
 		}
 		select {
 		case <-ctx.Done():
-			return pageResult{}, n.explain(fmt.Errorf("not rendered within %s", pageTimeout))
+			return pageResult{}, n.explain(fmt.Errorf("not rendered within %s, waiting for %s", pageTimeout, waiting))
 		case <-tick.C:
 		}
 	}
