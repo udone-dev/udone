@@ -60,11 +60,11 @@ func TestWithPrerender(t *testing.T) {
 	assert.Equal(t, dir, got)
 	manifest, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"udone":{"plugins":["react"],"experiments":["prerender"]},"dependencies":{"react":"^19"}}`, string(manifest))
+	assert.JSONEq(t, `{"udone":{"plugins":["react"],"prerender":true},"dependencies":{"react":"^19"}}`, string(manifest))
 	assert.FileExists(t, filepath.Join(dir, "src", "main.tsx"))
 	original, err := os.ReadFile(filepath.Join(app, "package.json"))
 	require.NoError(t, err)
-	assert.NotContains(t, string(original), "experiments", "the udone app is left as it is")
+	assert.NotContains(t, string(original), "prerender", "the udone app is left as it is")
 }
 
 func TestReport_String(t *testing.T) {

@@ -34,10 +34,55 @@ type Manifest struct {
 		// Experiments are the names of the experiments the app turns on;
 		// package experiment reads them.
 		Experiments []string `json:"experiments"`
-		// Prerender lists pages, as URL paths, that the prerender
-		// experiment renders though no link reaches them, such as "/404".
-		Prerender []string `json:"prerender"`
+		// Prerender is nil if package.json does not say: see Prerenders.
+		Prerender *prerender `json:"prerender"`
 	} `json:"udone"`
+}
+
+// prerender is udone.prerender: true, false, or a list of pages, as URL
+// paths, which turns it on even when empty, as one that a tool writes may be.
+type prerender struct {
+	on    bool
+	pages []string
+}
+
+// UnmarshalJSON reads one of the two forms.
+func (p *prerender) UnmarshalJSON(content []byte) error {
+	var value any
+	if err := json.Unmarshal(content, &value); err != nil {
+		return err
+	}
+	switch v := value.(type) {
+	case bool:
+		*p = prerender{on: v}
+		return nil
+	case []any:
+		*p = prerender{on: true}
+		for _, page := range v {
+			s, ok := page.(string)
+			if !ok {
+				return badPrerender(content)
+			}
+			p.pages = append(p.pages, s)
+		}
+		return nil
+	}
+	return badPrerender(content)
+}
+
+func badPrerender(content []byte) error {
+	return fmt.Errorf(`udone.prerender is %s: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`, content)
+}
+
+// Prerenders reports whether build writes each page's first render into its
+// HTML, and the pages it renders though no link reaches them, such as "/404".
+// An app that names the experiment this was before 0.8.0 keeps it, unless
+// udone.prerender is false.
+func (m Manifest) Prerenders() (on bool, pages []string) {
+	if p := m.Udone.Prerender; p != nil {
+		return p.on, p.pages
+	}
+	return slices.Contains(m.Udone.Experiments, "prerender"), nil
 }
 
 // ParseManifest reads package.json content.

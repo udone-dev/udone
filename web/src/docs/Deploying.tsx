@@ -252,7 +252,7 @@ export default function Deploying() {
           </li>
           <li>
             Every inline script of the pages is listed, yours too, as one in{" "}
-            <code>index.html</code>; a page the <code>prerender</code> experiment writes below the
+            <code>index.html</code>; a page <a href="/prerendering">prerendering</a> writes below the
             top has an import map of its own, and its hash is listed as well.
             <span data-since="0.8.0">
               {" "}

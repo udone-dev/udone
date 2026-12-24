@@ -227,7 +227,7 @@ const flagGroups: readonly FlagGroup[] = [
         name: "-allow-unrendered",
         value: "",
         body:
-          "With the prerender experiment, write a page that does not render as it was built, with a warning, rather than fail. See Experiments.",
+          "With prerendering on, write a page that does not render as it was built, with a warning, rather than fail. See Prerendering.",
         since: "0.8.0",
       },
     ],

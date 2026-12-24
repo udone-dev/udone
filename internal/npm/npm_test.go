@@ -523,12 +523,51 @@ func TestParseManifest_Invalid(t *testing.T) {
 	}
 }
 
-func TestParseManifest_Experiments(t *testing.T) {
-	m, err := npm.ParseManifest([]byte(`{"udone":{"plugins":["react"],"experiments":["prerender"],"prerender":["/404"]}}`))
-	require.NoError(t, err)
+func TestManifest_Prerenders(t *testing.T) {
+	tests := map[string]struct {
+		udone string
+		on    bool
+		pages []string
+	}{
+		"absent":                         {udone: `{}`},
+		"null":                           {udone: `{"prerender":null}`},
+		"false":                          {udone: `{"prerender":false}`},
+		"true":                           {udone: `{"prerender":true}`, on: true},
+		"a list":                         {udone: `{"prerender":["/404","/thanks"]}`, on: true, pages: []string{"/404", "/thanks"}},
+		"an empty list":                  {udone: `{"prerender":[]}`, on: true},
+		"the old experiment":             {udone: `{"experiments":["prerender"]}`, on: true},
+		"the old experiment with a list": {udone: `{"experiments":["prerender"],"prerender":["/404"]}`, on: true, pages: []string{"/404"}},
+		"the old experiment, turned off": {udone: `{"experiments":["prerender"],"prerender":false}`},
+		"another experiment":             {udone: `{"experiments":["packages"]}`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			m, err := npm.ParseManifest([]byte(`{"udone":` + tt.udone + `}`))
+			require.NoError(t, err)
 
-	assert.Equal(t, []string{"prerender"}, m.Udone.Experiments)
-	assert.Equal(t, []string{"/404"}, m.Udone.Prerender)
+			on, pages := m.Prerenders()
+
+			assert.Equal(t, tt.on, on)
+			assert.Equal(t, tt.pages, pages)
+		})
+	}
+}
+
+func TestParseManifest_BadPrerender(t *testing.T) {
+	tests := map[string]string{
+		"a string":             `"/404"`,
+		"a number":             `1`,
+		"an object":            `{"pages":["/404"]}`,
+		"a list with a number": `["/404",1]`,
+		"a list with null":     `["/404",null]`,
+	}
+	for name, value := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := npm.ParseManifest([]byte(`{"udone":{"prerender":` + value + `}}`))
+
+			assert.EqualError(t, err, `package.json: udone.prerender is `+value+`: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`)
+		})
+	}
 }
 
 func TestParseManifest_ProxyAsViteWritesIt(t *testing.T) {

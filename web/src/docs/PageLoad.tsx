@@ -68,7 +68,7 @@ export default function PageLoad() {
             </>
           )}
         </Show>
-        The <a href="/experiments">prerender experiment</a> writes the first render into the HTML,
+        <a href="/prerendering">Prerendering</a> writes the first render into the HTML,
         so content shows before the scripts run.
       </p>
     </>

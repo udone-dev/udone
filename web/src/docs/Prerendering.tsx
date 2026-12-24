@@ -3,13 +3,20 @@ import CodeBlock from "./components/CodeBlock.tsx";
 const turnOn = `{
   "udone": {
     "plugins": ["react"],
+    "prerender": true
+  }
+}`;
+
+const turnOnBefore = `{
+  "udone": {
+    "plugins": ["react"],
     "experiments": ["prerender"]
   }
 }`;
 
 const unlinked = `{
   "udone": {
-    "experiments": ["prerender"],
+    "plugins": ["react"],
     "prerender": ["/404", "/thanks"]
   }
 }`;
@@ -18,17 +25,23 @@ const output = `$ udone build
 prerendered 3 pages in 1.4s
 built /home/me/app/dist`;
 
-export default function Experiments() {
+export default function Prerendering() {
   return (
     <>
       <p class="lead">
-        An experiment is a feature that is not settled yet, turned on by name in{" "}
-        <code>package.json</code>, as Go's <code>GOEXPERIMENT</code> does. It may change or go in
-        any release. An unknown or retired name only warns.
+        With prerendering, a page shows before its scripts have loaded. Turn it on in{" "}
+        <code>package.json</code>.
       </p>
-      <CodeBlock code={turnOn} label="package.json" />
+      <div data-since="0.8.0">
+        <CodeBlock code={turnOn} label="package.json" />
+      </div>
+      <p>
+        In udone 0.7.0 and before, prerendering is an experiment, turned on by its name; an app that
+        lists pages, as below, needs the name too. Later versions still take it, with a warning.
+      </p>
+      <CodeBlock code={turnOnBefore} label="package.json, udone 0.7.0" />
 
-      <h2>prerender</h2>
+      <h2>What build writes</h2>
       <p>
         <code>udone build</code> writes each page's first render into its HTML, so the page shows
         as soon as the HTML arrives; the scripts then load and take over. The app's own router
@@ -42,6 +55,10 @@ export default function Experiments() {
         <code>udone.prerender</code>:
       </p>
       <CodeBlock code={unlinked} label="package.json" />
+      <p data-since="0.8.0">
+        A list turns prerendering on, as <code>true</code> does, and adds to the pages the links
+        reach. In React Router's <code>prerender</code>, the list is every page.
+      </p>
       <p data-since="0.8.0">
         <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a
         path with no file with; Cloudflare Workers does with{" "}
@@ -74,8 +91,8 @@ export default function Experiments() {
         the build succeed all the same, use <code>-allow-unrendered</code>:
       </p>
       <p>
-        A page that throws, renders nothing or takes over 15 s is written as without the
-        experiment, with a warning; the build does not fail.
+        A page that throws, renders nothing or takes over 15 s is written as without
+        prerendering, with a warning; the build does not fail.
       </p>
 
       <h2>Limits</h2>

@@ -61,8 +61,8 @@ type styleCompiler interface {
 // the tailwind plugin.
 //
 // The output holds index.html and what the page refers to, but for the
-// packages and udone's own files: see copyApp. prerender says that the
-// prerender experiment will write the page's first render into its HTML.
+// packages and udone's own files: see copyApp. prerender says that package
+// prerender will write the page's first render into its HTML.
 //
 // A worker's script is bundled with the packages it imports, since a browser
 // gives a worker no import map: locked are the packages of js.lock, and jsr the
