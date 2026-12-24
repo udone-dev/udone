@@ -30,7 +30,6 @@ The first run downloads the Solid compiler and a headless browser. Tests that ne
 | Path | Contents |
 |---|---|
 | `internal/wasm/` | Runs the compiler that Solid publishes, in wazero |
-| `internal/solid/` | The Solid compiler as the playground still builds it, from Rust. It is to go (ADR 0019) |
 | `cmd/udone/` | The command (Go) |
 | `cmd/udone-wasm/` | Browser WASM entrypoint for the playground |
 | `internal/` | The steps the commands run: resolving and fetching packages, the import map, `tidy`, `build`, the dev server and HMR, and more |

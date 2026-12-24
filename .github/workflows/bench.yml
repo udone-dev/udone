@@ -25,27 +25,7 @@ permissions:
   contents: read
 
 jobs:
-  wasm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-1.100-${{ hashFiles('internal/solid/Cargo.lock') }}
-      - run: rustup toolchain install 1.100 --profile minimal --target wasm32-wasip1
-      - run: cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: solid.wasm
-          path: target/wasm32-wasip1/release/solid.wasm
-          if-no-files-found: error
-
   bench:
-    needs: wasm
     name: bench (${{ matrix.replica }})
     strategy:
       matrix:
@@ -53,8 +33,6 @@ jobs:
         replica: ${{ fromJSON(inputs.runs && '[1, 2, 3]' || '[1]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    env:
-      WASM: target/wasm32-wasip1/release/solid.wasm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -73,10 +51,6 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: 2.9.4
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: solid.wasm
-          path: target/wasm32-wasip1/release
       # Ubuntu keeps unprivileged user namespaces from Chrome's sandbox; allow
       # them rather than run Chrome without its sandbox.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -143,10 +117,11 @@ jobs:
           PLAY_EDITS: ${{ inputs.runs && '5' || '2' }}
         run: |
           GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o "$RUNNER_TEMP/udone.wasm" ./cmd/udone-wasm
+          go run ./internal/wasm/forbrowser "$RUNNER_TEMP/solid.wasm"
           go run ./bench/playground \
             -wasm "$RUNNER_TEMP/udone.wasm" \
             -wasm-exec "$(go env GOROOT)/lib/wasm/wasm_exec.js" \
-            -solid-wasm "$WASM" \
+            -solid-wasm "$RUNNER_TEMP/solid.wasm" \
             -n "$PLAY_RUNS" -edits "$PLAY_EDITS" \
             -commit "$(git rev-parse --short HEAD)" \
             -json "$RUNNER_TEMP/playground.json"
