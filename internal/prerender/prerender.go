@@ -187,8 +187,9 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	return rep, write(o, s, results, &rep)
 }
 
-// localWarnings warns of the pages whose content has address, where they were
-// rendered: once for the same place of many pages, naming the first.
+// localWarnings warns of the pages that have address, where they were
+// rendered, in their title or content: once for each kind of place, naming
+// the first page.
 func localWarnings(results []crawled, address *regexp.Regexp) []string {
 	type found struct {
 		page, html string
@@ -213,7 +214,7 @@ func localWarnings(results []crawled, address *regexp.Regexp) []string {
 		if f.more > 0 {
 			pages += fmt.Sprintf(" (and %d more)", f.more)
 		}
-		warnings = append(warnings, fmt.Sprintf("prerender: %s: wrote %s, which has the address the page was rendered at: write your site's there, or work it out when the visitor acts, as in the click handler", pages, f.html))
+		warnings = append(warnings, fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", pages, f.html))
 	}
 	return warnings
 }

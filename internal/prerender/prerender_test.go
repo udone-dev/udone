@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -301,33 +302,68 @@ func TestRun_OwnFile(t *testing.T) {
 	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file of the app's own, which is kept, so the page is not rendered`}, rep.Warnings)
 }
 
-// TestLocalWarnings warns once of a share link that every page has, though
-// its URL and text name the page, and apart of what one page has.
+// TestLocalWarnings warns once of each place that every page has, though
+// what is there names the page.
 func TestLocalWarnings(t *testing.T) {
-	page := func(p, content string) crawled {
-		share := `<a href="https://x.com/intent/post?text=` + p[1:] + `&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2F` + p[1:] + `">Share</a>`
-		return crawled{path: p, result: pageResult{rendered: rendered{Mounts: map[string]string{"root": content + share}}}}
+	tests := map[string]struct {
+		content string // with PAGE for the page's name
+		want    []string
+	}{
+		"a link whose text is its address": {
+			content: `<a href="http://127.0.0.1:5000/PAGE">http://127.0.0.1:5000/PAGE</a>`,
+			want:    []string{`<a href="http://127.0.0.1:5000/a">`, `<a>http://127.0.0.1:5000/a`},
+		},
+		"share links": {
+			content: `<a href="https://x.com/post?text=PAGE&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2FPAGE">X</a><a href="https://facebook.com/PAGE?u=http%3A%2F%2F127.0.0.1%3A5000%2FPAGE">Facebook</a>`,
+			want:    []string{`<a href="https://x.com/post?text=a&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fa">`, `<a href="https://facebook.com/a?u=http%3A%2F%2F127.0.0.1%3A5000%2Fa">`},
+		},
+		"another attribute that names the page": {
+			content: `<p data-page="/PAGE">At http://127.0.0.1:5000/PAGE</p>`,
+			want:    []string{`<p>At http://127.0.0.1:5000/a`},
+		},
+		"an attribute that starts with the title": {
+			content: `<p data-text="PAGE http://127.0.0.1:5000/PAGE"></p>`,
+			want:    []string{`<p data-text="a http://127.0.0.1:5000/a">`},
+		},
+		"three images of a srcset": {
+			content: `<img srcset="http://127.0.0.1:5000/PAGE1 1x, http://127.0.0.1:5000/PAGE2 2x, http://127.0.0.1:5000/PAGE3 3x">`,
+			want:    []string{`<img srcset="http://127.0.0.1:5000/a1 1x, http://127.0.0.1:5000/a2 2x, http://127.0.0.1:5000/a…">`},
+		},
+		"JSON in an attribute": {
+			content: `<div data-props="{&quot;page&quot;:&quot;PAGE&quot;,&quot;url&quot;:&quot;http://127.0.0.1:5000/PAGE&quot;}"></div>`,
+			want:    []string{`<div data-props="…&quot;page&quot;:&quot;a&quot;,&quot;url&quot;:&quot;http://127.0.0.1:5000/a&quot;}">`},
+		},
 	}
-	const advice = `, which has the address the page was rendered at: write your site's there, or work it out when the visitor acts, as in the click handler`
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var results []crawled
+			for _, p := range []string{"a", "b", "c"} {
+				content := strings.ReplaceAll(tt.content, "PAGE", p)
+				results = append(results, crawled{path: "/" + p, result: pageResult{rendered: rendered{Mounts: map[string]string{"root": content}}}})
+			}
+			var want []string
+			for _, place := range tt.want {
+				want = append(want, "prerender: /a (and 2 more): has the address the page was rendered at, in "+place+": write your site's there, or work it out when the visitor acts, as in the click handler")
+			}
 
-	got := localWarnings([]crawled{page("/a", ""), page("/b", "<p>http://127.0.0.1:5000/b</p>"), page("/c", "")}, localAddress("127.0.0.1:5000"))
-
-	assert.Equal(t, []string{
-		`prerender: /a (and 2 more): wrote <a href="https://x.com/intent/post?text=a&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fa">` + advice,
-		`prerender: /b: wrote <p>http://127.0.0.1:5000/b` + advice,
-	}, got)
+			assert.Equal(t, want, localWarnings(results, localAddress("127.0.0.1:5000")))
+		})
+	}
 }
 
-// TestRun_Address renders two pages in a browser with a share link of each and
-// a mention of another local address, and warns once, of the first alone.
+// TestRun_Address renders two pages in a browser with a share link of each, a
+// footer link whose text is its own address, and a mention of another local
+// address, and warns once of each place but the last.
 func TestRun_Address(t *testing.T) {
 	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
 	const main = `const share = document.createElement("a");
 share.href = "https://x.com/intent/post?" + new URLSearchParams({ text: document.title, url: location.href });
 share.textContent = "Share";
+const footer = document.createElement("a");
+footer.href = footer.textContent = location.href;
 const note = document.createElement("p");
 note.textContent = "udone dev serves http://127.0.0.1:5199/";
-document.getElementById("root").append(share, note);
+document.getElementById("root").append(share, note, footer);
 `
 	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
 
@@ -335,9 +371,14 @@ document.getElementById("root").append(share, note);
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, rep.Rendered)
-	require.Len(t, rep.Warnings, 1)
-	t.Log(rep.Warnings[0])
-	assert.Regexp(t, `^prerender: / \(and 1 more\): wrote <a href="https://x\.com/intent/post\?text=Shop&amp;url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2F">, which has the address the page was rendered at: `, rep.Warnings[0])
+	require.Len(t, rep.Warnings, 3)
+	for i, place := range []string{
+		`<a href="https://x\.com/intent/post\?text=Shop&amp;url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2F">`,
+		`<a href="http://127\.0\.0\.1:\d+/">`,
+		`<a>http://127\.0\.0\.1:\d+/`,
+	} {
+		assert.Regexp(t, `^prerender: / \(and 1 more\): has the address the page was rendered at, in `+place+`: write your site's there`, rep.Warnings[i])
+	}
 	about, err := os.ReadFile(filepath.Join(dir, "about", "index.html"))
 	require.NoError(t, err)
 	assert.Regexp(t, `url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fabout">Share</a>`, string(about), "the content is still written")

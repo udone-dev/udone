@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // pageLink is the path of the page a link of the app at the URL at, an
@@ -118,10 +119,10 @@ var (
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
 	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
-	// A tag, and one cut off in the value of an attribute, as the browser
-	// writes them.
-	openTag  = regexp.MustCompile(`^</?[a-zA-Z]` + tagAttrs + `>`)
-	openAttr = regexp.MustCompile(`^<([a-zA-Z][^\s>]*)(?:\s[^\s"=]+="[^"]*")*\s([^\s"=]+)="([^"]*)$`)
+	// A tag and its attributes, as the browser writes them: in double quotes.
+	writtenTag  = regexp.MustCompile(`(</?[a-zA-Z][^\s>]*)((?:[^">]|"[^"]*")*)>`)
+	writtenAttr = regexp.MustCompile(`\s([^\s"=]+)="([^"]*)"`)
+	urlSite     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\s]+`)
 	// A URL with a scheme, or one that a page anywhere resolves alike.
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
 )
@@ -193,12 +194,13 @@ func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	return dropped
 }
 
-// localPlace is where a page's content has the address it was rendered at.
+// localPlace is where a page has the address it was rendered at.
 type localPlace struct {
-	// kind is alike for the same place of another page, as a share link in
-	// the footer, whose URL and text name that page.
+	// kind is alike for the same place of another page: the element, with
+	// the attribute and the other site its URL is of, if any, but nothing
+	// that may name the page.
 	kind string
-	html string // the attribute in its element, or the text and the tag before it
+	html string // the attribute in its element, or the text after its tag, for a line
 }
 
 // local finds where the title and the content have address, where the page
@@ -209,44 +211,56 @@ func (r rendered) local(address *regexp.Regexp) []localPlace {
 		contents = append(contents, r.Mounts[id])
 	}
 	var places []localPlace
-	for _, content := range contents {
-		for _, m := range address.FindAllStringSubmatchIndex(content, -1) {
-			p := placeOf(content, m[2], m[3])
-			if !slices.ContainsFunc(places, func(q localPlace) bool { return q.kind == p.kind }) {
-				places = append(places, p)
-			}
+	seen := map[string]bool{}
+	add := func(kind, before, value, after string) {
+		m := address.FindStringSubmatchIndex(value)
+		if m == nil || seen[kind] {
+			return
 		}
+		seen[kind] = true
+		places = append(places, localPlace{kind: kind, html: oneLine(before + around(value, m[2], m[3]) + after)})
+	}
+	for _, content := range contents {
+		tag, text := "", 0 // the tag before the text, and where the text starts
+		for _, m := range writtenTag.FindAllStringSubmatchIndex(content, -1) {
+			add(tag, tag, content[text:m[0]], "")
+			name := content[m[2]:m[3]]
+			for _, a := range writtenAttr.FindAllStringSubmatch(content[m[4]:m[5]], -1) {
+				site := urlSite.FindString(a[2])
+				if address.MatchString(site) {
+					site = ""
+				}
+				open := name + " " + a[1] + `="`
+				add(open+site, open, a[2], `">`)
+			}
+			tag, text = name+">", m[1]
+		}
+		add(tag, tag, content[text:], "")
 	}
 	return places
 }
 
-// placeOf is the place of content[start:end], in HTML as the browser writes
-// it: attributes in double quotes.
-func placeOf(content string, start, end int) localPlace {
-	before, after := content[max(0, strings.LastIndex(content[:start], "<")):start], content[end:]
-	address := content[start:end]
-	if m := openAttr.FindStringSubmatch(before); m != nil {
-		open := "<" + m[1] + " " + m[2] + `="`
-		value, _, _ := strings.Cut(after, `"`)
-		// The query of a share link may have the page's title before its URL.
-		target, _, _ := strings.Cut(m[3], "?")
-		return localPlace{kind: open + target, html: open + around(m[3], address, value) + `">`}
-	}
-	text, _, _ := strings.Cut(after, "<")
-	tag := openTag.FindString(before)
-	return localPlace{kind: tag, html: tag + around(before[len(tag):], address, text)}
-}
-
-// around is address with some of what is before and after it, on one line.
-func around(before, address, after string) string {
+// around is s[start:end] with some of what is before and after it.
+func around(s string, start, end int) string {
 	const most = 60 // bytes on each side
+	before, after := s[:start], s[end:]
 	if len(before) > most {
 		before = "…" + strings.ToValidUTF8(before[len(before)-most:], "")
 	}
 	if len(after) > most {
 		after = strings.ToValidUTF8(after[:most], "") + "…"
 	}
-	return strings.Join(strings.Fields(before+address+after), " ")
+	return before + s[start:end] + after
+}
+
+// oneLine is s for a terminal: on one line, without control characters.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(s), " "))
 }
 
 // write is the HTML of the page depth directories below the output: the
