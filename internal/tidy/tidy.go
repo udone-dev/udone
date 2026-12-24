@@ -168,7 +168,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 		}
 		packages, resolved, err := r.Resolve(ctx, updated.Reqs(), lock, false)
 		if err != nil {
-			return Result{}, err
+			return Result{}, explainUnknown(err, appDir, locals, walked)
 		}
 		result.Lock = resolved
 		versions := versionsByName(packages)
