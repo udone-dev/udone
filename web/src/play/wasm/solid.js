@@ -138,7 +138,6 @@ export async function startSolid(module) {
       put(count, 0);
       return put(size, 0);
     },
-    environ_get: () => OK,
   };
 
   const imports = { env: { memory } };
