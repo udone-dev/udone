@@ -1,7 +1,7 @@
-// Package experiment reads which experiments an app turns on, as Go's
-// GOEXPERIMENT does: "udone": {"experiments": ["name"]} in its package.json.
-// udone has none now, so it only says what to do about a name; naming one
-// udone does not know is only worth a warning.
+// Package experiment says what to do about each name an app lists in
+// "udone": {"experiments": ["name"]} of its package.json, which turned on an
+// experiment by its name, as Go's GOEXPERIMENT does. udone has none now, and
+// a name is only worth a warning.
 package experiment
 
 import "fmt"
@@ -11,7 +11,7 @@ import "fmt"
 func retired() map[string]string {
 	return map[string]string{
 		"packages":  "since udone 0.6.0, which does it for every app: remove it",
-		"prerender": `since udone 0.8.0: remove it, and set "prerender" in "udone" to true, or to a list of pages to add to those the app's links reach`,
+		"prerender": `since udone 0.8.0: remove it; "prerender" in "udone" turns it on now: true, or a list of pages to add to those the app's links reach`,
 	}
 }
 

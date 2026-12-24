@@ -36,8 +36,8 @@ export default function Prerendering() {
         <CodeBlock code={turnOn} label="package.json" />
       </div>
       <p>
-        In udone 0.7.0 and before, prerendering is an experiment, turned on by its name; an app that
-        lists pages, as below, needs the name too. Later versions still take it, with a warning.
+        In udone 0.7.0 and before, prerendering is an experiment, turned on by its name. Later
+        versions still take the name, with a warning.
       </p>
       <CodeBlock code={turnOnBefore} label="package.json, udone 0.7.0" />
 
@@ -55,6 +55,10 @@ export default function Prerendering() {
         <code>udone.prerender</code>:
       </p>
       <CodeBlock code={unlinked} label="package.json" />
+      <p>
+        In udone 0.7.0 and before, a list alone does nothing: add{" "}
+        <code>"experiments": ["prerender"]</code> too.
+      </p>
       <p data-since="0.8.0">
         A list turns prerendering on, as <code>true</code> does, and adds to the pages the links
         reach. In React Router's <code>prerender</code>, the list is every page.

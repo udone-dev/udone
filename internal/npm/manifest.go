@@ -31,8 +31,8 @@ type Manifest struct {
 		CompilerOptions json.RawMessage `json:"compilerOptions"`
 		Tsconfig        json.RawMessage `json:"tsconfig"`
 
-		// Experiments are the names of the experiments the app turns on;
-		// package experiment reads them.
+		// Experiments are the names of the experiments the app turns on:
+		// package experiment warns of them, and Prerenders reads its own.
 		Experiments []string `json:"experiments"`
 		// Prerender is nil if package.json does not say: see Prerenders.
 		Prerender *prerender `json:"prerender"`
@@ -61,17 +61,23 @@ func (p *prerender) UnmarshalJSON(content []byte) error {
 		for _, page := range v {
 			s, ok := page.(string)
 			if !ok {
-				return badPrerender(content)
+				return badPrerender("lists", page)
 			}
 			p.pages = append(p.pages, s)
 		}
 		return nil
 	}
-	return badPrerender(content)
+	return badPrerender("is", value)
 }
 
-func badPrerender(content []byte) error {
-	return fmt.Errorf(`udone.prerender is %s: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`, content)
+// badPrerender is the error for value, on one line however package.json
+// writes it: what udone.prerender is, or lists.
+func badPrerender(verb string, value any) error {
+	written, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(`udone.prerender %s %s: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`, verb, written)
 }
 
 // Prerenders reports whether build writes each page's first render into its
