@@ -135,3 +135,13 @@ func extract(archive io.Reader) ([]byte, error) {
 		}
 	}
 }
+
+// DownloadForBrowser gives the compiler with its memory a plain one: a shared
+// one needs a page that is isolated from other origins.
+func DownloadForBrowser(ctx context.Context) ([]byte, error) {
+	module, err := download(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return unshared(module), nil
+}

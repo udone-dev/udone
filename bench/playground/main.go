@@ -36,7 +36,7 @@ type config struct {
 	wasmPath      string
 	wasmExecPath  string
 	solidWasmPath string
-	wasiPath      string
+	solidHostPath string
 	chromePath    string
 	runs          int
 	edits         int
@@ -94,7 +94,7 @@ func main() {
 	flag.StringVar(&cfg.wasmPath, "wasm", "web/src/play/wasm/udone.wasm", "path to udone.wasm")
 	flag.StringVar(&cfg.wasmExecPath, "wasm-exec", "web/src/play/wasm/wasm_exec.js", "path to wasm_exec.js")
 	flag.StringVar(&cfg.solidWasmPath, "solid-wasm", "web/src/play/wasm/solid.wasm", "path to solid.wasm")
-	flag.StringVar(&cfg.wasiPath, "wasi", "web/src/play/wasm/wasi.js", "path to wasi.js")
+	flag.StringVar(&cfg.solidHostPath, "solid-host", "web/src/play/wasm/solid.js", "path to solid.js")
 	flag.StringVar(&cfg.chromePath, "chrome", browser.DefaultPath(), "path to Chrome")
 	flag.IntVar(&cfg.runs, "n", 3, "runs per engine")
 	flag.IntVar(&cfg.edits, "edits", 5, "live edits per run")
@@ -288,7 +288,7 @@ func newHandler(cfg config) http.Handler {
 	mux.HandleFunc("/udone/wasm/udone.wasm", serveFile(cfg.wasmPath, "application/wasm"))
 	mux.HandleFunc("/udone/wasm/wasm_exec.js", serveFile(cfg.wasmExecPath, "text/javascript; charset=utf-8"))
 	mux.HandleFunc("/udone/wasm/solid.wasm", serveFile(cfg.solidWasmPath, "application/wasm"))
-	mux.HandleFunc("/udone/wasm/wasi.js", serveFile(cfg.wasiPath, "text/javascript; charset=utf-8"))
+	mux.HandleFunc("/udone/wasm/solid.js", serveFile(cfg.solidHostPath, "text/javascript; charset=utf-8"))
 	mux.HandleFunc("/udone/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
