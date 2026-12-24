@@ -27,11 +27,13 @@ const watchScript = `(() => {
   Object.defineProperty(document, "prerendering", { value: true });
   addEventListener("error", (e) => { w.errors.push(String((e.error && e.error.stack) || e.message)); });
   addEventListener("unhandledrejection", (e) => { w.errors.push("unhandled rejection: " + String((e.reason && e.reason.stack) || e.reason)); });
-  document.addEventListener("readystatechange", () => {
+  const take = () => {
     if (w.built) return;
     const { lang, dir } = document.documentElement;
     w.built = { lang, dir, own: new Set(document.head.querySelectorAll("*")), tags: [...document.head.querySelectorAll("meta, link")].map((el) => ({ el, html: el.outerHTML })) };
-  });
+  };
+  document.addEventListener("readystatechange", take);
+  if (document.readyState !== "loading") take(); // late: the page has no script, so its head is as built
   new MutationObserver(() => { w.changed = performance.now(); })
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 })()`
