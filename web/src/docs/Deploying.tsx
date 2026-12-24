@@ -222,6 +222,16 @@ export default function Deploying() {
         <code>index.html</code>; a returning visitor then fetches <code>index.html</code> alone.
       </p>
       <CodeBlock code={cache} label="Header for hashed files" />
+      <p>
+        Send it only with a file that is there. While a deploy spreads over a host's network, some
+        servers can answer for a new file with a 404 or with <code>index.html</code>, and a browser
+        that is told to keep that for a year shows a broken page until the file's URL changes. On
+        Cloudflare Workers a rule in <code>_headers</code> applies to a missing file too, so leave
+        these files with the default there, which asks each time whether they have changed. In
+        nginx, <code>add_header</code> without <code>always</code> leaves a 404 alone; answer a
+        missing file with a 404, not with <code>index.html</code>, wherever you send the header:
+        below <code>/src/</code> as well as <code>/udone/</code>.
+      </p>
       <p data-since="0.8.0">
         When <code>build</code> has split an app with much lazy code, its files name one another
         through the import map in <code>index.html</code>, so a deploy that changes one module
@@ -345,8 +355,8 @@ export default function Deploying() {
       <CodeBlock code={workers} label="Shell" />
       <p>
         Workers serves assets from the global network with <code>Cache-Control: max-age=0,
-          must-revalidate</code> and an <code>ETag</code> on each file; override it per path in{" "}
-        <code>_headers</code>. A Worker with only <code>assets</code> needs no script.
+          must-revalidate</code> and an <code>ETag</code> on each file; <code>_headers</code>{" "}
+        overrides it per path, with <a href="#caching">a risk for hashed files</a>. A Worker with only <code>assets</code> needs no script.
       </p>
 
       <h2>Cloudflare Pages</h2>

@@ -1,20 +1,20 @@
 {
   "version": "5",
   "specifiers": {
-    "npm:@types/react-dom@19": "19.3.0_@types+react@19.3.3",
-    "npm:@types/react@19": "19.3.3",
-    "npm:react-dom@^19.3.1": "19.3.1_react@19.3.1",
+    "npm:@types/react-dom@19": "19.3.0",
+    "npm:@types/react@19": "19.3.4",
+    "npm:react-dom@^19.3.1": "19.3.1",
     "npm:react@^19.3.1": "19.3.1"
   },
   "npm": {
-    "@types/react-dom@19.3.0_@types+react@19.3.3": {
+    "@types/react-dom@19.3.0": {
       "integrity": "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==",
       "dependencies": [
         "@types/react"
       ]
     },
-    "@types/react@19.3.3": {
-      "integrity": "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==",
+    "@types/react@19.3.4": {
+      "integrity": "sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==",
       "dependencies": [
         "csstype"
       ]
@@ -22,7 +22,7 @@
     "csstype@3.2.4": {
       "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="
     },
-    "react-dom@19.3.1_react@19.3.1": {
+    "react-dom@19.3.1": {
       "integrity": "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==",
       "dependencies": [
         "react",
