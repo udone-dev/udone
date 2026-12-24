@@ -43,6 +43,14 @@ export default function Experiments() {
       </p>
       <CodeBlock code={unlinked} label="package.json" />
       <p data-since="0.8.0">
+        A page is rendered at the address your link or list has, <code>/about</code> or{" "}
+        <code>/about/</code>, and written to the same file. Many hosts, as Cloudflare, Netlify and
+        GitHub Pages, serve that file at <code>/about/</code> and redirect <code>/about</code>{" "}
+        there, so link to <code>/about/</code> for the page to be written with the address its
+        visitors see; it saves them the redirect too. Where the app has both,{" "}
+        <code>/about/</code> is written.
+      </p>
+      <p data-since="0.8.0">
         <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a
         path with no file with; Cloudflare Workers does with{" "}
         <code>"not_found_handling": "404-page"</code>. Cloudflare Pages then no longer answers

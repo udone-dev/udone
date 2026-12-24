@@ -178,6 +178,30 @@ createRoot(document.getElementById("root")!).render(
 	})
 }
 
+// TestBuild_Prerender_TrailingSlash builds an app that shows the address of
+// its page, with a link to that page: it is rendered at the address the link
+// has, which is where a host that serves en/index.html at /en/ shows it if the
+// link is to /en/, and where a router that knows only /en finds it if not.
+func TestBuild_Prerender_TrailingSlash(t *testing.T) {
+	for _, link := range []string{"/en", "/en/"} {
+		t.Run(link, func(t *testing.T) {
+			main := `import { createRoot } from "react-dom/client";
+
+const link = ` + strconvQuote(t, link) + `;
+createRoot(document.getElementById("root")!).render(
+  location.pathname === "/" ? <a href={link}>English</a> : location.pathname === link ? <h1>{location.pathname}</h1> : null,
+);
+`
+
+			out := buildPrerendered(t, "react", main)
+
+			page, err := os.ReadFile(filepath.Join(out, "en", "index.html"))
+			require.NoError(t, err)
+			assert.Contains(t, string(page), "<h1>"+link+"</h1>")
+		})
+	}
+}
+
 // listPages lists pages in the udone.prerender of app's package.json.
 func listPages(t *testing.T, app string, pages ...string) {
 	t.Helper()

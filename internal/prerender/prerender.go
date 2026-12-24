@@ -196,7 +196,10 @@ type crawled struct {
 // page's links are followed as soon as it is rendered, so a slow page holds
 // up no other. A link to a file of app's below dir, the output, that is not
 // index.html is not a page. Links are read against at, the URL the app is served at (see
-// pageLink). The results are in the order of their paths.
+// pageLink). Where the app links to both /en and /en/, which are one file, both
+// are rendered, so that the outcome does not hang on which was found first, and
+// the result is that of /en/, where hosts serve en/index.html. The results are
+// in the order of their paths.
 func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
 	var queue []string
@@ -244,6 +247,13 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 			}
 		}
 	}
+	slashed := map[string]bool{} // the pages rendered with a trailing slash, without it
+	for _, c := range results {
+		if p, ok := strings.CutSuffix(c.path, "/"); ok {
+			slashed[p] = true
+		}
+	}
+	results = slices.DeleteFunc(results, func(c crawled) bool { return slashed[c.path] })
 	slices.SortFunc(results, func(a, b crawled) int { return strings.Compare(a.path, b.path) })
 	var warnings []string
 	if cut {

@@ -58,7 +58,7 @@ func TestCrawl(t *testing.T) {
 	f := &fakeSite{links: map[string][]string{
 		"/":          {testOrigin + "/about", testOrigin + "/about#team", "https://example.com/", testOrigin + "/logo.svg", testOrigin + "/notes.html", "mailto:a@example.com"},
 		"/about":     {testOrigin + "/", testOrigin + "/team/", testOrigin + "/broken"},
-		"/team":      {testOrigin + "/team/ann"},
+		"/team/":     {testOrigin + "/team/ann"},
 		"/team/ann":  nil,
 		"/404":       nil,
 		"/unlinked":  nil,
@@ -67,7 +67,7 @@ func TestCrawl(t *testing.T) {
 
 	results, warnings := crawl(t.Context(), []string{"/", "/404"}, 10, f.render, testOrigin, os.DirFS(dir), dir)
 
-	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
+	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team/", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
 	assert.Empty(t, warnings)
 	assert.Len(t, f.rendered, 6, "each page once")
 	for _, c := range results {
@@ -76,6 +76,28 @@ func TestCrawl(t *testing.T) {
 		} else {
 			assert.NoError(t, c.err, c.path)
 		}
+	}
+}
+
+// TestCrawl_BothForms renders a page the app links to with and without a
+// trailing slash at both, whichever is found first, and keeps the one with it.
+func TestCrawl_BothForms(t *testing.T) {
+	f := &fakeSite{links: map[string][]string{
+		"/":      {testOrigin + "/en", testOrigin + "/en-us", testOrigin + "/ja/"},
+		"/en":    {testOrigin + "/en/a"},
+		"/en-us": {testOrigin + "/en/"},
+		"/en/":   {testOrigin + "/en/b"},
+		"/en/a":  nil,
+		"/en/b":  nil,
+		"/ja/":   {testOrigin + "/ja"},
+	}}
+
+	results, warnings := crawl(t.Context(), []string{"/"}, 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Equal(t, []string{"/", "/en-us", "/en/", "/en/a", "/en/b", "/ja/"}, paths(results), "the links of both are followed")
+	assert.Empty(t, warnings)
+	for _, c := range results {
+		assert.NoError(t, c.err, "%s: the error of /ja goes with it", c.path)
 	}
 }
 
@@ -153,6 +175,7 @@ func TestSite(t *testing.T) {
 		"the root":              {path: "/", document: true, status: 200, body: shell, contentType: "text/html; charset=utf-8"},
 		"index.html":            {path: "/index.html", document: true, status: 200, body: shell},
 		"a page":                {path: "/about", document: true, status: 200, body: `<script type="module" src="../src/main.1a2b3c4d.js"></script>`},
+		"a page, with a slash":  {path: "/about/", document: true, status: 200, body: `<script type="module" src="../src/main.1a2b3c4d.js"></script>`},
 		"a nested page":         {path: "/docs/start", document: true, status: 200, body: `<script type="module" src="../../src/main.1a2b3c4d.js"></script>`},
 		"a script":              {path: "/src/main.1a2b3c4d.js", status: 200, body: "console.log(1)", contentType: "text/javascript; charset=utf-8"},
 		"a style sheet":         {path: "/src/style.css", status: 200, body: "a{}", contentType: "text/css; charset=utf-8"},

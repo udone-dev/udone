@@ -45,26 +45,35 @@ func within(s, root string) (string, bool) {
 	return p, true
 }
 
-// pagePath is p as udone renders it: absolute, cleaned, without a trailing
-// slash or index.html. A path whose last part has an extension other than
-// .html is a file's, not a page's.
+// pagePath is p as udone renders it: absolute, cleaned and without index.html,
+// which is /en/ for /en/index.html. It ends in a slash if p does, as the app
+// may read its address: /en and /en/ are written to one file, but only the
+// app's links say which it is made for, and a router may know only /en. The
+// pages that are written to a file of their name, /404 and those in .html,
+// have none. A path whose last part has an extension other than .html is a
+// file's, not a page's.
 func pagePath(p string) (string, bool) {
 	if !strings.HasPrefix(p, "/") {
 		return "", false
 	}
+	slash := strings.HasSuffix(p, "/")
 	p = path.Clean(p)
 	if path.Base(p) == "index.html" {
-		p = path.Dir(p)
+		p, slash = path.Dir(p), true
 	}
-	if ext := path.Ext(p); ext != "" && ext != ".html" {
+	ext := path.Ext(p)
+	if ext != "" && ext != ".html" {
 		return "", false
+	}
+	if slash && ext == "" && p != "/" && p != "/404" {
+		p += "/"
 	}
 	return p, true
 }
 
 // outputFile is the file, relative to the output and slash-separated, that
 // holds the page at p, as pagePath gives it, where a static host looks for
-// it: index.html for /, about/index.html for /about, 404.html for /404, which
+// it: index.html for /, about/index.html for /about and /about/, 404.html for /404, which
 // a host answers a path that has no file with, and the file itself for a path
 // that ends in .html. Only the /404 at the top is that page: /posts/404 may
 // be a post. depth is how many directories below the output the file is.
@@ -75,7 +84,7 @@ func outputFile(p string) (file string, depth int, err error) {
 	if p == "/404" {
 		return "404.html", 0, nil
 	}
-	decoded, err := url.PathUnescape(p)
+	decoded, err := url.PathUnescape(strings.TrimSuffix(p, "/"))
 	if err != nil {
 		return "", 0, err
 	}
