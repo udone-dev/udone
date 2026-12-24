@@ -37,6 +37,19 @@ func TestFindAlias(t *testing.T) {
 			files:     map[string]string{"deno.json": `{"imports": {"lib": "./lib.ts"}}`},
 			specifier: "library",
 		},
+		"the exact one of two as long": {
+			files:     map[string]string{"tsconfig.json": `{"compilerOptions": {"paths": {"@lib/*": ["./a/*"], "@lib/a": ["./b.ts"]}}}`},
+			specifier: "@lib/a",
+			want:      Alias{File: "tsconfig.json", Key: "@lib/a", Target: "./b.ts"},
+		},
+		"subpath of a file": {
+			files:     map[string]string{"tsconfig.json": `{"compilerOptions": {"paths": {"lib": ["./src/lib.ts"]}}}`},
+			specifier: "lib/foo",
+		},
+		"other than after the wildcard": {
+			files:     map[string]string{"tsconfig.json": `{"compilerOptions": {"paths": {"@acme/*.css": ["./styles/*.css"]}}}`},
+			specifier: "@acme/ui",
+		},
 		"a path for every import": {
 			files:     map[string]string{"tsconfig.json": `{"compilerOptions": {"paths": {"*": ["./types/*"]}}}`},
 			specifier: "nope",

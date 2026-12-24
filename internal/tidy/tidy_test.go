@@ -241,6 +241,20 @@ func TestTidy_UnknownPackage(t *testing.T) {
 			},
 			want: []string{`src/main.tsx:1 imports "@std/async/delay"`, `declare it in package.json as "@std/async": "jsr:^1.0.10"`},
 		},
+		"only mentioned before": {
+			files: map[string]string{
+				"src/a.ts":     `export const label = "nope";`,
+				"src/main.tsx": "import { label } from './a';\nconst b = await import('nope');\nimport \"nope\"; console.log(label, b);",
+			},
+			want: []string{`src/main.tsx:2 imports "nope"`},
+		},
+		"an alias of another import of the name": {
+			files: map[string]string{
+				"src/main.tsx": `import "@lib/a"; import "@lib/a/b";`,
+				"deno.json":    `{"imports": {"@lib/a/": "./a/"}}`,
+			},
+			want: []string{`src/main.tsx:1 imports "@lib/a/b"`, `deno.json maps "@lib/a/" to "./a/"`},
+		},
 		"another name for a package": {
 			files: map[string]string{
 				"src/main.tsx": `import "short";`,

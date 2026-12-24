@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -27,13 +28,25 @@ func explainUnknown(err error, appDir string, locals []localpkg.Package, walked 
 		return err
 	}
 	specifiers := slices.Sorted(maps.Keys(walked.Imports))
-	first := slices.IndexFunc(specifiers, func(s string) bool { return importmap.PackageName(s) == unknown.Name })
-	if first < 0 {
+	first := "" // of the package's specifiers
+	var alias compat.Alias
+	aliased := false
+	for _, s := range specifiers {
+		if importmap.PackageName(s) != unknown.Name {
+			continue
+		}
+		if first == "" {
+			first = s
+		}
+		if alias, aliased = compat.FindAlias(appDir, s); aliased {
+			break
+		}
+	}
+	if first == "" {
 		return err // a dependency of a package, or one only package.json names
 	}
-	alias, ok := compat.FindAlias(appDir, specifiers[first])
-	if !ok {
-		err = fmt.Errorf("%s: %w", importOf(appDir, locals, walked, specifiers[first]), err)
+	if !aliased {
+		err = fmt.Errorf("%s: %w", importOf(appDir, locals, walked, first), err)
 		if configs, globErr := filepath.Glob(filepath.Join(appDir, "vite.config.*")); globErr == nil && len(configs) > 0 {
 			err = fmt.Errorf("%w\nif it is an alias of %s, which udone does not read, %s", err, filepath.Base(configs[0]), insteadOfAlias)
 		}
@@ -45,29 +58,48 @@ func explainUnknown(err error, appDir string, locals []localpkg.Package, walked 
 			imports = append(imports, importOf(appDir, locals, walked, s))
 		}
 	}
-	instead := insteadOfAlias
-	if !alias.Local() {
-		instead = "declare the package in package.json and import it by its own name"
-		if inRange, ok := strings.CutPrefix(alias.Target, "jsr:"+alias.Key+"@"); ok {
-			instead = fmt.Sprintf(`declare it in package.json as "%s": "jsr:%s"`, alias.Key, inRange)
-		}
-	}
 	return fmt.Errorf("%s\nnpm has no package %s: %s maps \"%s\" to \"%s\", which udone does not read; %s",
-		strings.Join(imports, "\n"), unknown.Name, alias.File, alias.Key, alias.Target, instead)
+		strings.Join(imports, "\n"), unknown.Name, alias.File, alias.Key, alias.Target, insteadOf(alias))
 }
 
-// importOf names the import of specifier and the first line that has it, in
-// the files walked.
+// jsrTarget matches what deno.json maps a name to if it is JSR's: the
+// package, its range and the subpath.
+var jsrTarget = regexp.MustCompile(`^jsr:/?(@[^/@]+/[^/@]+)(?:@([^/]*))?(/.*)?$`)
+
+// insteadOf is what to do instead of importing through alias.
+func insteadOf(alias compat.Alias) string {
+	if m := jsrTarget.FindStringSubmatch(alias.Target); m != nil {
+		name, inRange, module := m[1], m[2], strings.TrimSuffix(m[1]+m[3], "/")
+		if inRange == "" {
+			inRange = "*"
+		}
+		instead := fmt.Sprintf(`declare it in package.json as "%s": "jsr:%s"`, name, inRange)
+		if module != strings.TrimSuffix(alias.Key, "/") {
+			instead += fmt.Sprintf(` and import it as "%s"`, module)
+		}
+		return instead
+	}
+	switch {
+	case strings.HasPrefix(alias.Target, "npm:"):
+		return "declare the package in package.json and import it by its own name"
+	case strings.Contains(alias.Target, "://"):
+		return "import the package from npm or JSR instead, declared in package.json"
+	}
+	return insteadOfAlias
+}
+
+// importOf names the import of specifier and the first line that looks like
+// it, in the files walked.
 func importOf(appDir string, locals []localpkg.Package, walked *importmap.App, specifier string) string {
+	quoted := regexp.QuoteMeta(specifier)
+	statement := regexp.MustCompile(`\b(?:from|import(?:\s*\(|\s+url\()?)\s*(?:"` + quoted + `"|'` + quoted + `')`)
 	for _, name := range slices.Sorted(maps.Keys(walked.Files)) {
 		content, err := os.ReadFile(compat.File(appDir, locals, name))
 		if err != nil {
 			continue // only the place is lost
 		}
-		for _, quote := range []string{`"`, `'`} {
-			if at := bytes.Index(content, []byte(quote+specifier+quote)); at >= 0 {
-				return fmt.Sprintf(`%s:%d imports "%s"`, name, bytes.Count(content[:at], []byte("\n"))+1, specifier)
-			}
+		if at := statement.FindIndex(content); at != nil {
+			return fmt.Sprintf(`%s:%d imports "%s"`, name, bytes.Count(content[:at[1]], []byte("\n"))+1, specifier)
 		}
 	}
 	return fmt.Sprintf(`the app imports "%s"`, specifier)

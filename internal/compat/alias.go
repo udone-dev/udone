@@ -17,19 +17,20 @@ type Alias struct {
 
 // Matches reports whether specifier is imported through a.
 func (a Alias) Matches(specifier string) bool {
-	prefix, _, wildcard := strings.Cut(a.Key, "*")
+	prefix, suffix, wildcard := strings.Cut(a.Key, "*")
 	switch {
 	case prefix == "":
 		return false // every import, so it says nothing of this one
-	case wildcard || strings.HasSuffix(prefix, "/"):
-		return strings.HasPrefix(specifier, prefix)
+	case wildcard:
+		rest, ok := strings.CutPrefix(specifier, prefix)
+		return ok && strings.HasSuffix(rest, suffix)
+	case strings.HasSuffix(a.Key, "/"):
+		return strings.HasPrefix(specifier, a.Key)
+	case strings.HasPrefix(a.Target, "jsr:") || strings.HasPrefix(a.Target, "npm:"):
+		// Deno takes a package's subpaths through it too.
+		return specifier == a.Key || strings.HasPrefix(specifier, a.Key+"/")
 	}
-	return specifier == prefix || strings.HasPrefix(specifier, prefix+"/")
-}
-
-// Local reports whether a leads to a file, not to a package or a URL.
-func (a Alias) Local() bool {
-	return !strings.Contains(a.Target, ":")
+	return specifier == a.Key
 }
 
 // aliasFiles are where an app that comes from another tool may declare
@@ -41,7 +42,7 @@ var aliasFiles = []string{"deno.json", "deno.jsonc", "import_map.json", "tsconfi
 var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
 
 // FindAlias finds the alias that specifier is imported through, the longest
-// if several match. udone reads none of them: this is to say so. A file it
+// if several match, or the exact one of two as long. udone reads none of them: this is to say so. A file it
 // cannot read has none.
 func FindAlias(appDir, specifier string) (Alias, bool) {
 	var found Alias
@@ -59,18 +60,19 @@ func FindAlias(appDir, specifier string) (Alias, bool) {
 		if json.Unmarshal(trailingComma.ReplaceAll(withoutComments(content), []byte("$1")), &config) != nil {
 			continue
 		}
-		aliases := config.Imports
-		if aliases == nil {
-			aliases = map[string]string{}
+		var aliases []Alias
+		for key, target := range config.Imports {
+			aliases = append(aliases, Alias{File: name, Key: key, Target: target})
 		}
 		for key, targets := range config.CompilerOptions.Paths {
 			if len(targets) > 0 {
-				aliases[key] = targets[0]
+				aliases = append(aliases, Alias{File: name, Key: key, Target: targets[0]})
 			}
 		}
-		for key, target := range aliases {
-			a := Alias{File: name, Key: key, Target: target}
-			if a.Matches(specifier) && len(key) > len(found.Key) {
+		for _, a := range aliases {
+			longer := len(a.Key) > len(found.Key)
+			exact := len(a.Key) == len(found.Key) && a.Key == specifier && found.Key != specifier
+			if a.Matches(specifier) && (longer || exact) {
 				found = a
 			}
 		}
