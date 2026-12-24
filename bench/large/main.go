@@ -9,7 +9,7 @@
 // has none, and an "again" start keeps it. udone keeps nothing per app.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/large -udone ./udone -wasm solid.wasm
+//	go run ./bench/large -udone ./udone
 package main
 
 import (
@@ -32,20 +32,15 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 5, "starts per tool, size and kind")
 	sizes := flag.String("modules", "100,1000", "app sizes, in components, separated by commas")
 	commit := flag.String("commit", "", "revision of udone, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
-	if *bin == "" || *wasm == "" || *chrome == "" {
+	if *bin == "" || *chrome == "" {
 		flag.Usage()
 		os.Exit(2)
-	}
-	// udone takes the Solid compiler from UDONE_WASM, in every command run here.
-	if err := os.Setenv("UDONE_WASM", *wasm); err != nil {
-		log.Fatal(err)
 	}
 	var modules []int
 	for _, f := range strings.Split(*sizes, ",") {

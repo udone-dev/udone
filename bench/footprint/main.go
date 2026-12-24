@@ -9,7 +9,7 @@
 // the scripts are counted, not run.
 //
 //	go build -o udone ./cmd/udone
-//	go run ./bench/footprint -udone ./udone -wasm solid.wasm
+//	go run ./bench/footprint -udone ./udone
 package main
 
 import (
@@ -32,24 +32,19 @@ import (
 
 func main() {
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
-	wasm := flag.String("wasm", "", "solid.wasm")
 	commit := flag.String("commit", "", "revision of udone, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
-	if *bin == "" || *wasm == "" {
+	if *bin == "" {
 		flag.Usage()
 		os.Exit(2)
-	}
-	// udone takes the Solid compiler from UDONE_WASM, in every command run here.
-	if err := os.Setenv("UDONE_WASM", *wasm); err != nil {
-		log.Fatal(err)
 	}
 	ctx := context.Background()
 	root, err := lab.Output(ctx, ".", "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		log.Fatal(err)
 	}
-	rep, err := run(ctx, root, *bin, *wasm)
+	rep, err := run(ctx, root, *bin)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -86,7 +81,7 @@ type report struct {
 	Versions []string `json:"versions"`
 }
 
-func run(ctx context.Context, root, bin, wasm string) (report, error) {
+func run(ctx context.Context, root, bin string) (report, error) {
 	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: lab.Machine()}
 	work, err := os.MkdirTemp("", "udone-footprint-*")
 	if err != nil {
@@ -100,13 +95,11 @@ func run(ctx context.Context, root, bin, wasm string) (report, error) {
 	}
 
 	u := tool{Name: "udone", InstallScripts: []string{}}
-	for _, f := range []string{bin, wasm} {
-		info, err := os.Stat(f)
-		if err != nil {
-			return rep, err
-		}
-		u.ToolBytes += info.Size()
+	info, err := os.Stat(bin)
+	if err != nil {
+		return rep, err
 	}
+	u.ToolBytes = info.Size()
 	if u.Packages, err = udonePackages(filepath.Join(udoneApp, "js.lock")); err != nil {
 		return rep, err
 	}
@@ -119,8 +112,7 @@ func run(ctx context.Context, root, bin, wasm string) (report, error) {
 	if err != nil {
 		return rep, err
 	}
-	info, err := os.Stat(node)
-	if err != nil {
+	if info, err = os.Stat(node); err != nil {
 		return rep, err
 	}
 	v.ToolBytes = info.Size()

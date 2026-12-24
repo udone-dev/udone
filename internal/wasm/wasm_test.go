@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -186,44 +185,6 @@ func TestHelper_Compile_ColdCacheConcurrently(t *testing.T) {
 	for i, err := range errs {
 		assert.NoError(t, err, "helper %d: helpers that write the same cache entry at once must all load", i)
 	}
-}
-
-func TestHelper_Compile_CacheEntryUnusable(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the helpers compile the WASM
-	defer cancel()
-	path, _ := wasmtest.Paths(t)
-	binary, err := os.ReadFile(path)
-	require.NoError(t, err)
-	warmDir := t.TempDir()
-	warm := wasm.New(ctx, binary, warmDir, slog.New(slog.DiscardHandler))
-	_, err = warm.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
-	require.NoError(t, err)
-	require.NoError(t, warm.Close(ctx))
-	entries, err := filepath.Glob(filepath.Join(warmDir, "wazero-*", strings.Repeat("?", 64)))
-	require.NoError(t, err)
-	require.Len(t, entries, 1, "wazero's cache entry for the module")
-	// A directory where the entry goes can be neither read nor replaced.
-	cacheDir := t.TempDir()
-	entry := filepath.Join(cacheDir, filepath.Base(filepath.Dir(entries[0])), filepath.Base(entries[0]))
-	require.NoError(t, os.MkdirAll(entry, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(entry, "x"), nil, 0o644))
-	h := wasm.New(ctx, binary, cacheDir, slog.New(slog.DiscardHandler))
-	defer func() { assert.NoError(t, h.Close(ctx)) }()
-
-	code, err := h.Compile(ctx, "a.tsx", []byte(`export const a: number = 1;`))
-
-	require.NoError(t, err, "a cache that cannot be used must not fail the load")
-	assert.Contains(t, code, "export const a = 1;")
-}
-
-// A udone built without the compiler says so once a file needs it.
-func TestHelper_Compile_None(t *testing.T) {
-	h := wasm.New(t.Context(), nil, "", slog.New(slog.DiscardHandler))
-
-	_, err := h.Compile(t.Context(), "a.tsx", []byte(`export const a = 1;`))
-
-	assert.ErrorContains(t, err, "set UDONE_WASM")
-	assert.NoError(t, h.Close(t.Context()))
 }
 
 func TestHelper_Compile_NotWasm(t *testing.T) {

@@ -17,7 +17,6 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/testrun"
 	"github.com/foalk-inc/udone/internal/wasm"
-	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -285,16 +284,6 @@ func TestCLI_BadBaseline(t *testing.T) {
 	assert.Equal(t, 2, cli([]string{"check", "-baseline", "wide", t.TempDir()}))
 }
 
-func TestSolidCompiler_Flag(t *testing.T) {
-	path := t.TempDir() + "/solid.wasm"
-	assert.NoError(t, os.WriteFile(path, []byte("wasm"), 0o644))
-
-	got, err := solidCompiler(path)
-
-	assert.NoError(t, err)
-	assert.Equal(t, []byte("wasm"), got)
-}
-
 // An app without Solid needs no Solid compiler: one that cannot run is not
 // even read.
 func TestBuild_WithoutSolid(t *testing.T) {
@@ -414,8 +403,6 @@ func TestLeftOutNote(t *testing.T) {
 // env, which an editor's udonels starts with, does not need the Tailwind
 // that the plugin runs: it works before tidy has pinned it.
 func TestRun_EnvWithoutTailwindPin(t *testing.T) {
-	binary, _ := wasmtest.Paths(t)
-	t.Setenv("UDONE_WASM", binary) // the release has it built in
 	app := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), []byte(`{"udone":{"plugins":["tailwind"]}}`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(app, "js.lock"), []byte(`{"version":"5"}`), 0o644))

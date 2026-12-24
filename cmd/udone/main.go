@@ -42,7 +42,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -100,10 +99,7 @@ var (
 	date    = ""
 )
 
-// The release build puts solid.wasm in embed/ (see embed/README.md).
 //
-//go:embed embed
-var embedded embed.FS
 
 // usage is udone's help: the commands in groups, the app's steps first, and
 // the flags they all take once.
@@ -157,7 +153,7 @@ Environment:
   UDONE_CACHE    the cache directory, where -cache is not given
   UDONE_VERSION  the release upgrade installs, in place of the latest
   UDONELS        the udonels that check and dev run, in place of udone's
-  UDONE_WASM     a solid.wasm to use in place of the built-in one,
+  UDONE_WASM     a Solid compiler to use in place of the one udone fetches,
                  for developing udone
 
 DIR is the app, the current directory by default. Flags come before it.
@@ -429,7 +425,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	}
 	if err := set.Parse(args[1:]); err != nil {
 		if strings.HasSuffix(err.Error(), "-wasm") {
-			return config{}, fmt.Errorf("%w: set UDONE_WASM to use another solid.wasm", err)
+			return config{}, fmt.Errorf("%w: set UDONE_WASM to use another Solid compiler", err)
 		}
 		return config{}, err
 	}
@@ -641,17 +637,19 @@ func dirArg(command string) string {
 	return "[DIR]"
 }
 
-// solidCompiler is the WASM at path, UDONE_WASM's, or else the one built in,
-// or nil where there is none: only an app with Solid needs it.
-func solidCompiler(path string) ([]byte, error) {
+// solidCompiler is the module at path, UDONE_WASM's, or else the compiler that
+// Solid publishes, which is fetched into cacheDir once an app needs it.
+func solidCompiler(ctx context.Context, path, cacheDir string, log *slog.Logger) (*wasm.Helper, error) {
 	if path != "" {
-		return os.ReadFile(path)
+		binary, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return wasm.New(ctx, binary, filepath.Join(cacheDir, "wazero"), log), nil
 	}
-	binary, err := embedded.ReadFile("embed/solid.wasm")
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	return binary, err
+	return wasm.NewPublished(ctx, cacheDir, func(version string) {
+		fmt.Fprintf(os.Stderr, "downloading the Solid compiler %s (about 2 MB, once)\n", version)
+	}, log), nil
 }
 
 func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
@@ -689,11 +687,10 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	// What the cache keeps of one app is named by its directory.
 	appSum := sha256.Sum256([]byte(appDir))
 	appKey := hex.EncodeToString(appSum[:8])
-	binary, err := solidCompiler(os.Getenv("UDONE_WASM"))
+	h, err := solidCompiler(ctx, os.Getenv("UDONE_WASM"), cacheDir, log)
 	if err != nil {
 		return err
 	}
-	h := wasm.New(ctx, binary, filepath.Join(cacheDir, "wazero"), log)
 	defer func() { err = errors.Join(err, h.Close(context.WithoutCancel(ctx))) }()
 	client := npm.NewClient(npm.Public, cfg.minAge, log)
 	client.UseSolidCompiler(h.Production())

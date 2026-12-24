@@ -252,14 +252,6 @@ type nodeAPIHost struct {
 	env      wazero.CompiledModule
 }
 
-// forNodeAPI reports whether module wants a host with Node-API.
-func forNodeAPI(module wazero.CompiledModule) bool {
-	return slices.ContainsFunc(module.ImportedFunctions(), func(f api.FunctionDefinition) bool {
-		from, _, _ := f.Import()
-		return from == "env"
-	})
-}
-
 // newNodeAPIHost readies runtime for instances of compiler. A function the
 // module imports that is not one here fails only if it is called.
 func newNodeAPIHost(ctx context.Context, runtime wazero.Runtime, compiler wazero.CompiledModule) (*nodeAPIHost, error) {

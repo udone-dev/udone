@@ -58,7 +58,6 @@ jobs:
       - name: Build udone
         run: |
           cargo +1.100 build --manifest-path internal/solid/Cargo.toml --locked --release --target wasm32-wasip1
-          cp target/wasm32-wasip1/release/solid.wasm cmd/udone/embed/
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
       # web/ and each demo are udone apps: build reads its js.lock and js.importmap.json,
       # and the pages load packages from the site itself.
