@@ -96,8 +96,8 @@ type bundled struct {
 	// import with a type, and what they name by new URL() or
 	// import.meta.resolve(). patterns are reach.Module's patterns of files.
 	refs, patterns []string
-	// chunks map the specifier of each chunk of a split bundle to its file,
-	// relative to the output, for the import map.
+	// chunks map the specifier of each file of a split bundle, the page's and
+	// the chunks', to its file, relative to the output, for the import map.
 	chunks map[string]string
 }
 
@@ -246,7 +246,7 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 				return nil, err
 			}
 			if !awaits {
-				if err := made.split(ctx, plan, options, plugin, workers, appDir, script); err != nil {
+				if err := made.split(ctx, plan, options, plugin, workers, appDir); err != nil {
 					return nil, err
 				}
 				made.entries[relEntries[0]] = made.script
