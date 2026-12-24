@@ -18,6 +18,17 @@ const output = `$ udone build
 prerendered 3 pages in 1.4s
 built /home/me/app/dist`;
 
+const visitor = `const activated = document.prerendering
+  ? new Promise<void>((resolve) =>
+      document.addEventListener("prerenderingchange", () => resolve(), { once: true }))
+  : Promise.resolve();
+
+export async function fetchMe() {
+  await activated;
+  const res = await fetch("/api/me");
+  return res.json();
+}`;
+
 export default function Experiments() {
   return (
     <>
@@ -78,6 +89,25 @@ export default function Experiments() {
         experiment, with a warning; the build does not fail.
       </p>
 
+      <section data-since="0.8.0">
+        <h3>Content that depends on the visitor</h3>
+        <p>
+          While <code>build</code> renders a page, <code>document.prerendering</code> is{" "}
+          <code>true</code>. Have requests for the visitor's own data wait until it is not:
+        </p>
+        <CodeBlock code={visitor} label="src/me.ts" />
+        <p>
+          Read it under <code>Loading</code> in Solid 2 or <code>Suspense</code> in React: the build
+          writes the fallback, since <code>prerenderingchange</code> never fires there, and a visitor
+          gets the real content. Data that everyone shares should not wait, so that it is in the HTML.
+        </p>
+        <p>
+          In browsers, the property tells of a page that Chrome prerenders before the visitor opens it,
+          where this code is right too; one without the property makes the request at once. That it is
+          true at build time is udone's extension of that meaning.
+        </p>
+      </section>
+
       <h2>Limits</h2>
       <ul>
         <li>
@@ -86,7 +116,8 @@ export default function Experiments() {
         </li>
         <li>
           The page is rendered once, 800 px wide, so content that depends on the visitor, date or
-          screen shows as it was at build time.
+          screen shows as it was at build time
+          <span data-since="0.8.0">, unless it waits for <code>document.prerendering</code></span>.
         </li>
         <li>Styles added by CSS-in-JS at run time are not written.</li>
       </ul>

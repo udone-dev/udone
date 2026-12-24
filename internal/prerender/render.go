@@ -16,9 +16,13 @@ import (
 // changed, the errors nothing caught, and, once the HTML is parsed and before
 // the app's module scripts run, the page's language and head as it was built:
 // its meta and link elements, and all of them, to tell those the app adds.
+// It also makes document.prerendering true, as in a page a browser prerenders,
+// so the app can keep what depends on the visitor out of the HTML: nobody
+// visits this page, so prerenderingchange never comes.
 const watchScript = `(() => {
   const w = { errors: [], changed: 0, built: null };
   Object.defineProperty(window, "__udonePrerender", { value: w });
+  Object.defineProperty(document, "prerendering", { value: true });
   addEventListener("error", (e) => { w.errors.push(String((e.error && e.error.stack) || e.message)); });
   addEventListener("unhandledrejection", (e) => { w.errors.push("unhandled rejection: " + String((e.reason && e.reason.stack) || e.reason)); });
   document.addEventListener("readystatechange", () => {

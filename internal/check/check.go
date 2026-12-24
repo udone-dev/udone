@@ -226,6 +226,13 @@ func envTypes() string {
 	b.WriteString("interface ImportMeta {\n" +
 		"\tglob(pattern: string | readonly string[], options: { eager: true; query: \"?raw\" | \"?url\"; import: \"default\" }): Record<string, string>;\n" +
 		"\tglob<T = unknown>(pattern: string | readonly string[], options: { eager: true; query?: \"?raw\" | \"?url\"; import?: string }): Record<string, T>;\n}\n")
+	// TypeScript's libs lack it, as Firefox and Safari do, so it may be
+	// undefined. Document inherits it, so that a declaration of Document's own,
+	// the app's or a later lib's, takes its place and need not be the same.
+	b.WriteString("interface UdonePrerendering {\n" +
+		"\t/** Whether the page is prerendered, by the browser or by `udone build`, and nobody sees it yet. Undefined in browsers without it. */\n" +
+		"\treadonly prerendering?: boolean;\n}\n" +
+		"interface Document extends UdonePrerendering {}\n")
 	return b.String()
 }
 

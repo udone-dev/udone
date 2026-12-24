@@ -310,6 +310,45 @@ export const x: string = logo + import.meta.env.MODE + styles.title;
 	assert.Empty(t, got.Errors)
 }
 
+// TestCheck_Prerendering checks that apps have the type of
+// document.prerendering, and that one that declares it itself keeps its own.
+func TestCheck_Prerendering(t *testing.T) {
+	tests := map[string]struct {
+		main string
+		want []string
+	}{
+		"in a condition": {
+			main: `export const wait: boolean = document.prerendering ? true : false;`,
+		},
+		"undefined in some browsers": {
+			main: `export const b: boolean = document.prerendering;`,
+			want: []string{"src/main.ts:1:14: Type 'boolean | undefined' is not assignable to type 'boolean'. Type 'undefined' is not assignable to type 'boolean'."},
+		},
+		"read-only": {
+			main: `document.prerendering = true;`,
+			want: []string{"src/main.ts:1:10: Cannot assign to 'prerendering' because it is a read-only property."},
+		},
+		"declared as the specification has it": {
+			main: `declare global { interface Document { readonly prerendering: boolean } }
+export const b: boolean = document.prerendering;`,
+		},
+		"declared optional": {
+			main: `declare global { interface Document { prerendering?: boolean } }
+export const b: boolean | undefined = document.prerendering;`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"src/main.ts": tt.main})
+
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir()})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.Errors)
+		})
+	}
+}
+
 func TestCheck_TestAPI(t *testing.T) {
 	app := apptest.App(t, map[string]string{
 		"src/a_test.ts": `import { test } from "udone:test";
