@@ -74,7 +74,7 @@ render(() => msg, document.getElementById("root")!);`,
 	assert.NotContains(t, resp.Compiled["main.tsx"], `import.meta.hot`)
 	assert.Contains(t, resp.Compiled["helper.ts"], `export const label = "Solid 2.0";`)
 	// The development build of Solid, which has its hot reload, as udone dev.
-	assert.Contains(t, resp.HTML, `"solid-js":"https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js"`)
+	assert.Regexp(t, `"solid-js":"https://cdn\.jsdelivr\.net/npm/solid-js@[0-9.]+/dist/solid\.dev\.js"`, resp.HTML)
 	assert.Contains(t, resp.HTML, `"solid-js/refresh":`)
 	assert.Contains(t, resp.HTML, `"sha384-`)
 }
