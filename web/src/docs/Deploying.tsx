@@ -229,7 +229,8 @@ export default function Deploying() {
         Cloudflare Workers a rule in <code>_headers</code> applies to a missing file too, so leave
         these files with the default there, which asks each time whether they have changed. In
         nginx, <code>add_header</code> without <code>always</code> leaves a 404 alone; answer a
-        missing file below <code>/udone/</code> with a 404, not with <code>index.html</code>.
+        missing file with a 404, not with <code>index.html</code>, wherever you send the header:
+        below <code>/src/</code> as well as <code>/udone/</code>.
       </p>
       <p data-since="0.7.0">
         When <code>build</code> has split an app with much lazy code, a tab that was open before a
