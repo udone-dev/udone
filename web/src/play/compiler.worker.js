@@ -1,10 +1,7 @@
-import { concatBytes, runWasi } from "./wasm/wasi.js";
-
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+import { SourceError, startSolid } from "./wasm/solid.js";
 
 let goReadyPromise = null;
-let solidModulePromise = null;
+let solidPromise = null;
 let latestId = 0;
 
 async function fetchWasmBytes(url) {
@@ -73,10 +70,10 @@ async function ensureGoWasm() {
   return goReadyPromise;
 }
 
-async function ensureSolidWasm() {
-  if (solidModulePromise) return solidModulePromise;
+async function ensureSolid() {
+  if (solidPromise) return solidPromise;
 
-  solidModulePromise = (async () => {
+  solidPromise = (async () => {
     postMessage({ type: "status", status: "loading-solid" });
     const url = new URL("./wasm/solid.wasm", import.meta.url);
     const res = await fetchWasmBytes(url);
@@ -88,15 +85,16 @@ async function ensureSolidWasm() {
       const buf = await res.arrayBuffer();
       mod = await WebAssembly.compile(buf);
     }
+    const compile = await startSolid(mod);
     postMessage({ type: "status", status: "ready" });
-    return mod;
+    return compile;
   })().catch((err) => {
-    solidModulePromise = null;
+    solidPromise = null;
     postMessage({ type: "status", status: "error", error: String((err && err.message) || err) });
     throw err;
   });
 
-  return solidModulePromise;
+  return solidPromise;
 }
 
 function isSolidSource(name) {
@@ -109,48 +107,16 @@ async function precompileSolid(files) {
     .sort(([a], [b]) => a.localeCompare(b));
   if (entries.length === 0) return {};
 
-  const mod = await ensureSolidWasm();
-  const chunks = [];
-  for (const [name, source] of entries) {
-    if (/[\t\r\n\0]/.test(name)) {
-      throw new Error(`Invalid filename for Solid compiler: ${JSON.stringify(name)}`);
-    }
-    const body = encoder.encode(source);
-    // For development, as the dev server compiles, with Solid's hot reload.
-    const header = encoder.encode(`${name}\t${body.length}\n`);
-    chunks.push(header, body);
-  }
-
-  const { code, stdout, stderr } = await runWasi(mod, ["solid", "serve"], concatBytes(chunks));
-  if (code !== 0) {
-    const msg = decoder.decode(stderr).trim() || `solid exited with code ${code}`;
-    throw new Error(msg);
-  }
-
+  const compile = await ensureSolid();
   const out = {};
-  let offset = 0;
-  for (const [name] of entries) {
-    const nl = stdout.indexOf(10, offset);
-    if (nl < 0) throw new Error(`Malformed solid response for ${name}`);
-    const header = decoder.decode(stdout.subarray(offset, nl));
-    const tab = header.indexOf("\t");
-    if (tab < 0) throw new Error(`Malformed solid header: ${header}`);
-    const status = header.slice(0, tab);
-    const len = Number.parseInt(header.slice(tab + 1), 10);
-    if (!Number.isFinite(len) || len < 0) {
-      throw new Error(`Invalid solid length: ${header}`);
+  for (const [name, source] of entries) {
+    try {
+      out[name] = compile(name, source);
+    } catch (err) {
+      // After a fault of its own the compiler is started anew.
+      if (!(err instanceof SourceError)) solidPromise = null;
+      throw new Error(`${name}: ${err.message}`);
     }
-    const bodyStart = nl + 1;
-    const bodyEnd = bodyStart + len;
-    if (bodyEnd > stdout.length) {
-      throw new Error(`Truncated solid response for ${name}`);
-    }
-    const body = decoder.decode(stdout.subarray(bodyStart, bodyEnd));
-    offset = bodyEnd;
-    if (status !== "ok") {
-      throw new Error(`${name}: ${body}`);
-    }
-    out[name] = body;
   }
   return out;
 }

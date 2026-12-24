@@ -223,7 +223,6 @@ func TestFiles(t *testing.T) {
 	}
 }
 
-// The resolver's rules are tested in Rust; these check the way in and out.
 func TestClient_Resolve(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
