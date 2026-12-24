@@ -1,3 +1,0 @@
-# Cargo builds into target/ here, not in internal/solid/, where the Go tests and CI look.
-[build]
-target-dir = "target"
