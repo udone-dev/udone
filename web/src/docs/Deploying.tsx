@@ -222,6 +222,12 @@ export default function Deploying() {
         <code>index.html</code>; a returning visitor then fetches <code>index.html</code> alone.
       </p>
       <CodeBlock code={cache} label="Header for hashed files" />
+      <p data-since="0.8.0">
+        When <code>build</code> has split an app with much lazy code, its files name one another
+        through the import map in <code>index.html</code>, so a deploy that changes one module
+        renames only that module's file, and a returning visitor fetches that file and{" "}
+        <code>index.html</code>.
+      </p>
       <p data-since="0.7.0">
         When <code>build</code> has split an app with much lazy code, a tab that was open before a
         deploy still asks for the last one's files when an <code>import()</code> runs. Keep those

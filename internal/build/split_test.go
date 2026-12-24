@@ -82,7 +82,7 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.Contains(t, main, `"small"`, "the small module stays in the page's file")
 	assert.Contains(t, main, `"shared"`, "what both import stays in the page's file")
 	assert.NotContains(t, large, `"shared"`)
-	assert.Contains(t, large, `from"./main.`, "the chunk takes the page's modules from its file")
+	assert.Contains(t, large, `from"@udone/chunk/src/main.js"`, "the chunk takes the page's modules from its file, by the import map")
 	assert.Contains(t, large, `from"greet"`, "the chunk imports its packages itself")
 	assert.NoFileExists(t, filepath.Join(out, "src", "Small.js"))
 	workFile, _ := readHashed(t, out, "src/work.js")
@@ -90,6 +90,7 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(page), `"@udone/chunk/src/Large.js":"/`+largeFile+`"`, "the import map maps the chunk")
+	assert.Contains(t, string(page), `"@udone/chunk/src/main.js":"/`+mainFile+`"`, "the import map maps the page's file to the URL its script loads")
 	assert.Contains(t, string(page), `src="/`+mainFile+`"`)
 	assert.NotContains(t, string(page), `modulepreload" href="/src/`, "the chunk loads when the page asks for it")
 
@@ -129,6 +130,44 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	var preloaded []string
 	require.NoError(t, p.Eval(ctx, `[...document.querySelectorAll("link[rel=modulepreload]:not([integrity])")].map((l) => l.href.split("/").slice(-3).join("/"))`, &preloaded))
 	assert.Equal(t, []string{"greet/1.0.0/index.js"}, preloaded, "beside the links of index.html, which have a hash")
+}
+
+// The files of a split bundle name one another through the import map, so a
+// change to a module renames its own file alone: one to a module of the
+// page's file leaves every chunk's name as it was, and one to a module of a
+// chunk leaves the page's file's.
+func TestBuild_SplitRenamesOnlyTheChangedFile(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := splitApp(t)
+	names := func() map[string]string {
+		out := filepath.Join(app, "dist")
+		require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
+		got := map[string]string{}
+		for _, name := range []string{"src/main.js", "src/Large.js", "src/work.js"} {
+			got[name], _ = readHashed(t, out, name)
+		}
+		return got
+	}
+	before := names()
+
+	apptest.Write(t, filepath.Join(app, "src", "shared.ts"), `import { runs } from "./state.ts";
+runs.push("shared");
+export let count = 0;
+export function bump() { count++; }
+export default function name() { return "shared's other default"; }`)
+	page := names()
+
+	assert.NotEqual(t, before["src/main.js"], page["src/main.js"], "shared.ts is in the page's file")
+	assert.Equal(t, before["src/Large.js"], page["src/Large.js"], "the chunk names the page's file by the import map, not by its hash")
+	assert.Equal(t, before["src/work.js"], page["src/work.js"])
+
+	apptest.Write(t, filepath.Join(app, "src", "first.ts"), `import { runs } from "./state.ts"; runs.push("first, changed");`)
+	chunk := names()
+
+	assert.NotEqual(t, page["src/Large.js"], chunk["src/Large.js"], "first.ts is in Large's chunk")
+	assert.Equal(t, page["src/main.js"], chunk["src/main.js"], "the page's file names the chunk by the import map")
+	assert.Equal(t, page["src/work.js"], chunk["src/work.js"])
 }
 
 // Below splitAt of lazy code, the app is one file, as before.
@@ -248,6 +287,20 @@ func TestPlanSplit(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Nil(t, plan, "less lazy code than splitAt is one file")
+}
+
+// A chunk whose built name is the page's file's is below udone's files: the
+// import map names both by it.
+func TestPlanSplit_PageName(t *testing.T) {
+	imports := map[string][][2]string{"src/main.ts": {{"dynamic-import", "src/main.tsx"}}}
+	sizes := map[string]int{"src/main.ts": 100, "src/main.tsx": splitAt}
+
+	plan, err := planSplit(testSplitMeta(t, sizes, imports), "src/main.ts")
+
+	require.NoError(t, err)
+	require.NotNil(t, plan)
+	assert.Equal(t, "src/main.js", plan.page)
+	assert.Equal(t, []string{"udone/chunk/1.js"}, plan.chunks)
 }
 
 // planSplit gives each set of targets whose shared modules come to chunkAt a
