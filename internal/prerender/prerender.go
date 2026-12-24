@@ -195,15 +195,18 @@ type crawled struct {
 // on, until there is no new one or max have been taken, a few at once. Each
 // page's links are followed as soon as it is rendered, so a slow page holds
 // up no other. A link to a file of app's below dir, the output, that is not
-// index.html is not a page. Links are read against at, the URL the app is served at (see
-// pageLink). Where the app links to both /en and /en/, which are one file, both
-// are rendered, so that the outcome does not hang on which was found first, and
-// the result is that of /en/, where hosts serve en/index.html. The results are
-// in the order of their paths.
+// index.html is not a page. Links are read against at, the URL the app is
+// served at (see pageLink). The results are in the order of their paths.
+//
+// A page is a file of the output, which several paths may name, as /en and
+// /en/: the result has the one that overrides the others, and only the pages
+// that the links of such lead to. All its paths are rendered, though the others
+// come to nothing: /en may be linked only from /en/, and to skip /en/ where /en
+// was found first would make the pages found hang on which rendered sooner.
 func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
+	files := map[string]bool{} // of the pages queued or rendered
 	var queue []string
-	taken := 0 // pages queued or rendered
 	cut := false
 	add := func(p string) {
 		if seen[p] {
@@ -213,11 +216,13 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		if p != "/" && isFile(app, dir, p) {
 			return
 		}
-		if taken == maxPages {
-			cut = true
-			return
+		if file := pageFile(p); !files[file] {
+			if len(files) == maxPages {
+				cut = true
+				return
+			}
+			files[file] = true
 		}
-		taken++
 		queue = append(queue, p)
 	}
 	for _, p := range seeds {
@@ -225,7 +230,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 	}
 	workers := min(4, runtime.NumCPU())
 	done := make(chan crawled)
-	var results []crawled
+	kept := map[string]crawled{} // by file
 	for running := 0; running > 0 || (len(queue) > 0 && ctx.Err() == nil); {
 		for running < workers && len(queue) > 0 && ctx.Err() == nil {
 			p := queue[0]
@@ -238,28 +243,40 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		}
 		c := <-done
 		running--
-		results = append(results, c)
-		links := slices.Clone(c.result.links)
-		slices.Sort(links)
-		for _, href := range links {
-			if p, ok := pageLink(href, at); ok {
-				add(p)
-			}
+		file := pageFile(c.path)
+		if other, ok := kept[file]; !ok || overrides(c.path, other.path) {
+			kept[file] = c
+		}
+		for _, p := range c.linked(at) {
+			add(p)
 		}
 	}
-	slashed := map[string]bool{} // the pages rendered with a trailing slash, without it
-	for _, c := range results {
-		if p, ok := strings.CutSuffix(c.path, "/"); ok {
-			slashed[p] = true
+	var results []crawled
+	for next := slices.Clone(seeds); len(next) > 0; next = next[1:] {
+		file := pageFile(next[0])
+		if c, ok := kept[file]; ok {
+			delete(kept, file)
+			results = append(results, c)
+			next = append(next, c.linked(at)...)
 		}
 	}
-	results = slices.DeleteFunc(results, func(c crawled) bool { return slashed[c.path] })
 	slices.SortFunc(results, func(a, b crawled) int { return strings.Compare(a.path, b.path) })
 	var warnings []string
 	if cut {
 		warnings = append(warnings, fmt.Sprintf("prerender: the app has more than %d pages; the first %d found were rendered", maxPages, maxPages))
 	}
 	return results, warnings
+}
+
+// linked are the paths of the pages c links to, sorted by link.
+func (c crawled) linked(at string) []string {
+	var pages []string
+	for _, href := range slices.Sorted(slices.Values(c.result.links)) {
+		if p, ok := pageLink(href, at); ok {
+			pages = append(pages, p)
+		}
+	}
+	return pages
 }
 
 // isFile reports whether the page path p names a file of app's that build put

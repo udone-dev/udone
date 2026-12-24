@@ -44,11 +44,11 @@ export default function Experiments() {
       <CodeBlock code={unlinked} label="package.json" />
       <p data-since="0.8.0">
         A page is rendered at the address your link or list has, <code>/about</code> or{" "}
-        <code>/about/</code>, and written to the same file. Many hosts, as Cloudflare, Netlify and
-        GitHub Pages, serve that file at <code>/about/</code> and redirect <code>/about</code>{" "}
-        there, so link to <code>/about/</code> for the page to be written with the address its
-        visitors see; it saves them the redirect too. Where the app has both,{" "}
-        <code>/about/</code> is written.
+        <code>/about/</code>, and both are written to the same file. Where the app has both, it is{" "}
+        <code>/about</code>. Many hosts, as Cloudflare, Netlify and GitHub Pages, redirect{" "}
+        <code>/about</code> to <code>/about/</code>. On such a host, if your router matches{" "}
+        <code>/about/</code> too, link to that everywhere: the page is then written as it is at the
+        address its visitors see.
       </p>
       <p data-since="0.8.0">
         <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a

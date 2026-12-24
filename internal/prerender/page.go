@@ -73,10 +73,11 @@ func pagePath(p string) (string, bool) {
 
 // outputFile is the file, relative to the output and slash-separated, that
 // holds the page at p, as pagePath gives it, where a static host looks for
-// it: index.html for /, about/index.html for /about and /about/, 404.html for /404, which
-// a host answers a path that has no file with, and the file itself for a path
-// that ends in .html. Only the /404 at the top is that page: /posts/404 may
-// be a post. depth is how many directories below the output the file is.
+// it: index.html for /, about/index.html for /about and /about/, 404.html for
+// /404, which a host answers a path that has no file with, and the file itself
+// for a path that ends in .html. Only the /404 at the top is that page:
+// /posts/404 may be a post. depth is how many directories below the output the
+// file is.
 func outputFile(p string) (file string, depth int, err error) {
 	if p == "/" {
 		return "index.html", 0, nil
@@ -98,6 +99,26 @@ func outputFile(p string) (file string, depth int, err error) {
 		return strings.TrimPrefix(decoded, "/"), len(segments) - 1, nil
 	}
 	return strings.TrimPrefix(decoded, "/") + "/index.html", len(segments), nil
+}
+
+// pageFile is what tells the page at p from others: the file it is written to,
+// or, if it cannot be one, p without a trailing slash.
+func pageFile(p string) string {
+	file, _, err := outputFile(p)
+	if err != nil {
+		return strings.TrimSuffix(p, "/")
+	}
+	return file
+}
+
+// overrides reports whether the page rendered at the path p is written rather
+// than that at q, for one file: /en rather than /en/, as a router may know only
+// that, and else the later in order, as /会社 rather than /%E4%BC%9A%E7%A4%BE.
+func overrides(p, q string) bool {
+	if slash := strings.HasSuffix(p, "/"); slash != strings.HasSuffix(q, "/") {
+		return !slash
+	}
+	return p > q
 }
 
 // shell is the built index.html, which every page starts as.

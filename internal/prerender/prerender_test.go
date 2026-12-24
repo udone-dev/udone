@@ -79,26 +79,87 @@ func TestCrawl(t *testing.T) {
 	}
 }
 
-// TestCrawl_BothForms renders a page the app links to with and without a
-// trailing slash at both, whichever is found first, and keeps the one with it.
-func TestCrawl_BothForms(t *testing.T) {
+// TestCrawl_OneFile links to a page by several paths of one file: the result
+// is that of the path that overrides the others, whatever was found first, with
+// only the pages its links lead to.
+func TestCrawl_OneFile(t *testing.T) {
+	tests := map[string]struct {
+		seeds  []string
+		links  map[string][]string
+		want   []string
+		failed []string
+	}{
+		"without the slash first": {
+			links: map[string][]string{"/": {"/en", "/a"}, "/a": {"/en/"}, "/en": {"/b"}, "/en/": {"/en/b"}, "/b": nil, "/en/b": nil},
+			want:  []string{"/", "/a", "/b", "/en"},
+		},
+		"with the slash first": {
+			links: map[string][]string{"/": {"/en/", "/a"}, "/a": {"/en"}, "/en": {"/b"}, "/en/": {"/en/b"}, "/b": nil, "/en/b": nil},
+			want:  []string{"/", "/a", "/b", "/en"},
+		},
+		"linked only from the other": {
+			links: map[string][]string{"/": {"/en/"}, "/en/": {"/en"}, "/en": nil},
+			want:  []string{"/", "/en"},
+		},
+		"the slash alone": {
+			links: map[string][]string{"/": {"/en/"}, "/en/": nil},
+			want:  []string{"/", "/en/"},
+		},
+		"fails with the slash": {
+			links: map[string][]string{"/": {"/en", "/en/"}, "/en": nil},
+			want:  []string{"/", "/en"},
+		},
+		"fails without the slash": {
+			links:  map[string][]string{"/": {"/en", "/en/"}, "/en/": {"/b"}, "/b": nil},
+			want:   []string{"/", "/en"},
+			failed: []string{"/en"},
+		},
+		"listed unescaped": {
+			seeds: []string{"/会社"},
+			links: map[string][]string{"/": {"/%E4%BC%9A%E7%A4%BE/", "/%E4%BC%9A%E7%A4%BE"}, "/会社": nil, "/%E4%BC%9A%E7%A4%BE": nil, "/%E4%BC%9A%E7%A4%BE/": nil},
+			want:  []string{"/", "/会社"},
+		},
+		"cannot be a file": {
+			links: map[string][]string{"/": {"/a:b", "/a:b/"}, "/a:b": nil, "/a:b/": nil},
+			want:  []string{"/", "/a:b"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSite{links: map[string][]string{}}
+			for p, links := range tt.links {
+				f.links[p] = nil
+				for _, link := range links {
+					f.links[p] = append(f.links[p], testOrigin+link)
+				}
+			}
+
+			results, warnings := crawl(t.Context(), append([]string{"/"}, tt.seeds...), 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+			assert.Equal(t, tt.want, paths(results))
+			assert.Empty(t, warnings)
+			var failed []string
+			for _, c := range results {
+				if c.err != nil {
+					failed = append(failed, c.path)
+				}
+			}
+			assert.Equal(t, tt.failed, failed)
+		})
+	}
+}
+
+// TestCrawl_MaxOneFile counts a page once, however many paths lead to it.
+func TestCrawl_MaxOneFile(t *testing.T) {
 	f := &fakeSite{links: map[string][]string{
-		"/":      {testOrigin + "/en", testOrigin + "/en-us", testOrigin + "/ja/"},
-		"/en":    {testOrigin + "/en/a"},
-		"/en-us": {testOrigin + "/en/"},
-		"/en/":   {testOrigin + "/en/b"},
-		"/en/a":  nil,
-		"/en/b":  nil,
-		"/ja/":   {testOrigin + "/ja"},
+		"/":  {testOrigin + "/a", testOrigin + "/a/", testOrigin + "/b", testOrigin + "/b/"},
+		"/a": nil, "/a/": nil, "/b": nil, "/b/": nil,
 	}}
 
-	results, warnings := crawl(t.Context(), []string{"/"}, 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
-	assert.Equal(t, []string{"/", "/en-us", "/en/", "/en/a", "/en/b", "/ja/"}, paths(results), "the links of both are followed")
+	assert.Equal(t, []string{"/", "/a", "/b"}, paths(results))
 	assert.Empty(t, warnings)
-	for _, c := range results {
-		assert.NoError(t, c.err, "%s: the error of /ja goes with it", c.path)
-	}
 }
 
 func TestCrawl_Max(t *testing.T) {

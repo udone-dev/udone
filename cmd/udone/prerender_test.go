@@ -179,17 +179,29 @@ createRoot(document.getElementById("root")!).render(
 }
 
 // TestBuild_Prerender_TrailingSlash builds an app that shows the address of
-// its page, with a link to that page: it is rendered at the address the link
-// has, which is where a host that serves en/index.html at /en/ shows it if the
-// link is to /en/, and where a router that knows only /en finds it if not.
+// its page, which it knows by one path alone, as a router may: the page is
+// rendered at the path the app's links have, without the slash if some lack it.
 func TestBuild_Prerender_TrailingSlash(t *testing.T) {
-	for _, link := range []string{"/en", "/en/"} {
-		t.Run(link, func(t *testing.T) {
+	tests := map[string]struct {
+		links []string
+		knows string
+		other string // what the app shows at another path
+		want  string
+	}{
+		"without":                {links: []string{"/en"}, knows: "/en", want: "/en"},
+		"with":                   {links: []string{"/en/"}, knows: "/en/", want: "/en/"},
+		"both":                   {links: []string{"/en/", "/en"}, knows: "/en", want: "/en"},
+		"both, with a catch-all": {links: []string{"/en/", "/en"}, knows: "/en", other: "Not found", want: "/en"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			links, err := json.Marshal(tt.links)
+			require.NoError(t, err)
 			main := `import { createRoot } from "react-dom/client";
 
-const link = ` + strconvQuote(t, link) + `;
 createRoot(document.getElementById("root")!).render(
-  location.pathname === "/" ? <a href={link}>English</a> : location.pathname === link ? <h1>{location.pathname}</h1> : null,
+  location.pathname === "/" ? ` + string(links) + `.map((to) => <a key={to} href={to}>English</a>)
+    : location.pathname === ` + strconvQuote(t, tt.knows) + ` ? <h1>{location.pathname}</h1> : ` + strconvQuote(t, tt.other) + `,
 );
 `
 
@@ -197,7 +209,7 @@ createRoot(document.getElementById("root")!).render(
 
 			page, err := os.ReadFile(filepath.Join(out, "en", "index.html"))
 			require.NoError(t, err)
-			assert.Contains(t, string(page), "<h1>"+link+"</h1>")
+			assert.Contains(t, string(page), "<h1>"+tt.want+"</h1>")
 		})
 	}
 }

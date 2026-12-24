@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The `prerender` experiment renders a page at the address the app's link or `udone.prerender` has, with its trailing slash: a page linked as `/en/` was rendered at `/en`, so what the app derives from the address, as a relative link, was not what it draws where hosts serve `en/index.html`, at `/en/`. A page linked as `/en` is rendered there as before, and one linked both ways at `/en/`. An app whose router knows only `/en` but links to `/en/` has that page rendered as its visitors see it: if that is empty, the build fails.
+- The `prerender` experiment renders a page that the app links to only as `/en/`, or as `/en/index.html`, at `/en/`, the address many hosts serve it at. It rendered it at `/en`, so the written page could differ from what the app shows there, in its relative links for one. This changes nothing for a page linked as `/en`, or both ways, which is rendered at `/en` as before. If the app shows nothing at `/en/`, as when its router knows only `/en`, a page linked only as `/en/` or `/en/index.html` now fails the build: link to `/en`, or have the router match both. `udone.prerender` follows the same rule, and a page with several addresses counts once towards the limit of 500.
 - `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
 
 ### Changed
