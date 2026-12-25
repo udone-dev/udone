@@ -104,6 +104,25 @@ func TestResolving(t *testing.T) {
 			registry: fakeRegistry{"a": {"1.0.0": "", "1.1.0": ""}},
 			reqs:     []string{"a@^1.0.0"}, pinned: map[string]pin{"a": {version: "1.0.0", integrity: fakeIntegrity}}, want: []string{"a@1.0.0"},
 		},
+		"a locked version stays though its tag moved": {
+			registry: fakeRegistry{"a": {"1.0.0": deps(`"b":"next"`), "2.0.0": ""}, "b": {"1.0.0": "", "2.0.0": "", "tag:next": "2.0.0"}},
+			reqs:     []string{"a@latest"}, want: []string{"a@1.0.0", "b@1.0.0"},
+			pinned: map[string]pin{"a": {version: "1.0.0", ranges: []string{"latest"}}, "b": {version: "1.0.0"}},
+		},
+		"a locked version moves for another tag": {
+			registry: fakeRegistry{"a": {"1.0.0": "", "2.0.0": "", "tag:next": "2.0.0", "tag:latest": "1.0.0"}},
+			reqs:     []string{"a@next"}, want: []string{"a@2.0.0"},
+			pinned: map[string]pin{"a": {version: "1.0.0", ranges: []string{"latest"}}},
+		},
+		"a locked prerelease stays for any": {
+			registry: fakeRegistry{"a": {"1.9.0": "", "2.0.0-beta.6": ""}},
+			reqs:     []string{"a@*"}, want: []string{"a@2.0.0-beta.6"},
+			pinned: map[string]pin{"a": {version: "2.0.0-beta.6"}},
+		},
+		"a version with a build": {
+			registry: fakeRegistry{"a": {"1.0.0+b1": "", "tag:latest": "1.0.0+b1"}},
+			reqs:     []string{"a@^1.0.0"}, want: []string{"a@1.0.0+b1"},
+		},
 		"a locked version out of range moves": {
 			registry: fakeRegistry{"a": {"1.0.0": "", "2.1.0": ""}},
 			reqs:     []string{"a@^2.0.0"}, pinned: map[string]pin{"a": {version: "1.0.0", integrity: fakeIntegrity}}, want: []string{"a@2.1.0"},
@@ -148,6 +167,16 @@ func TestResolving(t *testing.T) {
 		"a peer of another version is warned of": {
 			registry: fakeRegistry{"a": {"1.0.0": peers(`"p":"^1.0.0"`)}, "p": {"1.0.0": "", "2.0.0": ""}},
 			reqs:     []string{"a@1", "p@2"}, want: []string{"a@1.0.0", "p@2.0.0"}, warns: 1,
+		},
+		"a peer no version satisfies is left out": {
+			registry: fakeRegistry{"a": {"1.0.0": peers(`"p":"^5.0.0"`)}, "p": {"1.0.0": ""}},
+			reqs:     []string{"a@1"}, want: []string{"a@1.0.0"}, warns: 1,
+		},
+		"a peer that rules out what brought it": {
+			registry: fakeRegistry{
+				"x": {"1.4.0": "", "1.5.0": deps(`"y":"^1.0.0"`)}, "y": {"1.0.0": peers(`"x":"~1.4.0"`)},
+			},
+			reqs: []string{"x@^1.0.0"}, want: []string{"x@1.5.0", "y@1.0.0"}, warns: 1,
 		},
 		"an optional peer is not brought": {
 			registry: fakeRegistry{"a": {"1.0.0": peers(`"p":"1"`) + `,"peerDependenciesMeta":{"p":{"optional":true}}`}, "p": {"1.0.0": ""}},
@@ -209,7 +238,7 @@ func TestResolving(t *testing.T) {
 				got = append(got, name+"@"+c.version)
 			}
 			assert.ElementsMatch(t, tt.want, got)
-			assert.Len(t, peerWarnings(chosen), tt.warns)
+			assert.Len(t, peerWarnings(chosen, r.missing), tt.warns)
 			packages, lock, err := r.lock(roots, chosen, Public)
 			require.NoError(t, err)
 			again, printed, err := readLock(tt.reqs, lock, Public.JSR, true)

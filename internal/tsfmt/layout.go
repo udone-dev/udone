@@ -3,6 +3,7 @@ package tsfmt
 import (
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 	"github.com/foalk-inc/udone/internal/tsgo/scanner"
@@ -58,9 +59,9 @@ type layouter struct {
 func (l *layouter) run() string {
 	text := fileText(l.frames[0].owner)
 	l.lines = []int{0}
-	for i := range len(text) {
-		if text[i] == '\n' {
-			l.lines = append(l.lines, i+1)
+	for i, r := range text {
+		if r == '\n' || r == '\u2028' || r == '\u2029' {
+			l.lines = append(l.lines, i+utf8.RuneLen(r))
 		}
 	}
 	var b strings.Builder
@@ -94,6 +95,9 @@ func (l *layouter) run() string {
 		}
 		text := textOf(it, col)
 		b.WriteString(text)
+		if last := l.lineOf(it.end); last != l.lineOf(it.start) {
+			l.levels[last] = lineLevel // the line a template ends on, which no item starts
+		}
 		if k := strings.LastIndexByte(text, '\n'); k >= 0 {
 			col = len(text) - k - 1
 		} else {
@@ -127,7 +131,7 @@ func (l *layouter) lineOf(pos int) int {
 
 // textOf is the item's text as written at column newCol: a comment loses
 // its trailing whitespace, and a block comment's later lines move with its
-// first.
+// first, whose indentation, be it of tabs, they lose for the new one.
 func textOf(it *item, newCol int) string {
 	if it.kind == ast.KindSingleLineCommentTrivia {
 		return strings.TrimRight(it.text, " \t")
@@ -140,7 +144,10 @@ func textOf(it *item, newCol int) string {
 	lines := strings.Split(it.text, "\n")
 	for j := 1; j < len(lines); j++ {
 		line := strings.TrimRight(lines[j], " \t")
+		rest, indented := strings.CutPrefix(line, it.lead)
 		switch {
+		case it.lead != "" && indented:
+			line = strings.Repeat(" ", newCol) + rest
 		case delta > 0 && line != "":
 			line = strings.Repeat(" ", delta) + line
 		case delta < 0:
@@ -173,14 +180,14 @@ func opensFrame(it *item) (frame, bool) {
 			return frame{}, false // a comparison
 		}
 		if isJSXTag(it.owner) {
-			if it.owner.Kind == ast.KindJsxClosingElement || it.owner.Kind == ast.KindJsxClosingFragment {
+			if it.owner.Kind == ast.KindJsxClosingElement {
 				return frame{}, false
 			}
 			return frame{kind: frameJSXTag, owner: it.owner}, true
 		}
 		return frame{kind: frameAngle, owner: it.owner}, true
 	case ast.KindGreaterThanToken:
-		if it.leaf == nil && (it.owner.Kind == ast.KindJsxOpeningElement || it.owner.Kind == ast.KindJsxOpeningFragment) {
+		if it.leaf == nil && it.owner.Kind == ast.KindJsxOpeningElement {
 			return frame{kind: frameJSXChildren, owner: it.owner.Parent}, true
 		}
 	case ast.KindColonToken:
@@ -209,21 +216,20 @@ func closesFrame(it *item, top frame) bool {
 			return false
 		}
 		if isJSXTag(it.owner) {
-			return top.kind == frameJSXTag && it.owner.Kind != ast.KindJsxSelfClosingElement && it.owner.Kind != ast.KindJsxClosingElement && it.owner.Kind != ast.KindJsxClosingFragment
+			return top.kind == frameJSXTag && it.owner.Kind != ast.KindJsxSelfClosingElement && it.owner.Kind != ast.KindJsxClosingElement
 		}
 		return top.kind == frameAngle
 	case ast.KindSlashToken:
 		return it.leaf == nil && it.owner.Kind == ast.KindJsxSelfClosingElement && top.kind == frameJSXTag
 	case ast.KindLessThanToken, ast.KindLessThanSlashToken:
-		return it.leaf == nil && (it.owner.Kind == ast.KindJsxClosingElement || it.owner.Kind == ast.KindJsxClosingFragment) && top.kind == frameJSXChildren
+		return it.leaf == nil && it.owner.Kind == ast.KindJsxClosingElement && top.kind == frameJSXChildren
 	}
 	return false
 }
 
 func isJSXTag(n *ast.Node) bool {
 	switch n.Kind {
-	case ast.KindJsxOpeningElement, ast.KindJsxSelfClosingElement, ast.KindJsxClosingElement,
-		ast.KindJsxOpeningFragment, ast.KindJsxClosingFragment:
+	case ast.KindJsxOpeningElement, ast.KindJsxSelfClosingElement, ast.KindJsxClosingElement:
 		return true
 	}
 	return false

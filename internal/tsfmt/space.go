@@ -1,6 +1,8 @@
 package tsfmt
 
 import (
+	"strings"
+
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 )
 
@@ -60,15 +62,17 @@ func rule(a, b *item) (space, decided bool) {
 	if isAngle(a) && ak == ast.KindLessThanToken || isAngle(b) && bk == ast.KindGreaterThanToken {
 		return false, true
 	}
-	if isAngle(b) && (isWord(a) || ak == ast.KindCloseParenToken || ak == ast.KindCloseBracketToken || isAngle(a)) {
-		return false, true // f<T>, but = <T>(x) => x
+	if isAngle(b) && (isWord(a) && (!isKeyword(a) || ak == ast.KindFunctionKeyword || ak == ast.KindClassKeyword) || ak == ast.KindCloseParenToken || ak == ast.KindCloseBracketToken || isAngle(a)) {
+		return false, true // f<T>, but = <T>(x) => x and return <T>(x) => x
 	}
 	if isAngle(a) && ak == ast.KindGreaterThanToken {
 		switch bk {
-		case ast.KindOpenParenToken, ast.KindOpenBracketToken, ast.KindGreaterThanToken:
+		case ast.KindOpenParenToken, ast.KindOpenBracketToken,
+			ast.KindNoSubstitutionTemplateLiteral, ast.KindTemplateHead: // tag<T>`x`
 			return false, true
 		}
-		return true, true
+		// Neither the value of <T>x, nor the ? of [A<T>?].
+		return a.owner.Kind != ast.KindTypeAssertionExpression && b.owner.Kind != ast.KindOptionalType, true
 	}
 	// Generators: function* f(), yield* g(), *m() {}, but static *m() {}.
 	if bk == ast.KindAsteriskToken && (ak == ast.KindFunctionKeyword || ak == ast.KindYieldKeyword) &&
@@ -97,7 +101,7 @@ func rule(a, b *item) (space, decided bool) {
 				ast.KindAwaitKeyword, ast.KindYieldKeyword, ast.KindVoidKeyword, ast.KindDeleteKeyword,
 				ast.KindInKeyword, ast.KindOfKeyword, ast.KindInstanceOfKeyword, ast.KindCaseKeyword,
 				ast.KindNewKeyword, ast.KindThrowKeyword, ast.KindAsKeyword, ast.KindElseKeyword,
-				ast.KindExtendsKeyword, ast.KindKeyOfKeyword, ast.KindSatisfiesKeyword:
+				ast.KindExtendsKeyword, ast.KindKeyOfKeyword, ast.KindSatisfiesKeyword, ast.KindDefaultKeyword:
 				return true, true
 			case ast.KindAsyncKeyword:
 				return b.owner.Kind == ast.KindArrowFunction, true
@@ -283,7 +287,8 @@ func mustSeparate(a, b *item) bool {
 	case x == '<' && y == '!':
 		return true
 	case a.kind == ast.KindNumericLiteral && y == '.':
-		return true
+		// 1 .x, as 1.x reads the dot as the number's; 1.5.x and 0xf.x do not.
+		return !strings.ContainsAny(a.text, ".eExXoObB")
 	}
 	return false
 }

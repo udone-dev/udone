@@ -6,7 +6,7 @@
 //	udone dev [flags] [DIR]    serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone check [flags] [DIR]  check types, web features and format with udonels
+//	udone check [flags] [DIR]  check types and web features with udonels
 //	udone fmt [-check] [PATH...]  format TypeScript and JavaScript with udonels, as gofmt does
 //	udone test [flags] [DIR] [FILE...]
 //	                           run the app's tests in a headless browser

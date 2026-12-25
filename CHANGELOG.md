@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When npm has no package by a name the app imports, `udone tidy` says which file and line import it and what the name may be, not only `404 Not Found`: an alias of `deno.json`, `import_map.json` or `tsconfig.json`, with what to write instead, a package `deno.json` takes from JSR, with the line to declare it by, or, in an app that has a `vite.config.*`, perhaps an alias of that.
 - `udone shot` takes a page as a reader who prefers reduced motion sees it, so what a page plays in shows as it ends: on udone.dev, the hero's terminal showed three of its eight lines.
 - `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
+- An app that `build` splits no longer fails in the browser with `module is not defined`, or in the build with `No matching export`, when a lazy module imports a `.mjs` or `.mts` file that the page's file holds.
 
 ### Changed
 

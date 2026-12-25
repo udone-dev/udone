@@ -173,8 +173,8 @@ func (f *lockFile) reach(roots []string) (map[string]bool, error) {
 	return reached, nil
 }
 
-// lockVersion is a version as an id has it: no leading zeros, no build.
-var lockVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$`)
+// lockVersion is a version as an id has it: no leading zeros.
+var lockVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 
 // splitNameAt splits "name@rest" at the "@" after the name, which may start
 // with one, as "@scope/name" does.

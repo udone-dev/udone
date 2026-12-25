@@ -92,10 +92,13 @@ func (t *texts) UnmarshalJSON(data []byte) error {
 type wanted struct {
 	name  string // the package's name in the registry
 	text  string // the range as written
-	by    string // "package.json", or the name@version that asks
+	by    string // byManifest, or the name@version that asks
 	kind  askKind
 	takes versionRange // nil for a tag
 }
+
+// byManifest is who asks for what the app's package.json does.
+const byManifest = "package.json"
 
 type askKind int
 
@@ -117,7 +120,7 @@ func (a wanted) soft() bool { return a.peer() || strings.HasPrefix(a.by, "@types
 func newAsk(name, text, by string, kind askKind) wanted {
 	text = strings.TrimSpace(text)
 	a := wanted{name: name, text: text, by: by, kind: kind}
-	if takes, ok := parseRange(text); ok {
+	if takes, ok := readRange(text); ok {
 		a.takes = takes
 	}
 	return a
@@ -186,10 +189,18 @@ type resolving struct {
 	documents map[string]*document
 	pinned    map[string]pin // the locked versions, by name
 	before    time.Time      // versions published later are ignored, unless pinned; zero for none
+	// peersLast leaves peers out of the choice of a version that others ask
+	// for: they are only warned of.
+	peersLast bool
+	missing   []wanted // the peers of the last walk that no version satisfies
 }
 
-// pin is a version that js.lock has, and the hash of its archive there.
-type pin struct{ version, integrity string }
+// pin is a version that js.lock has, the hash of its archive there, and the
+// ranges of package.json that it was locked for.
+type pin struct {
+	version, integrity string
+	ranges             []string
+}
 
 // choice is the version chosen for a name.
 type choice struct {
@@ -205,18 +216,22 @@ type choice struct {
 // in a circle.
 const maxWalks = 50
 
-// run resolves roots.
+// run resolves roots. A peer may rule out the version that brought it, so
+// that it goes, and the version comes back: walks that do not settle are
+// taken again with the peers last.
 func (r *resolving) run(ctx context.Context, roots []wanted) (map[string]*choice, error) {
-	asked := map[string][]wanted{}
-	for range maxWalks {
-		chosen, next, err := r.walk(ctx, roots, asked)
-		if err != nil {
-			return nil, err
+	for _, r.peersLast = range []bool{false, true} {
+		asked := map[string][]wanted{}
+		for range maxWalks {
+			chosen, next, err := r.walk(ctx, roots, asked)
+			if err != nil {
+				return nil, err
+			}
+			if maps.EqualFunc(asked, next, func(a, b []wanted) bool { return slices.EqualFunc(a, b, sameAsk) }) {
+				return chosen, conflicts(chosen, asked)
+			}
+			asked = next
 		}
-		if maps.EqualFunc(asked, next, func(a, b []wanted) bool { return slices.EqualFunc(a, b, sameAsk) }) {
-			return chosen, conflicts(chosen, asked)
-		}
-		asked = next
 	}
 	return nil, errors.New("no set of versions settles: each choice asks for another; pin one of the packages in package.json")
 }
@@ -231,6 +246,7 @@ func sameAsk(a, b wanted) bool {
 func (r *resolving) walk(ctx context.Context, roots []wanted, asked map[string][]wanted) (map[string]*choice, map[string][]wanted, error) {
 	chosen, next := map[string]*choice{}, map[string][]wanted{}
 	var optionalPeers []wanted
+	r.missing = nil
 	for level := roots; len(level) > 0; {
 		var names []string
 		for _, a := range level {
@@ -251,6 +267,10 @@ func (r *resolving) walk(ctx context.Context, roots []wanted, asked map[string][
 			c, err := r.choose(name, asks)
 			if err != nil {
 				return nil, nil, err
+			}
+			if c == nil {
+				r.missing = append(r.missing, asks...)
+				continue
 			}
 			chosen[name] = c
 			for _, e := range c.edges {
@@ -297,9 +317,15 @@ func (r *resolving) load(ctx context.Context, names []string) error {
 
 // choose picks the version of name for asks: one that satisfies all, or, when
 // there is none, one that satisfies all but the soft ones, or the first ask.
+// It is nil for peers alone that no version satisfies: the app may do without,
+// as npm's --legacy-peer-deps lets it.
 func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	d := r.documents[name]
-	version, ok := r.best(name, d, asks)
+	hard := slices.DeleteFunc(slices.Clone(asks), wanted.peer)
+	version, ok := "", false
+	if !r.peersLast || len(hard) == 0 {
+		version, ok = r.best(name, d, asks)
+	}
 	all := ok
 	if !ok {
 		version, ok = r.best(name, d, slices.DeleteFunc(slices.Clone(asks), wanted.soft))
@@ -307,14 +333,17 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	for i := 0; !ok && i < len(asks); i++ {
 		version, ok = r.best(name, d, asks[i:i+1])
 	}
+	if !ok && len(hard) == 0 {
+		return nil, nil
+	}
 	if !ok {
-		return nil, r.unmatched(name, d, asks[0])
+		return nil, r.unmatched(name, d, hard[0])
 	}
 	c := &choice{version: version, info: d.Versions[version]}
 	for _, a := range asks {
 		// Where best took a version for all, it may be one before a tag's that is
 		// too new, which is no conflict.
-		if !all && !d.takes(a, version) {
+		if !all && !r.takes(d, a, version) {
 			c.refused = append(c.refused, a)
 		}
 	}
@@ -350,6 +379,18 @@ func (d *document) takes(a wanted, version string) bool {
 	return ok && a.takes.allows(v)
 }
 
+// takes reports whether a takes the version. The locked one it takes for a
+// tag, which may have moved since, or for any, though it be a prerelease: only
+// tidy -u moves it. The tag must be the one it was locked for.
+func (r *resolving) takes(d *document, a wanted, version string) bool {
+	if locked := r.pinned[a.name]; locked.version == version {
+		if a.any() || a.takes == nil && (a.by != byManifest || slices.Contains(locked.ranges, a.text)) {
+			return true
+		}
+	}
+	return d.takes(a, version)
+}
+
 // best is the version that satisfies all of asks: the pinned one, or the one
 // tagged latest, or the newest.
 func (r *resolving) best(name string, d *document, asks []wanted) (string, bool) {
@@ -357,7 +398,7 @@ func (r *resolving) best(name string, d *document, asks []wanted) (string, bool)
 		return "", false
 	}
 	all := func(version string) bool {
-		return d.Versions[version] != nil && !slices.ContainsFunc(asks, func(a wanted) bool { return !d.takes(a, version) })
+		return d.Versions[version] != nil && !slices.ContainsFunc(asks, func(a wanted) bool { return !r.takes(d, a, version) })
 	}
 	if pinned := r.pinned[name].version; pinned != "" && all(pinned) {
 		return pinned, true
@@ -438,8 +479,12 @@ func conflicts(chosen map[string]*choice, asked map[string][]wanted) error {
 
 // peerWarnings says which chosen versions a package's peerDependencies do not
 // take, as npm warns with --legacy-peer-deps: many such pairs work.
-func peerWarnings(chosen map[string]*choice) []string {
+// missing are the peers that no version satisfies, which are left out.
+func peerWarnings(chosen map[string]*choice, missing []wanted) []string {
 	var warnings []string
+	for _, a := range missing {
+		warnings = append(warnings, fmt.Sprintf("%s has the peer dependency %s@%s, which no version satisfies, so it is left out", a.by, a.name, a.text))
+	}
 	for _, name := range slices.Sorted(maps.Keys(chosen)) {
 		for _, a := range chosen[name].refused {
 			if a.peer() && !types(Package{Name: name}) {
@@ -531,17 +576,23 @@ func lockedVersions(lock []byte) (map[string]pin, error) {
 		return nil, fmt.Errorf("js.lock: unsupported version %q", file.Version)
 	}
 	versions := map[string]pin{}
+	ranges := map[string][]string{}
+	for key := range file.Specifiers {
+		if name, text, ok := splitNameAt(strings.TrimPrefix(key, "npm:")); ok {
+			ranges[name] = append(ranges[name], text)
+		}
+	}
 	for id, p := range file.NPM {
 		name, version, ok := splitNameAt(id)
 		if !ok {
 			return nil, fmt.Errorf("js.lock: %q is not name@version", id)
 		}
 		version, _, _ = strings.Cut(version, "_") // the versions of its peers, which older ones have
-		locked := pin{version: version}
+		locked := pin{version: version, ranges: ranges[name]}
 		if p.Integrity != nil {
 			locked.integrity = *p.Integrity
 		}
-		if other, ok := versions[name]; ok && other != locked {
+		if other, ok := versions[name]; ok && (other.version != locked.version || other.integrity != locked.integrity) {
 			locked = pin{}
 		}
 		versions[name] = locked
@@ -581,8 +632,11 @@ func (c *Client) resolveNew(ctx context.Context, reqs []string, lock []byte) ([]
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, warning := range peerWarnings(chosen) {
-		c.log.Warn(warning)
+	for _, warning := range peerWarnings(chosen, r.missing) {
+		if !c.warned[warning] { // tidy resolves twice when it adds a package
+			c.warned[warning] = true
+			c.log.Warn(warning)
+		}
 	}
 	c.log.Info("resolved", "packages", len(chosen), "documents", len(r.documents))
 	return r.lock(roots, chosen, c.registries)
@@ -596,7 +650,7 @@ func rootsOf(reqs []string) ([]wanted, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: expected name@range", req)
 		}
-		roots = append(roots, newAsk(name, text, "package.json", asDependency))
+		roots = append(roots, newAsk(name, text, byManifest, asDependency))
 	}
 	return roots, nil
 }

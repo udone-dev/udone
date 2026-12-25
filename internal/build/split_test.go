@@ -392,9 +392,9 @@ func TestBuild_SplitsSharedLazyCode(t *testing.T) {
 	defer cancel()
 	big := func(c string) string { return strings.Repeat(c, splitAt/2) }
 	app := testBuildApp(t, map[string]string{
-		"index.html":   `<!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
-		"src/state.ts": `export const runs: string[] = [];`,
-		"src/main.tsx": `import { runs } from "./state.ts";
+		"index.html":    `<!-- importmap --><script type="module" src="/src/main.tsx"></script>`,
+		"src/state.mjs": `export const runs = [];`, // which the chunks take from the page's file
+		"src/main.tsx": `import { runs } from "./state.mjs";
 runs.push("main");
 (window as any).result = (async () => {
   const one = await import("./One.ts");
@@ -402,7 +402,7 @@ runs.push("main");
   const three = await import("./Three.ts");
   return { runs, one: one.one(), two: two.two(), three: three.three() };
 })();`,
-		"src/feed.ts": `import { runs } from "./state.ts";
+		"src/feed.ts": `import { runs } from "./state.mjs";
 import { tick, ticks } from "./helper.ts";
 runs.push("feed");
 tick();
@@ -410,24 +410,24 @@ export let count = 0;
 export function bump() { count++; }
 (window as any).feed = "` + big("f") + `";
 export const ticked = () => ticks;`,
-		"src/helper.ts": `import { runs } from "./state.ts";
+		"src/helper.ts": `import { runs } from "./state.mjs";
 runs.push("helper");
 export let ticks = 0;
 export function tick() { ticks++; }
 (window as any).helper = "` + big("h")[:chunkAt*2] + `";`,
-		"src/One.ts": `import { runs } from "./state.ts";
+		"src/One.ts": `import { runs } from "./state.mjs";
 import { bump, count, ticked } from "./feed.ts";
 runs.push("one");
 bump();
 (window as any).one = "` + big("1") + `";
 export const one = () => [count, ticked(), (window as any).one.length];`,
-		"src/Two.ts": `import { runs } from "./state.ts";
+		"src/Two.ts": `import { runs } from "./state.mjs";
 import { bump, count } from "./feed.ts";
 runs.push("two");
 bump();
 (window as any).two = "` + big("2") + `";
 export const two = () => [count, (window as any).two.length];`,
-		"src/Three.ts": `import { runs } from "./state.ts";
+		"src/Three.ts": `import { runs } from "./state.mjs";
 import { tick, ticks } from "./helper.ts";
 runs.push("three");
 tick();
@@ -450,7 +450,7 @@ export const three = () => ticks;`,
 	assert.NotContains(t, feed, "hhh")
 	assert.Contains(t, feed, `from"@udone/chunk/src/helper.js"`, "feed takes helper from its chunk")
 	assert.Contains(t, three, `from"@udone/chunk/src/helper.js"`)
-	assert.Contains(t, main, `import("@udone/chunk/src/helper.js").catch(()=>{}),import("@udone/chunk/src/feed.js").catch(()=>{}),import("@udone/chunk/src/One.js")`, "One's import() asks for its shared chunks at once")
+	assert.Contains(t, main, `$udonePreload("@udone/chunk/src/helper.js","@udone/chunk/src/feed.js"),import("@udone/chunk/src/One.js")`, "One's import() asks for its shared chunks at once, and leaves running them, in their order, to it")
 
 	b := browsertest.Launch(t)
 	defer func() { assert.NoError(t, b.Stop()) }()

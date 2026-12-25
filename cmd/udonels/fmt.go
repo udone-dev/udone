@@ -69,7 +69,7 @@ func format(args []string, stdout, stderr io.Writer) (int, error) {
 
 // sourceFiles is path, if it is a file, or else the files below it that
 // udonels fmt formats, leaving out node_modules, built output (dist,
-// docs.dist) and hidden directories.
+// docs.dist), hidden directories and files, as Emacs's .#a.ts, and links.
 func sourceFiles(path string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -88,6 +88,9 @@ func sourceFiles(path string) ([]string, error) {
 			if p != path && (name == "node_modules" || name == "dist" || strings.HasSuffix(name, ".dist") || strings.HasPrefix(name, ".")) {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if !d.Type().IsRegular() || strings.HasPrefix(name, ".") {
 			return nil
 		}
 		for _, ext := range extensions {
@@ -109,20 +112,15 @@ func unchanged(src, out string) bool {
 	return out == tsfmt.Normalize(src)
 }
 
-// formatted is file's text and the text udonels fmt makes of it.
-func formatted(file string) (src, out string, err error) {
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return "", "", err
-	}
-	out, err = tsfmt.Format(file, string(b))
-	return string(b), out, err
-}
-
 // formatFile formats file, writing it unless check, and says whether its
 // format differed.
 func formatFile(file string, check bool) (bool, error) {
-	src, out, err := formatted(file)
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	src := string(b)
+	out, err := tsfmt.Format(file, src)
 	if err != nil {
 		return false, err
 	}

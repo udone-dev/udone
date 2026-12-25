@@ -2,7 +2,6 @@ package tsfmt
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,6 +41,18 @@ func TestFormat(t *testing.T) {
 			file: "a.ts",
 			src:  "class A {\nm() {\n      // todo\n    }\nn() {   }\n}\nconst o = {   }, a = [  ];\nfunction g(x: boolean) {\nif (x)return;\n}\n",
 			want: "class A {\n  m() {\n    // todo\n  }\n  n() {}\n}\nconst o = {}, a = [];\nfunction g(x: boolean) {\n  if (x) return;\n}\n",
+		},
+		{
+			name: "a block comment indented by tabs",
+			file: "a.ts",
+			src:  "class A {\n\tb = {\n\t\t/**\n\t\t * Doc.\n\t\t */\n\t\tc: 1,\n\t};\n}\n",
+			want: "class A {\n  b = {\n    /**\n     * Doc.\n     */\n    c: 1,\n  };\n}\n",
+		},
+		{
+			name: "U+2028 breaks a line",
+			file: "a.ts",
+			src:  "function f() {\u2028return a +\u2028b\u2028}\n",
+			want: "function f() {\n  return a +\n    b\n}\n",
 		},
 		{
 			name: "drops the blank lines a file starts with",
@@ -139,6 +150,12 @@ func TestFormatKeepsWhatTheProgramReads(t *testing.T) {
 		{"JSX text spaces within a line and at its ends", "a.tsx", "const a = <p> a  b <i>c</i> d</p>;\n"},
 		{"a regular expression", "a.ts", "const a = / +/g.test(b);\n"},
 		{"string text", "a.ts", "const a = \"  x  \" + 'y';\n"},
+		{"a call on the line a template ends on", "a.ts", "{\n  const q = sql`\n    x\n  `.then((r) => {\n    r();\n  });\n}\n"},
+		{"a type argument that starts with <", "a.ts", "f<<T>(x: T) => T>(y);\n"},
+		{"type parameters after a keyword", "a.ts", "const f = async <T>(x: T) => <U>(y: U) => { return <V>(z: V) => z; };\ntype A<T> = T extends <U>() => U ? new <V>(x: V) => V : never;\ninterface I {\n  new <T>(x: T): I;\n}\nconst c = class<T> {}, g = function<T>() {};\n"},
+		{"after type arguments", "a.ts", "const a = styled.div<P>`x`, b = tag<P>`x${1}`, c = <T>x, d = x as A<B> > e;\ntype A<T> = [B<T>?, B<T>[], B<T> | C];\n"},
+		{"export default (x) =>", "a.ts", "export default (a) => a;\n"},
+		{"a number's member", "a.ts", "const a = [1 .x, 1.5.x, 1..x, 1e3.x, 0xff.x];\n"},
 		{"signs that would join", "a.ts", "const a = b - -c + +d;\n"},
 	}
 	for _, tt := range tests {
@@ -152,13 +169,14 @@ func TestFormatKeepsWhatTheProgramReads(t *testing.T) {
 
 func TestFormatRefusesASyntaxError(t *testing.T) {
 	_, err := Format("a.ts", "const = ;\n")
-	assert.True(t, errors.Is(err, ErrSyntax), "got %v", err)
+	assert.True(t, errors.Is(err, errSyntax), "got %v", err)
 }
 
 func TestFormatRefusesAnotherLanguage(t *testing.T) {
-	_, err := Format("a.css", "a {}\n")
-	require.Error(t, err)
-	assert.True(t, strings.Contains(err.Error(), "not TypeScript or JavaScript"), "got %v", err)
+	for name, src := range map[string]string{"a.css": "a {}\n", "package.json": "{\"a\":1}\n"} {
+		_, err := Format(name, src)
+		assert.ErrorContains(t, err, "not TypeScript or JavaScript", name)
+	}
 }
 
 // The guard tells apart two files with the same tokens and a line break that

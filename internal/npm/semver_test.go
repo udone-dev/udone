@@ -75,6 +75,34 @@ func TestInRange(t *testing.T) {
 	}
 }
 
+// The loose forms npm takes, of which old packages have some.
+func TestReadRange_Loose(t *testing.T) {
+	tests := map[string]string{
+		">=1.0.0 && <2.0.0": ">=1.0.0 <2.0.0",
+		">=1.0.0, <2.0.0":   "<2.0.0",
+		"^1.00.0":           "^1.0.0",
+		"^01.0.10":          "^1.0.10",
+		"^1.0.0beta":        "^1.0.0-beta",
+		">=1.0.0beta1":      ">=1.0.0-beta1",
+		"1.x.0":             "1.x",
+		"latest || ^1":      "^1",
+	}
+	for loose, strict := range tests {
+		t.Run(loose, func(t *testing.T) {
+			got, ok := readRange(loose)
+			want, _ := parseRange(strict)
+
+			require.True(t, ok)
+			assert.Equal(t, want, got)
+			assert.Equal(t, meaning(strict), meaning(loose))
+		})
+	}
+	for _, tag := range []string{"next", "beta-1", "https://example.com/a.tgz"} {
+		_, ok := readRange(tag)
+		assert.False(t, ok, tag)
+	}
+}
+
 // What is no range or no version is told apart from a version out of range.
 func TestInRange_NotRead(t *testing.T) {
 	tests := map[string]struct{ text, version string }{

@@ -1,7 +1,7 @@
 name: Release
 
-# A v* tag on a commit of main releases udone: one binary per system, with
-# the Solid compiler built in, SHA256SUMS and build provenance, as a GitHub
+# A v* tag on a commit of main releases udone: one binary per system,
+# SHA256SUMS and build provenance, as a GitHub
 # release, and the Linux container image at ghcr.io/udone-dev/udone. The
 # installers at udone.dev download from there. See ADR 0008.
 #
@@ -112,6 +112,7 @@ jobs:
         run: |
           docker build -f docker/Dockerfile -t udone-check "$RUNNER_TEMP/release"
           docker run --rm udone-check version | grep -qx "udone ${GITHUB_REF_NAME#v} (.*)"
+          docker run --rm --entrypoint sh udone-check -c 'udone new -template solid /app && udone build /app && test -f /app/dist/index.html'
 
   publish:
     needs: check

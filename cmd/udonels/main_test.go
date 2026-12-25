@@ -210,6 +210,7 @@ func TestCli_Fmt(t *testing.T) {
 		"node_modules/x/index.js": "const x={};\n",
 		"dist/a.js":               "const a={};\n",
 		"src/README.md":           "not code\n",
+		"src/._a.ts":              "\x00\x05",
 	})
 	t.Chdir(app)
 
