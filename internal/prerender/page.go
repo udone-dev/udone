@@ -468,10 +468,10 @@ func oneLine(s string) string {
 
 // write is the HTML of the page depth directories below the output: the
 // shell, with its own URLs pointed at the same files from there, and with
-// r's content in its elements and r's head. takeOver, unless it is "", is the
-// URL of the script, from the output or from the root of the host, that
-// removes what was written once the app adds its own: the content, for
-// frameworks that add to what an element holds, and the head's elements.
+// r's content in its elements and r's head. takeOver is the URL of the
+// script, from the output or from the root of the host, that removes what was
+// written once the app adds its own: the content, for frameworks that add to
+// what an element holds, and the head's elements.
 // The preloads are linked at the end of the head. The comments are still to be
 // put back.
 func (s shell) write(depth int, r rendered, takeOver string, preloads []preload) string {
@@ -480,7 +480,7 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 		open := page[t[0] : t[0]+strings.Index(page[t[0]:t[1]], ">")+1]
 		page = page[:t[0]] + open + html.EscapeString(r.Title) + "</title>" + page[t[1]:]
 	}
-	marked := takeOver != "" && !s.inPlace && len(r.Mounts) > 0
+	marked := !s.inPlace && len(r.Mounts) > 0
 	for _, id := range s.mounts {
 		content, ok := r.Mounts[id]
 		if !ok {
@@ -488,13 +488,13 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 		}
 		page = fill(page, id, content, marked)
 	}
-	if marked || (takeOver != "" && len(r.Added) > 0) {
+	if marked || len(r.Added) > 0 {
 		if i := moduleScript.FindStringIndex(page); i != nil {
 			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
 	}
 	page = changeHead(page, r.Changed)
-	page = addToHead(page, r.Added, takeOver != "")
+	page = addToHead(page, r.Added, true)
 	page = addToHead(page, preloadLinks(depth, preloads), false)
 	page = setRootAttr(page, "lang", r.Lang)
 	return setRootAttr(page, "dir", r.Dir)

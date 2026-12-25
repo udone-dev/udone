@@ -197,9 +197,10 @@ func TestNewShell(t *testing.T) {
 func TestShell_Write(t *testing.T) {
 	s, err := newShell(testPage)
 	require.NoError(t, err)
+	s.inPlace = true
 	r := rendered{Mounts: map[string]string{"root": `<main><h1>Shop &amp; more</h1></main>`}, Title: "Shop & more"}
 
-	got := s.write(0, r, "", nil)
+	got := s.write(0, r, "/udone/prerender.js", nil)
 
 	want := `<!doctype html>
 <html>
@@ -586,7 +587,7 @@ func TestShell_Write_Preloads(t *testing.T) {
 			require.NoError(t, err)
 			r := rendered{Mounts: map[string]string{"root": "<p>about</p>"}}
 
-			got := s.write(tt.depth, r, "", []preload{
+			got := s.write(tt.depth, r, "/udone/prerender.js", []preload{
 				{href: "./src/about.5e6f7a8b.js"},
 				{href: "./udone/npm/1a2b3c4d/scheduler.js", integrity: "sha384-y"},
 			})
@@ -615,10 +616,10 @@ func TestShell_Comments(t *testing.T) {
 	assert.Equal(t, []string{"root"}, s.mounts)
 	lang := "ja"
 
-	got := s.write(1, rendered{Title: "About", Lang: &lang, Added: []string{`<meta name="a">`}, Mounts: map[string]string{"root": "<!--0-->Hi"}}, "", nil)
+	got := s.write(1, rendered{Title: "About", Lang: &lang, Added: []string{`<meta name="a">`}, Mounts: map[string]string{"root": "<!--0-->Hi"}}, "/udone/prerender.js", nil)
 
-	assert.Equal(t, `<!-- <html lang="xx"> --><html lang="ja"><head><!-- <base href="/"> <title>Old</title> </head> --><title>About</title><script>const a = "<!-- -->";</script><meta name="a"></head>
-<body><!-- <div id="old"></div> --><div id="root"><!--0-->Hi</div><script type="module" src="../src/main.js"></script></body></html>`, s.comments.Replace(got))
+	assert.Equal(t, `<!-- <html lang="xx"> --><html lang="ja"><head><!-- <base href="/"> <title>Old</title> </head> --><title>About</title><script>const a = "<!-- -->";</script><meta data-udone-prerendered name="a"></head>
+<body><!-- <div id="old"></div> --><div id="root" data-udone-prerendered><!--0-->Hi</div><script type="module" src="/udone/prerender.js"></script><script type="module" src="../src/main.js"></script></body></html>`, s.comments.Replace(got))
 }
 
 // TestShell_Write_BodyInHead changes the head's elements of a page whose head
