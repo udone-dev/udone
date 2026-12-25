@@ -185,7 +185,6 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			return rep, err
 		}
 	}
-	seeds := []string{"/"}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -219,7 +218,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if o.React {
 		quiet = reactQuiet
 	}
-	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
+	results, crawlWarnings := crawl(ctx, maxPages, func(ctx context.Context, p string) (pageResult, error) {
 		return render(ctx, b, at+p, s.mounts, quiet, pageTimeout, func(kind, u string) bool { return served.holds(kind, u, root) })
 	}, at, o.App, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
@@ -344,8 +343,7 @@ type crawled struct {
 	err    error
 }
 
-// crawl renders the pages at seeds, then those their links point at, and so
-// on, until there is no new one or max have been taken, a few at once. Each
+// crawl renders the page at /, then those its links point at, and so on, until there is no new one or max have been taken, a few at once. Each
 // page's links are followed as soon as it is rendered, so a slow page holds
 // up no other. A link to a file of app's below dir, the output, that is not
 // index.html is not a page. Links are read against at, the URL the app is
@@ -356,7 +354,7 @@ type crawled struct {
 // that the links of such lead to. All its paths are rendered, though the others
 // come to nothing: /en may be linked only from /en/, and to skip /en/ where /en
 // was found first would make the pages found hang on which rendered sooner.
-func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
+func crawl(ctx context.Context, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
 	files := map[string]bool{} // of the pages queued or rendered
 	var queue []string
@@ -378,9 +376,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		}
 		queue = append(queue, p)
 	}
-	for _, p := range seeds {
-		add(p)
-	}
+	add("/")
 	workers := min(4, runtime.NumCPU())
 	done := make(chan crawled)
 	kept := map[string]crawled{} // by file
@@ -405,7 +401,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		}
 	}
 	var results []crawled
-	for next := slices.Clone(seeds); len(next) > 0; next = next[1:] {
+	for next := []string{"/"}; len(next) > 0; next = next[1:] {
 		file := pageFile(next[0])
 		if c, ok := kept[file]; ok {
 			delete(kept, file)

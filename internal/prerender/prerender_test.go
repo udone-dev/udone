@@ -58,7 +58,7 @@ func paths(results []crawled) []string {
 func TestCrawl(t *testing.T) {
 	dir := apptest.App(t, map[string]string{"logo.svg": "<svg/>", "notes.html": "<p>"})
 	f := &fakeSite{links: map[string][]string{
-		"/":          {testOrigin + "/about", testOrigin + "/about#team", "https://example.com/", testOrigin + "/logo.svg", testOrigin + "/notes.html", "mailto:a@example.com"},
+		"/":          {testOrigin + "/about", testOrigin + "/about#team", testOrigin + "/404", "https://example.com/", testOrigin + "/logo.svg", testOrigin + "/notes.html", "mailto:a@example.com"},
 		"/about":     {testOrigin + "/", testOrigin + "/team/", testOrigin + "/broken"},
 		"/team/":     {testOrigin + "/team/ann"},
 		"/team/ann":  nil,
@@ -67,7 +67,7 @@ func TestCrawl(t *testing.T) {
 		"/elsewhere": nil,
 	}}
 
-	results, warnings := crawl(t.Context(), []string{"/", "/404"}, 10, f.render, testOrigin, os.DirFS(dir), dir)
+	results, warnings := crawl(t.Context(), 10, f.render, testOrigin, os.DirFS(dir), dir)
 
 	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team/", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
 	assert.Empty(t, warnings)
@@ -86,7 +86,6 @@ func TestCrawl(t *testing.T) {
 // only the pages its links lead to.
 func TestCrawl_OneFile(t *testing.T) {
 	tests := map[string]struct {
-		seeds  []string
 		links  map[string][]string
 		want   []string
 		failed []string
@@ -116,11 +115,6 @@ func TestCrawl_OneFile(t *testing.T) {
 			want:   []string{"/", "/en"},
 			failed: []string{"/en"},
 		},
-		"listed unescaped": {
-			seeds: []string{"/会社"},
-			links: map[string][]string{"/": {"/%E4%BC%9A%E7%A4%BE/", "/%E4%BC%9A%E7%A4%BE"}, "/会社": nil, "/%E4%BC%9A%E7%A4%BE": nil, "/%E4%BC%9A%E7%A4%BE/": nil},
-			want:  []string{"/", "/会社"},
-		},
 		"cannot be a file": {
 			links: map[string][]string{"/": {"/a:b", "/a:b/"}, "/a:b": nil, "/a:b/": nil},
 			want:  []string{"/", "/a:b"},
@@ -136,7 +130,7 @@ func TestCrawl_OneFile(t *testing.T) {
 				}
 			}
 
-			results, warnings := crawl(t.Context(), append([]string{"/"}, tt.seeds...), 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+			results, warnings := crawl(t.Context(), 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 			assert.Equal(t, tt.want, paths(results))
 			assert.Empty(t, warnings)
@@ -158,7 +152,7 @@ func TestCrawl_MaxOneFile(t *testing.T) {
 		"/a": nil, "/a/": nil, "/b": nil, "/b/": nil,
 	}}
 
-	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+	results, warnings := crawl(t.Context(), 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Equal(t, []string{"/", "/a", "/b"}, paths(results))
 	assert.Empty(t, warnings)
@@ -170,7 +164,7 @@ func TestCrawl_Max(t *testing.T) {
 		"/a": nil, "/b": nil, "/c": nil,
 	}}
 
-	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+	results, warnings := crawl(t.Context(), 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Len(t, results, 3)
 	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered. If yours has no page /a, a relative link, as about/, leads there: write it from the root, as /about/"}, warnings)
@@ -181,9 +175,9 @@ func TestCrawl_Max(t *testing.T) {
 func TestCrawl_MaxCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	f := &fakeSite{links: map[string][]string{"/": nil, "/a": nil, "/b": nil}}
+	f := &fakeSite{links: map[string][]string{"/": {testOrigin + "/a", testOrigin + "/b"}, "/a": nil, "/b": nil}}
 
-	results, warnings := crawl(ctx, []string{"/", "/a", "/b"}, 2, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+	results, warnings := crawl(ctx, 2, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Empty(t, results)
 	assert.Empty(t, warnings)
@@ -198,7 +192,7 @@ func TestCrawl_MaxRelativeLink(t *testing.T) {
 	}
 	f := &fakeSite{links: links}
 
-	results, warnings := crawl(t.Context(), []string{"/"}, 20, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+	results, warnings := crawl(t.Context(), 20, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Len(t, results, 20)
 	require.Len(t, warnings, 1)
@@ -230,7 +224,7 @@ func TestCrawl_SlowPage(t *testing.T) {
 			return pageResult{rendered: rendered{Mounts: map[string]string{"root": p}}, links: links[p]}, nil
 		}
 
-		results, warnings := crawl(t.Context(), []string{"/"}, 10, render, testOrigin, fstest.MapFS{}, t.TempDir())
+		results, warnings := crawl(t.Context(), 10, render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 		assert.Equal(t, []string{"/", "/a", "/b", "/slow"}, paths(results))
 		assert.Empty(t, warnings)
@@ -243,7 +237,7 @@ func TestCrawl_Canceled(t *testing.T) {
 	cancel()
 	f := &fakeSite{links: map[string][]string{"/": nil}}
 
-	results, _ := crawl(ctx, []string{"/"}, 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+	results, _ := crawl(ctx, 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Empty(t, results)
 }
