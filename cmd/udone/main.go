@@ -922,6 +922,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		prerenders, pages := declared.Prerenders()
+		prerendered := prerenders != npm.PrerenderOff
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -932,15 +933,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, prerenders, packages, declared.JSR())
+			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, prerendered, packages, declared.JSR())
 			if err != nil {
 				return err
 			}
 			for _, w := range warnings {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
-			if prerenders {
-				if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime, prerenderPaths(name, names, pages)); err != nil {
+			if prerendered {
+				if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime, prerenders, prerenderPaths(name, names, pages)); err != nil {
 					return err
 				}
 			}
@@ -1165,13 +1166,14 @@ func prerenderPaths(name string, names, paths []string) []string {
 }
 
 // prerenderPages renders the pages of the site app built into outDir, as cfg
-// says, into their HTML.
-func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string, paths []string) error {
+// and mode say, into their HTML.
+func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string, mode npm.PrerenderMode, paths []string) error {
 	b, err := browserOptions("build", cacheDir)
 	if err != nil {
 		return err
 	}
-	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, AllowUnrendered: cfg.allowUnrendered, Browser: b}
+	byDefault := mode == npm.PrerenderDefault
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, AllowUnrendered: cfg.allowUnrendered || byDefault, Default: byDefault, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {
@@ -1179,6 +1181,12 @@ func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir
 	}
 	if err != nil {
 		return fmt.Errorf("prerender: %w", err)
+	}
+	if byDefault && len(rep.Warnings) > 0 {
+		fmt.Fprintln(os.Stderr, `build prerenders by default: set udone.prerender in package.json to false not to, or to true to fail if a page does not render`)
+	}
+	if byDefault && rep.Rendered == 0 {
+		return nil
 	}
 	fmt.Printf("prerendered %d pages in %s\n", rep.Rendered, time.Since(start).Round(time.Millisecond))
 	return nil

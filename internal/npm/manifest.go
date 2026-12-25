@@ -80,16 +80,32 @@ func badPrerender(verb string, value any) error {
 	return fmt.Errorf(`udone.prerender %s %s: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`, verb, written)
 }
 
-// Prerenders reports whether build writes each page's first render into its
-// HTML, and the pages it renders though no link reaches them, such as "/404".
-// An app that names the experiment this was before 0.8.0 keeps it, unless
-// udone.prerender is false.
-func (m Manifest) Prerenders() (on bool, pages []string) {
-	if p := m.Udone.Prerender; p != nil {
-		return p.on, p.pages
+// Prerenders is how build writes each page's first render into its HTML: by
+// default, or required, by an app that says so in udone.prerender or names the
+// experiment this was before 0.8.0. pages are those to render though no link
+// reaches them, such as "/404".
+func (m Manifest) Prerenders() (mode PrerenderMode, pages []string) {
+	p := m.Udone.Prerender
+	switch {
+	case p == nil && !slices.Contains(m.Udone.Experiments, "prerender"):
+		return PrerenderDefault, nil
+	case p == nil:
+		return PrerenderRequired, nil
+	case !p.on:
+		return PrerenderOff, nil
 	}
-	return slices.Contains(m.Udone.Experiments, "prerender"), nil
+	return PrerenderRequired, p.pages
 }
+
+// PrerenderMode is whether build prerenders an app, and what comes of a page
+// that does not render.
+type PrerenderMode int
+
+const (
+	PrerenderDefault  PrerenderMode = iota // it is left as it was built, with a warning
+	PrerenderOff                           // none is rendered
+	PrerenderRequired                      // it fails the build
+)
 
 // ParseManifest reads package.json content.
 func ParseManifest(content []byte) (Manifest, error) {

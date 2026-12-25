@@ -280,7 +280,7 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 		listed    bool // whether /alone is
 		wantError string
 	}{
-		"absent":                         {},
+		"absent":                         {rendered: true},
 		"false":                          {settings: map[string]any{"prerender": false}},
 		"true":                           {settings: map[string]any{"prerender": true}, rendered: true},
 		"a list":                         {settings: map[string]any{"prerender": list}, rendered: true, listed: true},
@@ -666,6 +666,18 @@ createRoot(document.getElementById("root")!).render(
 		require.NoError(t, err)
 		assert.Contains(t, string(home), empty, "as it was built")
 		assert.NoDirExists(t, filepath.Join(app, "dist", "broken"))
+	})
+	t.Run("by default", func(t *testing.T) {
+		app := exampleApp(t, "react", throws, true)
+		setUdone(t, app, map[string]any{"prerender": nil})
+		require.NoError(t, buildApp(t, app))
+
+		home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(home), `<div id="root"><a href="/broken">Broken</a></div>`)
+		broken, err := os.ReadFile(filepath.Join(app, "dist", "broken", "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(broken), empty)
 	})
 	t.Run("allowed", func(t *testing.T) {
 		out := buildPrerendered(t, "react", throws, "-allow-unrendered")

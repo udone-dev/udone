@@ -66,8 +66,15 @@ export default function Prerendering() {
   return (
     <>
       <p class="lead">
-        With prerendering, a page shows before its scripts have loaded. Turn it on in{" "}
-        <code>package.json</code>.
+        With prerendering, a page shows before its scripts have loaded.
+      </p>
+      <p data-since="0.8.0">
+        <code>udone build</code> prerenders by default. A page that does not render, or every page
+        if there is no browser to render in, is written as without prerendering, with a warning.
+        udone downloads a browser for it the first time, about 130 MB; it has none for Linux on ARM.
+        For a site that needs its content in the HTML, set <code>true</code> in{" "}
+        <code>package.json</code>: the build then fails instead. <code>false</code> turns
+        prerendering off.
       </p>
       <div data-since="0.8.0">
         <CodeBlock code={turnOn} label="package.json" />
@@ -97,7 +104,7 @@ export default function Prerendering() {
         <code>"experiments": ["prerender"]</code> too.
       </p>
       <p data-since="0.8.0">
-        A list turns prerendering on, as <code>true</code> does, and adds to the pages the links
+        A list does as <code>true</code>, and adds to the pages the links
         reach. In React Router's <code>prerender</code>, the list is every page.
       </p>
       <p data-since="0.8.0">
@@ -155,7 +162,7 @@ export default function Prerendering() {
         visitor acts, as in the click handler.
       </p>
       <p data-since="0.8.0">
-        The build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
+        With <code>true</code> or a list, the build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
         if there is no browser to render in. A link of your app's to a URL of your server's, as{" "}
         <code>/api/logout</code>, is followed too, and fails if the app shows nothing there. To have
         the build succeed all the same, use <code>-allow-unrendered</code>:

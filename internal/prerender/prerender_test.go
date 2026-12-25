@@ -377,6 +377,11 @@ func TestRun_NoMount(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"prerender: " + errNoMount.Error()}, rep.Warnings, "no browser is started for a page with nowhere to render")
+
+	rep, err = Run(t.Context(), Options{OutDir: apptest.App(t, map[string]string{"index.html": page}), Default: true})
+
+	require.NoError(t, err)
+	assert.Empty(t, rep.Warnings, "the app did not ask")
 }
 
 func TestRun_BadPath(t *testing.T) {
