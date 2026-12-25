@@ -85,6 +85,12 @@ export default function GettingStarted() {
         app root as <code>/src/lib/utils</code>. No other alias is read, and no{" "}
         <code>tsconfig.json</code>.
       </p>
+      <p>
+        Write <code>./</code> for a file in the module's own folder or below it, and{" "}
+        <code>@/</code> for any other, rather than climb with <code>../</code>: the import says
+        where the file is, and stays right when the module moves. If the paths grow long, the
+        folders are nested too deep.
+      </p>
       <CodeBlock code={imports} label="src/App.tsx" />
       <ul data-since="0.5.0">
         <li>
