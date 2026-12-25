@@ -179,8 +179,9 @@ var (
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
 )
 
-// errNoMount is the error of an index.html with no element to render into.
-var errNoMount = errors.New(`index.html has no empty element with an id for the app to render into, as <div id="root"></div>`)
+// errNoMount is the error of an index.html with no empty element with an id,
+// as <div id="root"></div>, to render into. Run leaves such a page alone.
+var errNoMount = errors.New("no element to render into")
 
 // newShell reads the built index.html.
 func newShell(page string) (shell, error) {
