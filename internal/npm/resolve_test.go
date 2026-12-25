@@ -113,6 +113,11 @@ func TestResolving(t *testing.T) {
 			reqs:     []string{"a@latest"}, want: []string{"a@1.0.0", "b@1.0.0"},
 			pinned: map[string]pin{"a": {version: "1.0.0", ranges: []string{"latest"}}, "b": {version: "1.0.0"}},
 		},
+		"a locked version moves for the tag of a package that moved": {
+			registry: fakeRegistry{"a": {"1.0.0": deps(`"b":"^1.0.0"`), "2.0.0": deps(`"b":"next"`)}, "b": {"1.0.0": "", "2.0.0": "", "tag:next": "2.0.0"}},
+			reqs:     []string{"a@^2.0.0"}, want: []string{"a@2.0.0", "b@2.0.0"},
+			pinned: map[string]pin{"a": {version: "1.0.0"}, "b": {version: "1.0.0"}},
+		},
 		"a locked version moves for another tag": {
 			registry: fakeRegistry{"a": {"1.0.0": "", "2.0.0": "", "tag:next": "2.0.0", "tag:latest": "1.0.0"}},
 			reqs:     []string{"a@next"}, want: []string{"a@2.0.0"},
@@ -181,6 +186,18 @@ func TestResolving(t *testing.T) {
 				"x": {"1.4.0": "", "1.5.0": deps(`"y":"^1.0.0"`)}, "y": {"1.0.0": peers(`"x":"~1.4.0"`)},
 			},
 			reqs: []string{"x@^1.0.0"}, want: []string{"x@1.5.0", "y@1.0.0"}, warns: 1,
+		},
+		"a peer that rules out what brought it, beside a tag on one published lately": {
+			registry: fakeRegistry{
+				"x": {"1.4.0": "", "1.5.0": deps(`"y":"^1.0.0"`)}, "y": {"1.0.0": peers(`"x":"~1.4.0"`)},
+				"a": {"1.0.0": "", "1.1.0": `"x":"NEW"`, "tag:latest": "1.1.0"},
+			},
+			before: "2025-01-01T00:00:00Z",
+			reqs:   []string{"x@^1.0.0", "a@latest"}, want: []string{"a@1.0.0", "x@1.5.0", "y@1.0.0"}, warns: 1,
+		},
+		"a peer whose versions were published lately": {
+			registry: fakeRegistry{"a": {"1.0.0": peers(`"p":"^1.2.0"`)}, "p": {"1.0.0": "", "1.2.0": `"x":"NEW"`}},
+			reqs:     []string{"a@1"}, before: "2025-01-01T00:00:00Z", wantErr: []string{"a@1.0.0 asks for p@^1.2.0", "-min-age"},
 		},
 		"a peer that is a dependency too": {
 			registry: fakeRegistry{

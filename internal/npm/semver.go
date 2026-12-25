@@ -37,7 +37,7 @@ var (
 	operatorSpace = regexp.MustCompile(`(<=|>=|<|>|=|\^|~>|~)\s+`)
 	// looseForm is a comparator as old packages may write it: numbers with
 	// leading zeros, and a prerelease with no "-" before it.
-	looseForm    = regexp.MustCompile(`^([<>=^~v]*(?:[0-9]+|[xX*])(?:\.(?:[0-9]+|[xX*]))*?(?:\.[0-9]+)?)(?:-?([a-zA-Z][0-9a-zA-Z.-]*))?(?:\+.*)?$`)
+	looseForm    = regexp.MustCompile(`^([<>=^~v]*[0-9xX*.]+)(?:-?([a-zA-Z][0-9a-zA-Z.-]*))?(?:\+.*)?$`)
 	leadingZeros = regexp.MustCompile(`(^|[^0-9])0+([0-9])`)
 )
 
@@ -148,6 +148,10 @@ func readRange(text string) (r versionRange, ok bool) {
 		var all []comparator
 		read := false
 		for field := range strings.FieldsSeq(operatorSpace.ReplaceAllString(alternative, "$1")) {
+			if comparators, ok := parseComparator(field); ok {
+				all, read = append(all, comparators...), true
+				continue
+			}
 			m := looseForm.FindStringSubmatch(field)
 			if m == nil {
 				continue

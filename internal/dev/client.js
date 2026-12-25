@@ -117,7 +117,10 @@ let queue = Promise.resolve();
 const proto = location.protocol === "https:" ? "wss:" : "ws:";
 const socket = new WebSocket(`${proto}//${location.host}/@udone/ws`);
 socket.onmessage = (event) => {
-  queue = queue.then(() => apply(JSON.parse(event.data))).catch((e) => showError(String(e)));
+  queue = queue.then(() => apply(JSON.parse(event.data))).catch((e) => {
+    showError(String(e));
+    tell("threw", [e]); // as a module that throws when it is updated
+  });
 };
 socket.onopen = sendUntold;
 addEventListener("error", (e) => tell("threw", [e.error ?? e.message]));
