@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -100,6 +101,10 @@ func (c *cdp) listen(session string, listener func(method string, params json.Ra
 	}
 }
 
+// sendTimeout is how long a command may take to send, to a browser that no
+// longer reads.
+const sendTimeout = 10 * time.Second
+
 // call sends the command method with params and decodes its result into
 // result, which may be nil.
 func (c *cdp) call(ctx context.Context, method string, params, result any) error {
@@ -127,7 +132,11 @@ func (c *cdp) callIn(ctx context.Context, session, method string, params, result
 	if session != "" {
 		message["sessionId"] = session
 	}
-	if err := wsjson.Write(ctx, c.conn, message); err != nil {
+	// Not ended with ctx: a write cut short closes the connection, and with it
+	// every other page.
+	sending, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
+	defer cancel()
+	if err := wsjson.Write(sending, c.conn, message); err != nil {
 		c.mu.Lock()
 		delete(c.waiting, id)
 		c.mu.Unlock()
