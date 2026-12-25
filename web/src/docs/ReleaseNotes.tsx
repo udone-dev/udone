@@ -64,8 +64,8 @@ const notes: readonly Release[] = [
         <CodeBlock code={emptyPage} label="The built page, udone 0.7.0" />
         <CodeBlock code={filledPage} label="The built page, udone 0.8.0" />
         <p>
-          Each page brings its own title and description too, so a link to it shows the right
-          preview when someone shares it. What only your server knows, such as the visitor's name,
+          The title and description your app gives each page are there too, so a link to it shows the
+          right preview when someone shares it. What only your server knows, such as the visitor's name,
           loads as it did before, behind your loading state. <a href="/prerendering">Prerendering</a>
         </p>
         <h3>Also new</h3>
@@ -82,7 +82,8 @@ const notes: readonly Release[] = [
           instead of 12.
         </p>
         <p>
-          And to build in a container, there is now <a href="/deploying#docker">a Docker image</a>.
+          And to build in a container, there is now <a href="/deploying#docker">a Docker image</a>. It
+          has no browser, so pages built in it start empty, as before.
         </p>
       </>
     ),
