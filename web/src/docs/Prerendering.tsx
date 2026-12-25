@@ -25,6 +25,43 @@ const output = `$ udone build
 prerendered 3 pages in 1.4s
 built /home/me/app/dist`;
 
+const visitor = `const activated = document.prerendering
+  ? new Promise<void>((resolve) => {
+      document.addEventListener(
+        "prerenderingchange",
+        () => resolve(),
+        { once: true },
+      );
+    })
+  : Promise.resolve();
+
+export async function fetchMe(): Promise<{ name: string }> {
+  await activated;
+  const res = await fetch("/api/me");
+  return res.json();
+}`;
+
+const readInSolid = `// Solid 2
+function Greeting() {
+  const me = createMemo(() => fetchMe());
+  return <p>Hello, {me().name}</p>;
+}
+
+<Loading fallback={<p>Signing in</p>}>
+  <Greeting />
+</Loading>`;
+
+const readInReact = `// React
+const me = fetchMe(); // once
+
+function Greeting() {
+  return <p>Hello, {use(me).name}</p>;
+}
+
+<Suspense fallback={<p>Signing in</p>}>
+  <Greeting />
+</Suspense>`;
+
 export default function Prerendering() {
   return (
     <>
@@ -62,6 +99,14 @@ export default function Prerendering() {
       <p data-since="0.8.0">
         A list turns prerendering on, as <code>true</code> does, and adds to the pages the links
         reach. In React Router's <code>prerender</code>, the list is every page.
+      </p>
+      <p data-since="0.8.0">
+        A page is rendered at the address your link or list has, <code>/about</code> or{" "}
+        <code>/about/</code>, and both are written to the same file. Where the app has both, it is{" "}
+        <code>/about</code>. Many hosts, as Cloudflare, Netlify and GitHub Pages, redirect{" "}
+        <code>/about</code> to <code>/about/</code>. On such a host, if your router matches{" "}
+        <code>/about/</code> too, link to that everywhere: the page is then written as it is at the
+        address its visitors see.
       </p>
       <p data-since="0.8.0">
         <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a
@@ -104,6 +149,33 @@ export default function Prerendering() {
         prerendering, with a warning; the build does not fail.
       </p>
 
+      <section data-since="0.8.0">
+        <h3>Content that depends on the visitor</h3>
+        <p>
+          While <code>build</code> renders a page, <code>document.prerendering</code> is{" "}
+          <code>true</code>. Have requests for the visitor's own data wait until it is not:
+        </p>
+        <CodeBlock code={visitor} label="src/me.ts" />
+        <p>
+          Read it under <code>Loading</code> in Solid 2 or <code>Suspense</code> in React. In React,
+          make the promise outside the component: <code>use(fetchMe())</code> requests again at each
+          render, without end.
+        </p>
+        <CodeBlock code={readInSolid} label="Solid 2" />
+        <CodeBlock code={readInReact} label="React" />
+        <p>
+          The build writes the fallback, since <code>prerenderingchange</code> never fires there, and a
+          visitor gets the real content. Animate a fallback with CSS: a script that keeps changing the
+          DOM keeps the page from being done, and the build fails. Data that everyone shares should not
+          wait, so that it is in the HTML.
+        </p>
+        <p>
+          In browsers, the property tells of a page that Chrome prerenders before the visitor opens it,
+          where this code is right too; one without the property makes the request at once. That it is
+          true at build time is udone's extension of that meaning.
+        </p>
+      </section>
+
       <h2>Limits</h2>
       <ul>
         <li>
@@ -112,7 +184,8 @@ export default function Prerendering() {
         </li>
         <li>
           The page is rendered once, 800 px wide, so content that depends on the visitor, date or
-          screen shows as it was at build time.
+          screen shows as it was at build time
+          <span data-since="0.8.0">, unless it waits until the page is seen (<code>prerenderingchange</code>)</span>.
         </li>
         <li>Styles added by CSS-in-JS at run time are not written.</li>
       </ul>

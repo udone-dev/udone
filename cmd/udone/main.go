@@ -1171,7 +1171,7 @@ func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir
 	if err != nil {
 		return err
 	}
-	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), AllowUnrendered: cfg.allowUnrendered, Browser: b}
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, AllowUnrendered: cfg.allowUnrendered, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {
