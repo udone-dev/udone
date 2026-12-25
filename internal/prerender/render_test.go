@@ -88,6 +88,11 @@ func TestRender(t *testing.T) {
 			held:   "/missing",
 			want:   "<p>Claimed</p>",
 		},
+		"a worker": {
+			root:   `<p>Loading</p>`,
+			script: `new Worker("/worker.js").onmessage = (e) => { document.querySelector("p").textContent = e.data; };`,
+			want:   "<p>Worked</p>",
+		},
 		"thrown after drawing": {
 			root:      `<p>Loading</p>`,
 			script:    `setTimeout(() => { document.querySelector("p").textContent = "Drawn"; throw new Error("broken"); }, 50);`,
@@ -99,6 +104,7 @@ func TestRender(t *testing.T) {
 		// A service worker that takes over the page at once, and answers its
 		// requests from the network.
 		"/sw.js":     `addEventListener("install", () => skipWaiting()); addEventListener("activate", (e) => e.waitUntil(clients.claim())); addEventListener("fetch", (e) => e.respondWith(fetch(e.request)));`,
+		"/worker.js": `postMessage("Worked");`,
 	}
 	b := browsertest.Launch(t)
 	defer func() { assert.NoError(t, b.Stop()) }()

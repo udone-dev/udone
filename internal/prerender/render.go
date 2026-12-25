@@ -157,6 +157,9 @@ func (n *network) listen(method string, params json.RawMessage) {
 			URL string `json:"url"`
 		} `json:"request"`
 		Type      string `json:"type"`
+		Initiator struct {
+			Type string `json:"type"`
+		} `json:"initiator"`
 		ErrorText string `json:"errorText"`
 		Canceled  bool   `json:"canceled"`
 	}
@@ -172,6 +175,12 @@ func (n *network) listen(method string, params json.RawMessage) {
 		}
 		return
 	case "Network.requestWillBeSent":
+		// A worker's script, which no element or script of the page asks
+		// for, ends in the worker's session, not the page's: it would be
+		// waited for until the time was up.
+		if e.Type == "Script" && e.Initiator.Type == "other" {
+			return
+		}
 		n.inFlight[e.RequestID] = e.Request.URL
 		n.script[e.RequestID] = e.Type == "Script"
 	case "Network.loadingFinished":
