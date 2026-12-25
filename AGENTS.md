@@ -23,6 +23,12 @@ To release, rename that heading to the version and date, such as
 push the `v0.4.0` tag. The section becomes the release notes; without it the
 release fails.
 
+The Release notes page of the docs (`web/src/docs/ReleaseNotes.tsx`) is not
+that list: it says, for people choosing whether to upgrade, what to do when
+upgrading and the handful of things the release brings, each in a sentence or
+two, linking to the docs. Write the release's entry at the top of `notes` in the
+pull request that releases it; the page shows it once the release is out.
+
 ## Publishing the sites
 
 Merging to `main` does not publish udone.dev, docs.udone.dev, or play.udone.dev. Pushing a
