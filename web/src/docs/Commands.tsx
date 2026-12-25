@@ -31,14 +31,14 @@ const commandGroups: readonly CommandGroup[] = [
     items: [
       {
         name: "new DIR",
-        body: "Writes an app from a template into DIR, which must be missing or empty, then runs tidy on it.",
+        body: "Creates an app in DIR, which must be missing or empty.",
       },
       {
         name: "dev",
         body: (
           <>
-            Starts the dev server. Fails when js.lock is missing or disagrees with package.json, and
-            never rewrites it. See <a href="/dev-server">Dev server and HMR (udone dev)</a>.
+            Serves the app and updates the page as you edit. See{" "}
+            <a href="/dev-server">Dev server and HMR (udone dev)</a>.
           </>
         ),
       },
@@ -46,8 +46,8 @@ const commandGroups: readonly CommandGroup[] = [
         name: "build",
         body: (
           <>
-            Writes the app as static files to dist. Fails when js.lock or js.importmap.json is out
-            of date; never rewrites them. See <a href="/deploying">Deploying (udone build)</a>.
+            Writes the site to dist, as files any host can serve. See{" "}
+            <a href="/deploying">Deploying (udone build)</a>.
           </>
         ),
       },
@@ -60,9 +60,8 @@ const commandGroups: readonly CommandGroup[] = [
         name: "check",
         body: (
           <>
-            Prints the app's type errors and exits with 1 when there are any. With -browsers or
-            -baseline, also checks the web features the app uses against Baseline. See{" "}
-            <a href="/getting-started#type-checking">Getting started</a>.
+            Prints type errors, and fails if there are any. With -browsers or -baseline, also says
+            which browsers can run the app. See <a href="/getting-started#type-checking">Getting started</a>.
           </>
         ),
         since: "0.5.0",
@@ -71,9 +70,9 @@ const commandGroups: readonly CommandGroup[] = [
         name: "fmt",
         body: (
           <>
-            Formats the app's TypeScript and JavaScript in place, as gofmt formats Go: one format,
-            no settings, whitespace only, and it leaves a file as it is rather than change what the
-            program reads. <code>-check</code> lists the files whose format differs, and fails.
+            Formats TypeScript and JavaScript, with no settings. It changes only spacing, and leaves
+            line breaks where you put them. <code>-check</code> lists the files that need it, and
+            fails.
           </>
         ),
         since: "0.8.0",
@@ -82,7 +81,7 @@ const commandGroups: readonly CommandGroup[] = [
         name: "test",
         body: (
           <>
-            Runs the tests below src in a headless browser, or only those of each FILE named. See{" "}
+            Runs the tests in a browser, all of them or those in each FILE. See{" "}
             <a href="/testing">Testing (udone test)</a>.
           </>
         ),
@@ -92,15 +91,9 @@ const commandGroups: readonly CommandGroup[] = [
         name: "shot",
         body: (
           <>
-            Writes a PNG of each route given (/ by default) as the page shows in the browser udone test
-            uses, the full page once it has settled. / is index.png, /docs/a is docs/a.png.{" "}
-            <span data-since="0.8.0">
-              A route with a #fragment is the screen it scrolls to, as /docs#install is
-              docs.install.png. Pages that honor prefers-reduced-motion are shot as they end, not
-              part way through. What the page logs as errors and warnings is printed, and shot fails,
-              once the PNGs are written, if a page throws an error that nothing catches.{" "}
-            </span>
-            In Git Bash, set MSYS_NO_PATHCONV=1 so routes are not rewritten.
+            Takes a picture of each ROUTE, / by default, as a PNG of the full page. /docs/a is
+            docs/a.png, and /docs#install is the screen at that heading. Fails if a page throws an
+            error. In Git Bash, set MSYS_NO_PATHCONV=1 first.
           </>
         ),
         since: "0.6.0",
@@ -114,15 +107,15 @@ const commandGroups: readonly CommandGroup[] = [
         name: "tidy",
         body: (
           <>
-            Makes package.json's dependencies match what src imports, then fetches, verifies and
-            locks them. See <a href="/packages">Package management (udone tidy)</a>.
+            Adds the packages your code imports, and removes those it no longer does. See{" "}
+            <a href="/packages">Package management (udone tidy)</a>.
           </>
         ),
       },
       {
         name: "env",
         body:
-          "Prints the app as JSON for udonels and other tools: where its packages are in the cache, its JSX types and its plugins.",
+          "Prints the app's packages and plugins as JSON, for other tools.",
         since: "0.5.0",
       },
     ],
@@ -133,7 +126,7 @@ const commandGroups: readonly CommandGroup[] = [
       {
         name: "upgrade",
         body:
-          "Replaces udone with the latest release, or the one UDONE_VERSION names, checked against the release's SHA256SUMS.",
+          "Updates udone to the latest release, or to the one UDONE_VERSION names.",
       },
       {
         name: "version",
