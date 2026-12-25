@@ -31,6 +31,11 @@ const notHandled: readonly NotHandled[] = [
     link: { href: `${repo}/discussions/248`, label: "Why" },
   },
   {
+    name: "Some uses of CSS",
+    body:
+      "In CSS modules, Tailwind and composes from another file. Also packages whose code imports its own style sheet.",
+  },
+  {
     name: "Two versions of one package",
     body: "An app has one version of each package, for now.",
     link: { href: `${repo}/issues/23`, label: "Issue" },

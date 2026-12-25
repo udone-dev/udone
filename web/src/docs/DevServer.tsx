@@ -110,7 +110,9 @@ export default function DevServer() {
 
       <KnownLimits>
         <ul>
-          <li>After you restart the server, reload the page yourself.</li>
+          <li>
+            Reload the page yourself after you edit a JSON file or an image, or restart the server.
+          </li>
           <li>
             A package that loads a file of its own from a worker, such as a <code>.wasm</code>, does
             not find it. Copy the file into <code>src</code> and give the package its URL.

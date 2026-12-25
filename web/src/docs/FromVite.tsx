@@ -66,17 +66,30 @@ export default function FromVite() {
   return (
     <>
       <p class="lead">
-        Your code stays as it is. You turn on what the app needs, mark one line in{" "}
+        Most of your code stays as it is. You turn on what the app needs, mark one line in{" "}
         <code>index.html</code>, and move the files in <code>public</code>.
       </p>
       <div class="tree-compare">
         <Tree title="Vite" entries={vite} />
         <Tree title="udone" entries={udone} />
       </div>
-      <p>
-        One exception: a Solid app has to be on Solid 2 first (<code>solid-js</code> 2 and{" "}
-        <code>@solidjs/web</code>).
-      </p>
+      <p>Three things in your code may have to change:</p>
+      <ul>
+        <li>
+          <strong>JSON imports</strong> say what they are:{" "}
+          <code>{'import data from "./data.json" with { type: "json" }'}</code>.
+        </li>
+        <li>
+          <strong>
+            <code>import.meta.glob</code>
+          </strong>{" "}
+          needs <code>eager: true</code>. Load routes lazily with an <code>import()</code> for each.
+        </li>
+        <li>
+          <strong>Solid</strong> has to be Solid 2 (<code>solid-js</code> 2 and{" "}
+          <code>@solidjs/web</code>).
+        </li>
+      </ul>
 
       <h2>1. Run tidy</h2>
       <p>

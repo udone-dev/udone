@@ -4,8 +4,6 @@ const rsync = `rsync -av --delete dist/ user@host:/var/www/my-app/`;
 
 const s3 = `aws s3 sync dist/ s3://my-bucket --delete`;
 
-const cache = `Cache-Control: public, max-age=31536000, immutable`;
-
 const wranglerConfig = `{
   "name": "my-app",
   "compatibility_date": "2026-12-21",
@@ -32,9 +30,14 @@ Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…=' (in udone/csp.json
 const cspHeaders = `/*
   Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…='`;
 
-const fallback = `try_files $uri $uri/ /200.html;`;
+const nginx = `location ~ ^/(src|udone/npm)/ {
+  try_files $uri =404;
+  add_header Cache-Control "public, max-age=31536000, immutable";
+}
 
-const fallbackNetlify = `/* /200.html 200`;
+location / {
+  try_files $uri $uri/ /200.html;
+}`;
 
 const subdomains = `index.html          example.com        -> dist/
 docs.index.html     docs.example.com   -> docs.dist/
@@ -107,15 +110,33 @@ export default function Deploying() {
       <h2 id="routes">If a page gives a 404 when reloaded</h2>
       <p>
         Your app knows the route <code>/users/123</code>, but the host has no such file. Have it
-        answer such paths with <code>200.html</code>, which the build writes for this. In nginx, and in
-        a <code>_redirects</code> file on Netlify:
+        answer such paths with <code>200.html</code>, which the build writes for this:
       </p>
-      <CodeBlock code={fallback} label="nginx" />
-      <CodeBlock code={fallbackNetlify} label="_redirects, on Netlify" />
-      <p>
-        The Workers settings above do the same with <code>index.html</code>, the one file Workers can
-        use, and Cloudflare Pages does it with no settings. Both work: the app shows the right page.
-      </p>
+      <ul>
+        <li>
+          <strong>Cloudflare</strong>: nothing to do. The Workers settings above do it, and Pages
+          does it by itself, both with <code>index.html</code>.
+        </li>
+        <li>
+          <strong>Netlify</strong>: put <code>/* /200.html 200</code> in a file named{" "}
+          <code>_redirects</code>.
+        </li>
+        <li>
+          <strong>Vercel</strong>: in <code>vercel.json</code>, rewrite <code>/(.*)</code> to{" "}
+          <code>/200.html</code>.
+        </li>
+        <li>
+          <strong>GitHub Pages</strong>: copy <code>dist/200.html</code> to{" "}
+          <code>dist/404.html</code> after the build.
+        </li>
+        <li>
+          <strong>S3 behind a CDN</strong>: have the CDN answer a missing file with{" "}
+          <code>/200.html</code> and status 200. In CloudFront, that is a custom error response.
+        </li>
+        <li>
+          <strong>nginx</strong>: see the settings under <a href="#caching">Caching</a>.
+        </li>
+      </ul>
       <p>
         If you build where <a href="/prerendering">prerendering</a> has no browser, as in the Docker
         image, there is no <code>200.html</code>: use <code>index.html</code>.
@@ -123,15 +144,18 @@ export default function Deploying() {
 
       <h2 id="caching">Caching</h2>
       <p>
-        Your site is fast on a second visit if browsers keep its files. All but the pages can be kept
-        for good, as a changed file gets a new name:
+        A second visit is fast if browsers keep your files. On your own server, tell them to keep the
+        app's code and packages for good, as a changed file gets a new name:
       </p>
-      <CodeBlock code={cache} label="For /src/ and /udone/" />
+      <CodeBlock code={nginx} label="nginx" />
       <p>
-        Send this only with files that exist. If a missing file is answered with this header too, a
-        visitor who comes in the middle of a deploy can keep a broken page for a year. Cloudflare's{" "}
-        <code>_headers</code> does that, so on Cloudflare leave the default, which is safe. Never set
-        it for <code>index.html</code>.
+        On another server, keep the same two rules. A missing file below <code>/src/</code> or{" "}
+        <code>/udone/npm/</code> must give a 404, not a page, and never with this header. Otherwise a
+        visitor who comes in the middle of a deploy can be left with a broken site for a year.
+      </p>
+      <p>
+        On Cloudflare and Netlify, set nothing: they ask for each file whether it has changed, which
+        is safe.
       </p>
       <p>
         After a deploy, a tab that is still open may ask for a file of the last one. Keep the old

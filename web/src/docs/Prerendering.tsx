@@ -56,7 +56,7 @@ export default function Prerendering() {
       <CodeBlock code={output} label="Output" />
       <p>
         It starts at <code>/</code> and follows your links, so a page is included as soon as
-        something links to it. The first build downloads the browser, about 130 MB.
+        something links to it, up to 500 pages. The first build downloads the browser, about 130 MB.
       </p>
 
       <h2>Link previews and search</h2>
@@ -73,9 +73,12 @@ export default function Prerendering() {
 
       <h2>Data in the HTML</h2>
       <p>
-        The build does not ask your server for anything. A page that loads its data from{" "}
-        <code>/api/posts</code> is saved with its loading state, and the data arrives in the
-        visitor's browser, as it always did.
+        A page that loads its data from your site's own address, such as <code>/api/posts</code>, is
+        saved with its loading state, and the data arrives in the visitor's browser, as it always did.
+      </p>
+      <p>
+        An API at another address, such as <code>https://api.example.com</code>, is called during the
+        build, even if it is yours, and what it answers is saved in the page.
       </p>
       <p>
         For data that is the same for everyone, such as blog posts, you can have it in the HTML
@@ -87,8 +90,8 @@ export default function Prerendering() {
 
       <h3>Content that depends on the visitor</h3>
       <p>
-        If your app asks <em>another</em> service who is signed in, the build gets an answer, and
-        the page is saved as for someone signed out. To keep your loading state there instead, have
+        If your app asks such an address who is signed in, the page is saved as for someone signed
+        out. To keep your loading state there instead, have
         the request wait while <code>document.prerendering</code> is <code>true</code>:
       </p>
       <CodeBlock code={visitor} label="src/me.ts" />
@@ -109,7 +112,8 @@ export default function Prerendering() {
       <p>
         To have a page for paths that do not exist, link to <code>/404</code> somewhere in your app:
         it becomes <code>404.html</code>, which most hosts use. Do this only if every other route
-        has a file, as some hosts then stop sending unknown paths to your app.
+        has a file, as some hosts then stop sending unknown paths to your app. On Cloudflare Workers, also set{" "}
+        <code>not_found_handling</code> to <code>"404-page"</code>.
       </p>
 
       <h2>If a page looks wrong</h2>

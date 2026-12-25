@@ -206,7 +206,8 @@ export default function PackageManagement() {
       <h3>Publish your own</h3>
       <p>
         Give the repository a <code>package.json</code> with its address as the name, and push a
-        tag such as <code>v1.1.0</code>. That is the release.
+        tag such as <code>v1.1.0</code>. That is the release. Apps can take it after a day, or at
+        once with <code>udone tidy -u -min-age 0</code>.
       </p>
       <CodeBlock code={gitManifest} label="package.json (the package)" />
       <ul>
