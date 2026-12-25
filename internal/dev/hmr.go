@@ -43,7 +43,7 @@ func ignored(code string) []byte {
 }
 
 type message struct {
-	Type    string `json:"type"` // update, css, reload, error; from a page, a key of pageSaid
+	Type    string `json:"type"` // update, css, reload, error; none from a page
 	ID      string `json:"id,omitempty"`
 	Message string `json:"message,omitempty"`
 }
@@ -73,17 +73,9 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// pageSaid is how the terminal has each kind of error of a page.
-var pageSaid = map[string]string{
-	"threw":    "threw",
-	"rejected": "left a promise rejected",
-	"console":  "logged an error",
-}
-
 // tell prints an error that a page sent.
 func (h *hub) tell(m message) {
-	said, ok := pageSaid[m.Type]
-	if !ok || h.out == nil {
+	if h.out == nil {
 		return
 	}
 	text := strings.Map(func(r rune) rune { // what a page says is not for the terminal to obey
@@ -91,7 +83,7 @@ func (h *hub) tell(m message) {
 			return ' '
 		}
 		return r
-	}, m.ID+" "+said+": "+strings.TrimSpace(m.Message))
+	}, m.ID+" "+strings.TrimSpace(m.Message))
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if _, err := io.WriteString(h.out, strings.ReplaceAll(text, "\n", "\n  ")+"\n"); err != nil {

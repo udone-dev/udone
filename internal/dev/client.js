@@ -73,11 +73,13 @@ function imports(sheet, path) {
 // diagnostics are.
 const told = new Set();
 const untold = []; // until the socket opens
-function tell(type, values) {
+function tell(what, values) {
   const text = asText(values);
-  if (text.startsWith("ResizeObserver loop") || told.has(type + text)) return; // the first is no fault of the page's
-  told.add(type + text);
-  untold.push(JSON.stringify({ type, id: location.pathname, message: text.slice(0, 4000) }));
+  if (text.startsWith("ResizeObserver loop")) return; // no fault of the page's
+  const message = `${what}: ${text}`.slice(0, 4000);
+  if (told.has(message)) return;
+  told.add(message);
+  untold.push(JSON.stringify({ id: location.pathname, message }));
   sendUntold();
 }
 function sendUntold() {
@@ -119,11 +121,11 @@ socket.onmessage = (event) => {
 };
 socket.onopen = sendUntold;
 addEventListener("error", (e) => tell("threw", [e.error ?? e.message]));
-addEventListener("unhandledrejection", (e) => tell("rejected", [e.reason]));
+addEventListener("unhandledrejection", (e) => tell("left a promise rejected", [e.reason]));
 const consoleError = console.error;
 console.error = (...values) => {
   consoleError.apply(console, values);
-  tell("console", values);
+  tell("logged an error", values);
 };
 // A server that stops and comes back has not seen the modules this page
 // runs, so the page reloads once it is back.
