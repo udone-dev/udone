@@ -157,6 +157,11 @@ export default function Prerendering() {
         page was rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
+        Each page preloads the modules of the build it loaded as it was rendered: the chunk of a
+        lazy route and the packages that chunk imports. Without that, the browser finds them only
+        once the page's file has run, and the app draws the page again that much later.
+      </p>
+      <p data-since="0.8.0">
         That address elsewhere in the page, as in a share link made from <code>location.href</code>,
         is written, with a warning: write your site's own address there too, or work it out when the
         visitor acts, as in the click handler.
