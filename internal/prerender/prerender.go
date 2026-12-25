@@ -481,9 +481,11 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 	// answer with the page at / for a page deeper down; from ./,
 	// relative to the output (see fromPage).
 	takeOverURL := o.Base + takeOver
+	type file struct{ name, content string }
+	var files []file
 	takesOver := false // whether a page has the script
 	for _, c := range results {
-		file, depth, err := outputFile(c.path)
+		name, depth, err := outputFile(c.path)
 		if err != nil {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: %v", c.path, err))
 			continue
@@ -511,21 +513,23 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 			}
 		}
 		takesOver = takesOver || strings.Contains(page, takeOver)
-		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
+		files = append(files, file{name, s.comments.Replace(page)})
+	}
+	// The script first, so that no page written loads it missing if a
+	// later one fails.
+	if takesOver {
+		files = slices.Insert(files, 0, file{takeOver, takeOverScript})
+	}
+	for _, f := range files {
+		target := filepath.Join(o.OutDir, filepath.FromSlash(f.name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(s.comments.Replace(page)), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(f.content), 0o644); err != nil {
 			return err
 		}
 	}
-	if !takesOver {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Join(o.OutDir, "udone"), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(o.OutDir, filepath.FromSlash(takeOver)), []byte(takeOverScript), 0o644)
+	return nil
 }
 
 // site serves the built app as a static host does that serves its

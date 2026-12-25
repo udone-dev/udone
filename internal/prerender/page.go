@@ -93,7 +93,7 @@ func outputFile(p string) (file string, depth int, err error) {
 	}
 	segments := strings.Split(strings.TrimPrefix(decoded, "/"), "/")
 	for _, s := range segments {
-		if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `<>:"\|?*`) || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' }) {
+		if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || strings.ContainsAny(s, `<>:"\|?*`) || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' }) || device.MatchString(s) {
 			return "", 0, fmt.Errorf("%s cannot be a file's path", p)
 		}
 	}
@@ -102,6 +102,11 @@ func outputFile(p string) (file string, depth int, err error) {
 	}
 	return strings.TrimPrefix(decoded, "/") + "/index.html", len(segments), nil
 }
+
+// device matches the name of a file that Windows takes for a device, as con
+// or nul.txt, which cannot be written: with an extension or without, and
+// with spaces before it.
+var device = regexp.MustCompile(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\.|$)`)
 
 // pageFile is what tells the page at p from others: the file it is written to,
 // or, if it cannot be one, p without a trailing slash.

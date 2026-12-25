@@ -696,3 +696,27 @@ func TestSite_Backslash(t *testing.T) {
 		})
 	}
 }
+
+// TestWrite_FailsMidway writes the script that takes over before the pages, so
+// that a page written before one that fails does not load a missing file.
+func TestWrite_FailsMidway(t *testing.T) {
+	dir := apptest.App(t, map[string]string{"index.html": testPage})
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "start", "index.html"), 0o755)) // no file can be written there
+	s, err := newShell(testPage)
+	require.NoError(t, err)
+	results := []crawled{
+		{path: "/", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>home</p>"}}}},
+		{path: "/docs/start", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>start</p>"}}}},
+	}
+	var rep Report
+
+	err = write(Options{OutDir: dir}, s, results, testAt, &rep)
+
+	require.Error(t, err)
+	home, err := os.ReadFile(filepath.Join(dir, "index.html"))
+	require.NoError(t, err)
+	require.Contains(t, string(home), "<p>home</p>")
+	scripts, err := filepath.Glob(filepath.Join(dir, "udone", "prerender.*.js"))
+	require.NoError(t, err)
+	assert.Len(t, scripts, 1, "the page at / loads it")
+}
