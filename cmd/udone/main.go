@@ -213,6 +213,7 @@ type shotConfig struct {
 	width, height int
 	scale         float64
 	dark, build   bool
+	screens       bool
 }
 
 func main() {
@@ -404,6 +405,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.Float64Var(&cfg.shot.scale, "scale", 2, "the device's pixel ratio: a shot is this many times the CSS pixels across")
 		own.BoolVar(&cfg.shot.dark, "dark", false, "prefer the dark color scheme (prefers-color-scheme: dark)")
 		own.BoolVar(&cfg.shot.build, "build", false, "serve the built output in DIR/dist, as a static host does, not the app as dev serves it")
+		own.BoolVar(&cfg.shot.screens, "screens", false, "shoot each screen a reader scrolls through, from the top or the route's #fragment down, as NAME.1.png, NAME.2.png, …, not the full page")
 	case "env":
 		own.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
@@ -521,7 +523,7 @@ func shoot(ctx context.Context, cfg config, appDir, cacheDir string, d *dev.Opti
 	}
 	return testrun.Shot(ctx, testrun.ShotOptions{
 		Dev: d, Built: filepath.Join(appDir, site.Out(name)), Routes: cfg.shot.routes, Out: out,
-		Width: cfg.shot.width, Height: cfg.shot.height, Scale: cfg.shot.scale, Dark: cfg.shot.dark,
+		Width: cfg.shot.width, Height: cfg.shot.height, Scale: cfg.shot.scale, Dark: cfg.shot.dark, Screens: cfg.shot.screens,
 		Browser: b, Verbose: cfg.verbose, Log: os.Stderr,
 	})
 }

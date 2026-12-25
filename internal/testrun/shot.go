@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/dev"
@@ -32,7 +33,11 @@ type ShotOptions struct {
 	// Built is the app's built output, served as a static host serves it:
 	// a path with no extension that names no file gets its index.html.
 	Built string
-	// Routes are the pages to take, such as / and /milestones.
+	// Routes are the pages to take, such as / and /milestones. A route with
+	// a fragment, as /docs#install, is taken as the screen it scrolls to:
+	// the viewport with that element at its top, or with the top of the
+	// page for # alone and #top. A fragment starting with / or !, as a hash
+	// router's /#/settings, is part of the route, not an element.
 	Routes []string
 	// Out is where the shots go: a directory, where a route's shot is
 	// named after it, or, for one route, a file ending in .png.
@@ -42,6 +47,10 @@ type ShotOptions struct {
 	Width, Height int
 	Scale         float64
 	Dark          bool // prefers-color-scheme: dark, else light
+	// Screens takes each page as the screens a reader scrolls through, one
+	// shot of the viewport each, from the top or the route's fragment to
+	// the bottom, in place of one shot of the full page.
+	Screens bool
 	// Browser is the browser to take the shots in, as for Options.
 	Browser browser.Options
 	Verbose bool
@@ -52,8 +61,13 @@ type ShotOptions struct {
 // with no requests, and to load its fonts.
 const shotTimeout = time.Minute
 
+// maxScreens is the most screens Screens takes of a page, which may load
+// more as it is scrolled.
+const maxScreens = 50
+
 // Shot serves the app, opens each of o.Routes in a page of a headless
-// browser, waits for it to settle, and writes a PNG of the full page.
+// browser, waits for it to settle, and writes a PNG of the full page, of
+// the screen its fragment names, or, with o.Screens, of each screen.
 func Shot(ctx context.Context, o ShotOptions) (err error) {
 	files, err := shotFiles(o.Routes, o.Out)
 	if err != nil {
@@ -100,22 +114,54 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	o.logf("browser ready in %s", time.Since(start).Round(time.Millisecond))
 	for i, route := range o.Routes {
 		start := time.Now()
-		png, err := o.shoot(ctx, b, origin+(&url.URL{Path: base}).EscapedPath()+route)
+		id, pinned := target(route)
+		pngs, more, err := o.shoot(ctx, b, origin+(&url.URL{Path: base}).EscapedPath()+route, id, pinned)
 		if err != nil {
 			return o.why(ctx, fmt.Errorf("%s: %w", route, err))
+		}
+		if more {
+			o.notef("%s: took the first %d screens, of a page that may load more as it is scrolled", route, maxScreens)
 		}
 		if err := os.MkdirAll(filepath.Dir(files[i]), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(files[i], png, 0o644); err != nil {
-			return err
+		for n, png := range pngs {
+			file := files[i]
+			if o.Screens {
+				file = screenFile(file, n+1)
+			}
+			if err := os.WriteFile(file, png, 0o644); err != nil {
+				return err
+			}
+			if o.Log != nil {
+				_, _ = fmt.Fprintf(o.Log, "wrote %s\n", file) // not actionable: only a note
+			}
 		}
 		o.logf("%s in %s", route, time.Since(start).Round(time.Millisecond))
-		if o.Log != nil {
-			_, _ = fmt.Fprintf(o.Log, "wrote %s\n", files[i]) // not actionable: only a note
-		}
 	}
 	return nil
+}
+
+// screenFile is the file of the nth screen of a shot named file, as
+// a.2.png for a.png.
+func screenFile(file string, n int) string {
+	ext := filepath.Ext(file)
+	return fmt.Sprintf("%s.%d%s", strings.TrimSuffix(file, ext), n, ext)
+}
+
+// target is the element route's fragment names, as install for
+// /docs#install, and whether it has one: # alone names the top. A fragment
+// starting with / or !, as a hash router's /#/settings, names none.
+func target(route string) (id string, ok bool) {
+	_, fragment, ok := strings.Cut(route, "#")
+	if !ok || strings.HasPrefix(fragment, "/") || strings.HasPrefix(fragment, "!") {
+		return "", false
+	}
+	id, err := url.PathUnescape(fragment)
+	if err != nil {
+		id = fragment
+	}
+	return id, true
 }
 
 // why is err, or, once ctx has been canceled with a cause such as the
@@ -171,7 +217,10 @@ func checkRoute(route string) error {
 
 // shotName is the slash-separated name of the shot of route: its path with
 // .png added, as /milestones gives milestones.png and /docs/a gives
-// docs/a.png, and / gives index.png. The query, if any, is not in it.
+// docs/a.png, and / gives index.png. The query, if any, is not in it; the
+// fragment is, as /docs#install gives docs.install.png, and /docs# gives
+// docs.top.png, with - for each character but a letter, a digit, - and _,
+// which a file name may not hold on every system.
 func shotName(route string) (string, error) {
 	if err := checkRoute(route); err != nil {
 		return "", err
@@ -181,12 +230,26 @@ func shotName(route string) (string, error) {
 	if name == "" {
 		name = "index"
 	}
+	if id, ok := target(route); ok {
+		if id == "" {
+			id = "top"
+		}
+		name += "." + strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+				return r
+			}
+			return '-'
+		}, id)
+	}
 	return name + ".png", nil
 }
 
 // shoot opens url in a page of b at o's size and color scheme, waits for it
-// to settle, and returns a PNG of the full page.
-func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) (_ []byte, err error) {
+// to settle, and returns a PNG of the full page; pinned, one of the screen
+// that scrolls the element id names to the top of the viewport; with
+// o.Screens, one of each screen from there, or the top, to the bottom, and
+// whether the page scrolls on past the last of maxScreens.
+func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id string, pinned bool) (_ [][]byte, more bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, shotTimeout)
 	defer cancel()
 	life := newLifecycle()
@@ -199,7 +262,7 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 		logged.hear(method, params)
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { err = errors.Join(err, t.Close()) }()
 	scheme := "light"
@@ -215,11 +278,18 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 		{"Log.enable", nil},
 		{"Runtime.enable", nil},
 		{"Emulation.setDeviceMetricsOverride", map[string]any{"width": o.Width, "height": o.Height, "deviceScaleFactor": o.Scale, "mobile": false}},
-		{"Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-color-scheme", "value": scheme}}}},
+		// A shot of the viewport shows the page, not the browser's scrollbar.
+		{"Emulation.setScrollbarsHidden", map[string]any{"hidden": true}},
+		// A still of a page that plays something in shows how it ends, not
+		// how far it got: pages that honor reduced motion skip to the end.
+		{"Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{
+			{"name": "prefers-color-scheme", "value": scheme},
+			{"name": "prefers-reduced-motion", "value": "reduce"},
+		}}},
 	}
 	for _, s := range steps {
 		if err := t.Call(ctx, s.method, s.params, nil); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	var navigated struct {
@@ -227,28 +297,133 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 		ErrorText string `json:"errorText"`
 	}
 	if err := t.Call(ctx, "Page.navigate", map[string]any{"url": url}, &navigated); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if navigated.ErrorText != "" {
-		return nil, fmt.Errorf("%w: %s", browser.ErrNotLoaded, navigated.ErrorText)
+		return nil, false, fmt.Errorf("%w: %s", browser.ErrNotLoaded, navigated.ErrorText)
 	}
 	loader := navigated.LoaderID
 	if err := life.wait(ctx, loader, "networkIdle"); err != nil {
-		return nil, settleError(err, failed)
+		return nil, false, settleError(err, failed)
 	}
 	if status := life.status(loader); status >= http.StatusBadRequest {
-		return nil, fmt.Errorf("the server answered %d %s", status, http.StatusText(status))
+		return nil, false, fmt.Errorf("the server answered %d %s", status, http.StatusText(status))
 	}
 	// The fonts, and two frames, so that what they change is painted.
 	settled := `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`
 	if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": settled, "awaitPromise": true}, nil); err != nil {
-		return nil, settleError(err, failed)
+		return nil, false, settleError(err, failed)
 	}
 	// The browser logs a request that failed, a 404 and a module refused
 	// for its MIME type, any of which may leave the page blank.
 	for _, e := range logged.said() {
 		o.notef("%s: the page logged an error: %s", url, e)
 	}
+	if !pinned && !o.Screens {
+		png, err := fullPage(ctx, t, o.Width, o.Height)
+		return [][]byte{png}, false, err
+	}
+	if pinned {
+		found, err := scroll(ctx, t, scrollTo(id))
+		if err != nil {
+			return nil, false, err
+		}
+		if !found {
+			return nil, false, fmt.Errorf("the page has no element #%s to scroll to", id)
+		}
+	}
+	var pngs [][]byte
+	for {
+		png, err := viewport(ctx, t)
+		if err != nil {
+			return nil, false, err
+		}
+		pngs = append(pngs, png)
+		if !o.Screens {
+			return pngs, false, nil
+		}
+		scrolled, err := scroll(ctx, t, nextScreen)
+		if err != nil {
+			return nil, false, err
+		}
+		if !scrolled || len(pngs) == maxScreens {
+			return pngs, scrolled, nil
+		}
+	}
+}
+
+// painted is a script's function that waits for the images in the
+// viewport to load, as those loading="lazy" that scrolling starts, then
+// two frames, so that what scrolling changes is painted.
+const painted = `() => Promise.all([...document.images].filter((img) => {
+	const box = img.getBoundingClientRect();
+	return !img.complete && box.bottom > 0 && box.top < innerHeight;
+}).map((img) => new Promise((r) => {
+	img.addEventListener("load", r, { once: true });
+	img.addEventListener("error", r, { once: true });
+}))).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`
+
+// nextScreen scrolls the page down by the viewport's height, which stops
+// at its bottom, and is false if the page did not move, being there
+// already. Then it waits until what scrolling changes is painted.
+const nextScreen = `(() => {
+	const y = scrollY;
+	scrollTo({ top: y + innerHeight, behavior: "instant" });
+	if (scrollY === y) return false;
+	return (` + painted + `)().then(() => true);
+})()`
+
+// scrollTo is a script that scrolls the element id names, by id or name,
+// to the top of the viewport, as following a link to #id does, and to the
+// top of the page for "" and "top", then waits until that is painted. It
+// is false if there is no such element.
+func scrollTo(id string) string {
+	quoted, _ := json.Marshal(id) // a string always marshals
+	return `((id) => {
+	const el = document.getElementById(id) ?? document.getElementsByName(id)[0];
+	if (el) el.scrollIntoView({ block: "start", behavior: "instant" });
+	else if (id === "" || id.toLowerCase() === "top") scrollTo({ top: 0, behavior: "instant" });
+	else return false;
+	return (` + painted + `)().then(() => true);
+})(` + string(quoted) + `)`
+}
+
+// scroll runs script, nextScreen or one of scrollTo, in the page, and
+// returns whether it scrolled.
+func scroll(ctx context.Context, t *browser.Page, script string) (bool, error) {
+	var res struct {
+		Result struct {
+			Value json.RawMessage `json:"value"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": script, "awaitPromise": true, "returnByValue": true}, &res); err != nil {
+		return false, err
+	}
+	if res.ExceptionDetails != nil {
+		return false, fmt.Errorf("scrolling the page: %s", res.ExceptionDetails.Text)
+	}
+	var scrolled bool
+	err := json.Unmarshal(res.Result.Value, &scrolled)
+	return scrolled, err
+}
+
+// viewport is a PNG of what the viewport shows.
+func viewport(ctx context.Context, t *browser.Page) ([]byte, error) {
+	var shot struct {
+		Data string `json:"data"`
+	}
+	if err := t.Call(ctx, "Page.captureScreenshot", map[string]any{"format": "png"}, &shot); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(shot.Data)
+}
+
+// fullPage is a PNG of the full page, however tall, and at least width by
+// height.
+func fullPage(ctx context.Context, t *browser.Page, width, height int) ([]byte, error) {
 	var metrics struct {
 		CSSContentSize struct {
 			Width  float64 `json:"width"`
@@ -260,8 +435,8 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url string) 
 	}
 	clip := map[string]any{
 		"x": 0, "y": 0, "scale": 1,
-		"width":  max(float64(o.Width), math.Ceil(metrics.CSSContentSize.Width)),
-		"height": max(float64(o.Height), math.Ceil(metrics.CSSContentSize.Height)),
+		"width":  max(float64(width), math.Ceil(metrics.CSSContentSize.Width)),
+		"height": max(float64(height), math.Ceil(metrics.CSSContentSize.Height)),
 	}
 	var shot struct {
 		Data string `json:"data"`
