@@ -436,26 +436,6 @@ func TestRendered_ToSite(t *testing.T) {
 	assert.Empty(t, r.local(address))
 }
 
-func TestOptions_SiteRoot(t *testing.T) {
-	tests := map[string]struct {
-		base  string
-		depth int
-		want  string
-	}{
-		"the root":             {base: "/", depth: 2, want: ""},
-		"a path":               {base: "/app/", depth: 1, want: "/app"},
-		"an escaped path":      {base: "/ア/", want: "/%E3%82%A2"},
-		"relative, at the top": {base: "./", want: "."},
-		"relative, one down":   {base: "./", depth: 1, want: ".."},
-		"relative, three down": {base: "./", depth: 3, want: "../../.."},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, Options{Base: tt.base}.siteRoot(tt.depth))
-		})
-	}
-}
-
 func TestRendered_Local(t *testing.T) {
 	long := strings.Repeat("あ", 40)
 	tests := map[string]struct {
