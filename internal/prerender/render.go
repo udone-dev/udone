@@ -189,14 +189,15 @@ func (n *network) busy(quiet time.Duration) string {
 	return ""
 }
 
-// explain adds to err the requests that failed, if any.
-func (n *network) explain(err error) error {
+// explain adds to waiting, what the page was waited for, the requests that
+// failed, if any.
+func (n *network) explain(waiting string) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if len(n.failed) == 0 {
-		return err
+		return waiting
 	}
-	return fmt.Errorf("%w; requests that failed: %s", err, strings.Join(n.failed, ", "))
+	return waiting + "; requests that failed: " + strings.Join(n.failed, ", ")
 }
 
 // loaded are the URLs of the scripts the page loaded, and what it logged as
@@ -303,7 +304,7 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		case <-ctx.Done():
 			return pageResult{}, ctx.Err()
 		case <-timeUp.C:
-			late = n.explain(errors.New(waiting)).Error()
+			late = n.explain(waiting)
 			done = true
 		case <-tick.C:
 		}
