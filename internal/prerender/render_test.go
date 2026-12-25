@@ -20,6 +20,7 @@ import (
 // with what it was waited for.
 func TestRender(t *testing.T) {
 	tests := map[string]struct {
+		head      string // what is before #root
 		root      string // what #root holds
 		script    string
 		quiet     time.Duration
@@ -74,6 +75,13 @@ func TestRender(t *testing.T) {
 			held:   "/missing",
 			want:   "<p>Answered 404</p>",
 		},
+		"a request held, preloaded": {
+			head:   `<link rel="preload" as="fetch" href="/missing" crossorigin>`,
+			root:   `<p>Loading</p>`,
+			script: `setTimeout(() => fetch("/missing").then(() => { document.querySelector("p").textContent = "Answered"; }), 100);`,
+			held:   "/missing",
+			want:   "<p>Loading</p>",
+		},
 		"thrown after drawing": {
 			root:      `<p>Loading</p>`,
 			script:    `setTimeout(() => { document.querySelector("p").textContent = "Drawn"; throw new Error("broken"); }, 50);`,
@@ -99,7 +107,7 @@ func TestRender(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "text/html")
-				_, err := io.WriteString(w, `<!doctype html><link rel="icon" href="data:,"><div id="root">`+tt.root+`</div><script>`+tt.script+`</script>`)
+				_, err := io.WriteString(w, `<!doctype html><link rel="icon" href="data:,">`+tt.head+`<div id="root">`+tt.root+`</div><script>`+tt.script+`</script>`)
 				assert.NoError(t, err)
 			}))
 			defer host.Close()

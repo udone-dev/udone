@@ -565,8 +565,10 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 
 // heldKinds are the kinds of request, as the DevTools protocol names them, by
 // which an app asks a server for data: those of them that site.holds says to
-// hold are held (see heldPatterns).
-var heldKinds = []string{"Fetch", "XHR", "EventSource"}
+// hold are held (see heldPatterns). A <link rel="preload" as="fetch"> is of
+// the kind Other, and so is a worker's script; were the preload answered, the
+// fetch it is for would be given its answer.
+var heldKinds = []string{"Fetch", "XHR", "EventSource", "Other"}
 
 // holds reports whether a page's request for data (see heldKinds) for the
 // URL u of the site served at root is held, never answered while the page
