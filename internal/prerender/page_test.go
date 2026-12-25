@@ -345,7 +345,22 @@ func TestRendered_DropLocal(t *testing.T) {
 
 	assert.Equal(t, []string{local, data, share, image}, dropped)
 	assert.Equal(t, []string{public, other}, r.Added)
-	assert.Equal(t, map[int]string{1: ""}, r.Changed)
+	assert.Equal(t, map[int]string{0: "", 1: ""}, r.Changed, "what the app changed to one is left out, and so is the built one")
+}
+
+// TestShell_Write_DroppedChange writes a page without index.html's canonical
+// link where the app changed it to one with the address it was rendered at:
+// the built one is the page at /'s, which would be wrong anywhere else.
+func TestShell_Write_DroppedChange(t *testing.T) {
+	s, err := newShell(`<html><head><link rel="canonical" href="https://example.com/"></head><body><div id="root"></div></body></html>`)
+	require.NoError(t, err)
+	r := rendered{Tags: 1, Changed: map[int]string{0: `<link rel="canonical" href="http://127.0.0.1:5000/about">`}, Mounts: map[string]string{"root": "<p>about</p>"}}
+
+	dropped := r.dropLocal(localAddress("127.0.0.1:5000"))
+	got := s.write(1, r, "/udone/prerender.js", nil)
+
+	assert.Equal(t, []string{`<link rel="canonical" href="http://127.0.0.1:5000/about">`}, dropped)
+	assert.NotContains(t, got, "canonical")
 }
 
 func TestSiteURLs(t *testing.T) {
@@ -441,7 +456,7 @@ func TestRendered_ToSite(t *testing.T) {
 
 	assert.Equal(t, []string{canonical, image}, r.dropLocal(address))
 	assert.Equal(t, []string{`<link rel="icon" href="/src/logo.svg">`}, r.Added)
-	assert.Equal(t, map[int]string{1: `<link rel="apple-touch-icon" href="/a.png">`}, r.Changed)
+	assert.Equal(t, map[int]string{0: "", 1: `<link rel="apple-touch-icon" href="/a.png">`}, r.Changed)
 	assert.Empty(t, r.local(address))
 }
 

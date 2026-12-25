@@ -407,8 +407,9 @@ func eachCandidate(v string, f func(string) string) string {
 
 // dropLocal leaves out the head elements that have address, where the page
 // was rendered, and returns them: published, a canonical link to it would
-// send search engines to nowhere. toSite has taken the address out of the
-// URLs it can.
+// send search engines to nowhere. One the app changed from an element of
+// index.html is removed, as the built one, the page at /'s, is wrong here too.
+// toSite has taken the address out of the URLs it can.
 func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	var dropped []string
 	local := func(element string) bool {
@@ -421,7 +422,7 @@ func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	r.Added = slices.DeleteFunc(r.Added, local)
 	for _, i := range slices.Sorted(maps.Keys(r.Changed)) {
 		if local(r.Changed[i]) {
-			delete(r.Changed, i)
+			r.Changed[i] = ""
 		}
 	}
 	return dropped
