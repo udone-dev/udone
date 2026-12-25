@@ -1,8 +1,20 @@
 import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import CodeBlock from "./components/CodeBlock.tsx";
 
 const changelog = "https://github.com/udone-dev/udone/blob/main/CHANGELOG.md";
 const releases = "https://github.com/udone-dev/udone/releases";
+
+const emptyPage = `<!-- 0.7.0 -->
+<div id="root"></div>`;
+
+const filledPage = `<!-- 0.8.0 -->
+<div id="root">
+  <section class="counter">
+    <h1>udone + React</h1>
+    <button type="button">count: 0</button>
+  </section>
+</div>`;
 
 interface Release {
   readonly version: string;
@@ -22,56 +34,58 @@ const notes: readonly Release[] = [
     upgrading: () => (
       <ul>
         <li>
-          <code>udone build</code> prerenders every app, and downloads a browser for it once, about
-          130 MB. Take <code>udone.prerender</code> and the <code>prerender</code> experiment out of{" "}
-          <code>package.json</code>. If the app fetches what depends on the visitor, have it wait
-          until <code>document.prerendering</code> is not <code>true</code>.
+          The first build downloads a browser, about 130 MB, and Solid's compiler if you use Solid.
+          If you build with <code>-offline</code>, build once online first.
         </li>
         <li>
-          <code>udone shot</code> fails when a page throws an error that nothing catches.
+          Take <code>udone.prerender</code> and the <code>prerender</code> experiment out of{" "}
+          <code>package.json</code>. A page you listed there now needs a link to it in your app.
         </li>
         <li>
-          An app with the <code>solid</code> plugin downloads Solid's compiler once, about 2 MB.
-          Build it once online before using <code>-offline</code>.
+          If your app asks another service, such as a sign-in provider, who the visitor is,{" "}
+          <a href="/prerendering#content-that-depends-on-the-visitor">have that request wait</a>, or
+          the page is written as for someone signed out.
+        </li>
+        <li>
+          <code>udone shot</code> now fails when the page throws an error.
         </li>
       </ul>
     ),
     highlights: () => (
-      <ul>
-        <li>
-          <strong>Prerendering for every app.</strong> Each page's first render is in its HTML, with
-          the head its components give it, as a description, social tags and structured data, so the
-          page shows before its scripts load and link previews see it.{" "}
-          <a href="/prerendering">Prerendering</a>
-        </li>
-        <li>
-          <strong>
-            <code>udone fmt</code>
-          </strong>{" "}
-          formats TypeScript and JavaScript as <code>gofmt</code> formats Go: one format, no
-          settings. <a href="/commands">Commands</a>
-        </li>
-        <li>
-          <strong>Page errors in the terminal.</strong> <code>udone dev</code> prints what the app
-          throws and what it gives <code>console.error</code>, with the modules in the stack.
-        </li>
-        <li>
-          <strong>
-            <code>tidy</code> about ten times faster.
-          </strong>{" "}
-          It resolves packages in Go: an app with <code>radix-ui</code>, 73 packages, in 1 s instead
-          of 12.
-        </li>
-        <li>
-          <strong>udone is a fifth smaller.</strong> Solid's compiler is downloaded only for an app
-          that uses Solid.
-        </li>
-        <li>
-          <strong>A Docker image</strong>, <code>ghcr.io/udone-dev/udone</code>, for{" "}
-          <code>linux/amd64</code> and <code>linux/arm64</code>.{" "}
-          <a href="/deploying#docker">Docker</a>
-        </li>
-      </ul>
+      <>
+        <p>
+          <strong>Your pages now show before their JavaScript has loaded.</strong> There is nothing
+          to set up: run <code>udone upgrade</code>, then <code>udone build</code>.
+        </p>
+        <p>
+          Until now, a visitor got an empty page and waited for your app to fill it in. Now the
+          content is already there:
+        </p>
+        <CodeBlock code={emptyPage} label="The built page, udone 0.7.0" />
+        <CodeBlock code={filledPage} label="The built page, udone 0.8.0" />
+        <p>
+          The title and description your app gives each page are there too, so a link to it shows the
+          right preview when someone shares it. What only your server knows, such as the visitor's name,
+          loads as it did before, behind your loading state. <a href="/prerendering">Prerendering</a>
+        </p>
+        <h3>Also new</h3>
+        <p>
+          <code>udone fmt</code> formats your TypeScript and JavaScript, with no settings to agree
+          on. It tidies the spacing and leaves your line breaks where you put them.
+        </p>
+        <p>
+          <code>udone dev</code> shows the errors of the page in your terminal, so you see what broke
+          without opening the browser's console.
+        </p>
+        <p>
+          <code>udone tidy</code> is about ten times faster: an app with 73 packages takes 1 second
+          instead of 12.
+        </p>
+        <p>
+          And to build in a container, there is now <a href="/deploying#docker">a Docker image</a>. It
+          has no browser, so pages built in it start empty, as before.
+        </p>
+      </>
     ),
   },
   {
@@ -346,6 +360,7 @@ export default function ReleaseNotes() {
               <time datetime={release.date}>{release.date}</time> ·{" "}
               <a href={`${releases}/tag/v${release.version}`}>on GitHub</a>
             </p>
+            {release.highlights()}
             <Show when={release.upgrading}>
               {(upgrading) => (
                 <>
@@ -353,13 +368,9 @@ export default function ReleaseNotes() {
                     <strong>Upgrading from {notes[index() + 1]?.version}:</strong>
                   </p>
                   {upgrading()()}
-                  <p>
-                    <strong>What's new:</strong>
-                  </p>
                 </>
               )}
             </Show>
-            {release.highlights()}
           </section>
         )}
       </For>
