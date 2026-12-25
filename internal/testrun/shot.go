@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/dev"
@@ -35,7 +36,8 @@ type ShotOptions struct {
 	// Routes are the pages to take, such as / and /milestones. A route with
 	// a fragment, as /docs#install, is taken as the screen it scrolls to:
 	// the viewport with that element at its top, or with the top of the
-	// page for # alone and #top.
+	// page for # alone and #top. A fragment starting with / or !, as a hash
+	// router's /#/settings, is part of the route, not an element.
 	Routes []string
 	// Out is where the shots go: a directory, where a route's shot is
 	// named after it, or, for one route, a file ending in .png.
@@ -113,11 +115,11 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	for i, route := range o.Routes {
 		start := time.Now()
 		id, pinned := target(route)
-		pngs, err := o.shoot(ctx, b, origin+(&url.URL{Path: base}).EscapedPath()+route, id, pinned)
+		pngs, more, err := o.shoot(ctx, b, origin+(&url.URL{Path: base}).EscapedPath()+route, id, pinned)
 		if err != nil {
 			return o.why(ctx, fmt.Errorf("%s: %w", route, err))
 		}
-		if len(pngs) == maxScreens {
+		if more {
 			o.notef("%s: took the first %d screens, of a page that may load more as it is scrolled", route, maxScreens)
 		}
 		if err := os.MkdirAll(filepath.Dir(files[i]), 0o755); err != nil {
@@ -148,10 +150,11 @@ func screenFile(file string, n int) string {
 }
 
 // target is the element route's fragment names, as install for
-// /docs#install, and whether it has one: # alone names the top.
+// /docs#install, and whether it has one: # alone names the top. A fragment
+// starting with / or !, as a hash router's /#/settings, names none.
 func target(route string) (id string, ok bool) {
 	_, fragment, ok := strings.Cut(route, "#")
-	if !ok {
+	if !ok || strings.HasPrefix(fragment, "/") || strings.HasPrefix(fragment, "!") {
 		return "", false
 	}
 	id, err := url.PathUnescape(fragment)
@@ -216,7 +219,8 @@ func checkRoute(route string) error {
 // .png added, as /milestones gives milestones.png and /docs/a gives
 // docs/a.png, and / gives index.png. The query, if any, is not in it; the
 // fragment is, as /docs#install gives docs.install.png, and /docs# gives
-// docs.top.png.
+// docs.top.png, with - for each character but a letter, a digit, - and _,
+// which a file name may not hold on every system.
 func shotName(route string) (string, error) {
 	if err := checkRoute(route); err != nil {
 		return "", err
@@ -230,7 +234,12 @@ func shotName(route string) (string, error) {
 		if id == "" {
 			id = "top"
 		}
-		name += "." + strings.NewReplacer("/", "-", "\\", "-").Replace(id)
+		name += "." + strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+				return r
+			}
+			return '-'
+		}, id)
 	}
 	return name + ".png", nil
 }
@@ -238,8 +247,9 @@ func shotName(route string) (string, error) {
 // shoot opens url in a page of b at o's size and color scheme, waits for it
 // to settle, and returns a PNG of the full page; pinned, one of the screen
 // that scrolls the element id names to the top of the viewport; with
-// o.Screens, one of each screen from there, or the top, to the bottom.
-func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id string, pinned bool) (_ [][]byte, err error) {
+// o.Screens, one of each screen from there, or the top, to the bottom, and
+// whether the page scrolls on past the last of maxScreens.
+func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id string, pinned bool) (_ [][]byte, more bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, shotTimeout)
 	defer cancel()
 	life := newLifecycle()
@@ -252,7 +262,7 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id stri
 		logged.hear(method, params)
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { err = errors.Join(err, t.Close()) }()
 	scheme := "light"
@@ -279,7 +289,7 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id stri
 	}
 	for _, s := range steps {
 		if err := t.Call(ctx, s.method, s.params, nil); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	var navigated struct {
@@ -287,22 +297,22 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id stri
 		ErrorText string `json:"errorText"`
 	}
 	if err := t.Call(ctx, "Page.navigate", map[string]any{"url": url}, &navigated); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if navigated.ErrorText != "" {
-		return nil, fmt.Errorf("%w: %s", browser.ErrNotLoaded, navigated.ErrorText)
+		return nil, false, fmt.Errorf("%w: %s", browser.ErrNotLoaded, navigated.ErrorText)
 	}
 	loader := navigated.LoaderID
 	if err := life.wait(ctx, loader, "networkIdle"); err != nil {
-		return nil, settleError(err, failed)
+		return nil, false, settleError(err, failed)
 	}
 	if status := life.status(loader); status >= http.StatusBadRequest {
-		return nil, fmt.Errorf("the server answered %d %s", status, http.StatusText(status))
+		return nil, false, fmt.Errorf("the server answered %d %s", status, http.StatusText(status))
 	}
 	// The fonts, and two frames, so that what they change is painted.
 	settled := `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`
 	if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": settled, "awaitPromise": true}, nil); err != nil {
-		return nil, settleError(err, failed)
+		return nil, false, settleError(err, failed)
 	}
 	// The browser logs a request that failed, a 404 and a module refused
 	// for its MIME type, any of which may leave the page blank.
@@ -311,50 +321,62 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, url, id stri
 	}
 	if !pinned && !o.Screens {
 		png, err := fullPage(ctx, t, o.Width, o.Height)
-		return [][]byte{png}, err
+		return [][]byte{png}, false, err
 	}
 	if pinned {
 		found, err := scroll(ctx, t, scrollTo(id))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if !found {
-			return nil, fmt.Errorf("the page has no element #%s to scroll to", id)
+			return nil, false, fmt.Errorf("the page has no element #%s to scroll to", id)
 		}
 	}
 	var pngs [][]byte
 	for {
 		png, err := viewport(ctx, t)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		pngs = append(pngs, png)
-		if !o.Screens || len(pngs) == maxScreens {
-			return pngs, nil
+		if !o.Screens {
+			return pngs, false, nil
 		}
 		scrolled, err := scroll(ctx, t, nextScreen)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if !scrolled {
-			return pngs, nil
+		if !scrolled || len(pngs) == maxScreens {
+			return pngs, scrolled, nil
 		}
 	}
 }
 
+// painted is a script's function that waits for the images in the
+// viewport to load, as those loading="lazy" that scrolling starts, then
+// two frames, so that what scrolling changes is painted.
+const painted = `() => Promise.all([...document.images].filter((img) => {
+	const box = img.getBoundingClientRect();
+	return !img.complete && box.bottom > 0 && box.top < innerHeight;
+}).map((img) => new Promise((r) => {
+	img.addEventListener("load", r, { once: true });
+	img.addEventListener("error", r, { once: true });
+}))).then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`
+
 // nextScreen scrolls the page down by the viewport's height, which stops
-// at its bottom, and is false if it was there already. Then it waits two
-// frames, so that what scrolling changes is painted.
+// at its bottom, and is false if the page did not move, being there
+// already. Then it waits until what scrolling changes is painted.
 const nextScreen = `(() => {
-	if (scrollY >= document.scrollingElement.scrollHeight - innerHeight - 1) return false;
-	scrollTo({ top: scrollY + innerHeight, behavior: "instant" });
-	return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
+	const y = scrollY;
+	scrollTo({ top: y + innerHeight, behavior: "instant" });
+	if (scrollY === y) return false;
+	return (` + painted + `)().then(() => true);
 })()`
 
 // scrollTo is a script that scrolls the element id names, by id or name,
 // to the top of the viewport, as following a link to #id does, and to the
-// top of the page for "" and "top", then waits two frames. It is false if
-// there is no such element.
+// top of the page for "" and "top", then waits until that is painted. It
+// is false if there is no such element.
 func scrollTo(id string) string {
 	quoted, _ := json.Marshal(id) // a string always marshals
 	return `((id) => {
@@ -362,7 +384,7 @@ func scrollTo(id string) string {
 	if (el) el.scrollIntoView({ block: "start", behavior: "instant" });
 	else if (id === "" || id.toLowerCase() === "top") scrollTo({ top: 0, behavior: "instant" });
 	else return false;
-	return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));
+	return (` + painted + `)().then(() => true);
 })(` + string(quoted) + `)`
 }
 

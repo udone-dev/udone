@@ -39,6 +39,9 @@ func TestShotName(t *testing.T) {
 		"with a fragment":    {route: "/docs#install", want: "docs.install.png"},
 		"at the top":         {route: "/#", want: "index.top.png"},
 		"an escaped id":      {route: "/a#b%2Fc", want: "a.b-c.png"},
+		"a hash route":       {route: "/#/settings", want: "index.png"},
+		"a hashbang route":   {route: "/#!/settings", want: "index.png"},
+		"a colon in the id":  {route: "/docs#step:1", want: "docs.step-1.png"},
 		"out of the app":     {route: "/../a", want: "a.png"},
 		"no leading slash":   {route: "milestones", wantErr: "not a route of the app"},
 		"another host":       {route: "//example.com/a", wantErr: "not a route of the app"},
@@ -350,7 +353,7 @@ func TestShot_Fragment(t *testing.T) {
 	out := t.TempDir()
 
 	err := Shot(ctx, ShotOptions{
-		Built: filepath.Join(app, "dist"), Routes: []string{"/#here", "/#top"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+		Built: filepath.Join(app, "dist"), Routes: []string{"/#here", "/#top", "/#/settings"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
 	})
 
 	require.NoError(t, err)
@@ -360,6 +363,7 @@ func TestShot_Fragment(t *testing.T) {
 	assert.False(t, isDark(here, 100, 60), "the page below it")
 	assert.True(t, isDark(here, 198, 1), "no scrollbar over the page")
 	assert.False(t, isDark(decodePNG(t, filepath.Join(out, "index.top.png")), 100, 50), "#top is the top of the page")
+	assert.Equal(t, 2050, decodePNG(t, filepath.Join(out, "index.png")).Bounds().Dy(), "a hash route is the full page")
 
 	err = Shot(ctx, ShotOptions{
 		Built: filepath.Join(app, "dist"), Routes: []string{"/#gone"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b,
@@ -385,4 +389,35 @@ func TestShot_ReducedMotion(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, isDark(decodePNG(t, file), 100, 50))
+}
+
+// TestShot_ScreensLazyImage waits for a lazy image that has not loaded by
+// the time it is scrolled to.
+func TestShot_ScreensLazyImage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	var black bytes.Buffer
+	img := image.NewGray(image.Rect(0, 0, 10, 10)) // all black
+	require.NoError(t, png.Encode(&black, img))
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * time.Second)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(black.Bytes())
+	}))
+	defer slow.Close()
+	// Far below the first screen, and slower to come than the screens
+	// before it take, though the browser starts loading it a few screens
+	// early: screen 14 starts at 3900.
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; } img { display: block; width: 200px; height: 100px; }</style></head>
+<body><div style="height: 4000px"></div><img loading="lazy" src="` + slow.URL + `/a.png"><div style="height: 1000px"></div></body></html>`})
+	out := t.TempDir()
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: out, Width: 200, Height: 300, Scale: 1, Screens: true, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, isDark(decodePNG(t, filepath.Join(out, "index.14.png")), 100, 150), "the image, loaded")
 }
