@@ -125,8 +125,9 @@ func overrides(p, q string) bool {
 
 // shell is the built index.html, which every page starts as.
 type shell struct {
-	page   string
-	mounts []string // the ids of the elements the app renders into
+	page     string            // with a commentMark for each comment
+	comments *strings.Replacer // puts the comments back
+	mounts   []string          // the ids of the elements the app renders into
 	// inPlace says that the app draws in place of what those elements hold
 	// (see Options.RendersInPlace).
 	inPlace bool
@@ -167,11 +168,19 @@ var errNoMount = errors.New(`index.html has no empty element with an id for the 
 
 // newShell reads the built index.html.
 func newShell(page string) (shell, error) {
+	var comments []string // out of the page, so that no tag in one is taken for the page's
+	page = anyTag.ReplaceAllStringFunc(page, func(tag string) string {
+		if !strings.HasPrefix(tag, "<!--") {
+			return tag
+		}
+		comments = append(comments, commentMark(len(comments)), tag)
+		return comments[len(comments)-2]
+	})
 	body := bodyTag.FindStringIndex(page)
 	if body == nil {
 		return shell{}, errNoMount
 	}
-	s := shell{page: page}
+	s := shell{page: page, comments: strings.NewReplacer(comments...)}
 	for _, m := range emptyElement.FindAllStringSubmatchIndex(page[body[0]:], -1) {
 		tag, closing := strings.ToLower(page[body[0]+m[2]:body[0]+m[3]]), strings.ToLower(page[body[0]+m[6]:body[0]+m[7]])
 		if tag != closing || tag == "script" || tag == "template" || tag == "textarea" || tag == "style" {
@@ -189,6 +198,9 @@ func newShell(page string) (shell, error) {
 	}
 	return s, nil
 }
+
+// commentMark is what a shell's page has in place of its nth comment.
+func commentMark(n int) string { return fmt.Sprintf("<!--udone:%d-->", n) }
 
 // importMapModules are the URLs the import maps of page map to, with the
 // hash each gives them, if any. An import map that is not JSON maps none.
@@ -441,7 +453,8 @@ func oneLine(s string) string {
 // URL of the script, from the output or from the root of the host, that
 // removes what was written once the app adds its own: the content, for
 // frameworks that add to what an element holds, and the head's elements.
-// The preloads are linked at the end of the head.
+// The preloads are linked at the end of the head. The comments are still to be
+// put back.
 func (s shell) write(depth int, r rendered, takeOver string, preloads []preload) string {
 	page := relocate(s.page, depth)
 	marked := takeOver != "" && !s.inPlace && len(r.Mounts) > 0
