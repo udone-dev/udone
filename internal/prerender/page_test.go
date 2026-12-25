@@ -190,7 +190,7 @@ func TestShell_Write(t *testing.T) {
 	require.NoError(t, err)
 	r := rendered{Mounts: map[string]string{"root": `<main><h1>Shop &amp; more</h1></main>`}, Title: "Shop & more"}
 
-	got := s.write(0, r, "")
+	got := s.write(0, r, "", nil)
 
 	want := `<!doctype html>
 <html>
@@ -216,7 +216,7 @@ func TestShell_Write_Nested(t *testing.T) {
 	require.NoError(t, err)
 	r := rendered{Mounts: map[string]string{"root": `<a href="team">team</a>`}}
 
-	got := s.write(2, r, "udone/prerender.1a2b3c4d.js")
+	got := s.write(2, r, "udone/prerender.1a2b3c4d.js", nil)
 
 	assert.Contains(t, got, `<title>Shop</title>`, "no title: the shell's")
 	assert.Contains(t, got, `href="../../favicon.svg"`)
@@ -234,7 +234,7 @@ func TestShell_Write_NotRendered(t *testing.T) {
 	s, err := newShell(testPage)
 	require.NoError(t, err)
 
-	got := s.write(1, rendered{}, "udone/prerender.1a2b3c4d.js")
+	got := s.write(1, rendered{}, "udone/prerender.1a2b3c4d.js", nil)
 
 	assert.Contains(t, got, `<div id="root"></div>`)
 	assert.NotContains(t, got, "prerender.1a2b3c4d.js", "nothing to take over")
@@ -311,7 +311,7 @@ func TestShell_Write_Head(t *testing.T) {
 			require.NoError(t, err)
 			s.inPlace = tt.inPlace
 
-			got := s.write(0, tt.rendered, "/udone/prerender.js")
+			got := s.write(0, tt.rendered, "/udone/prerender.js", nil)
 
 			for _, want := range tt.want {
 				assert.Contains(t, got, want)
@@ -415,4 +415,78 @@ func TestShell_UndoneElsewhere(t *testing.T) {
 			assert.Contains(t, script, `({"paths":["/app/"],"mounts":["root"],`+tt.knows+`});</script>`+tt.page[len(tt.start):])
 		})
 	}
+}
+
+// lazyPage is index.html as build writes it for an app whose pages are split
+// into chunks, which it loads as they are needed.
+const lazyPage = `<!doctype html>
+<html>
+  <head>
+    <script type="importmap">{"imports":{"react":"./udone/npm/1a2b3c4d/react.js","@udone/chunk/src/main.js":"./src/main.1a2b3c4d.js","@udone/chunk/src/about.js":"./src/about.5e6f7a8b.js"},"scopes":{"./udone/npm/1a2b3c4d/":{"scheduler":"./udone/npm/1a2b3c4d/scheduler.js"}},"integrity":{"./udone/npm/1a2b3c4d/react.js":"sha384-x","./udone/npm/1a2b3c4d/scheduler.js":"sha384-y"}}</script><link rel="modulepreload" href="./udone/npm/1a2b3c4d/react.js" integrity="sha384-x">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./src/main.1a2b3c4d.js"></script>
+  </body>
+</html>`
+
+func TestShell_Preloads(t *testing.T) {
+	s, err := newShell(lazyPage)
+	require.NoError(t, err)
+
+	got := s.preloads("./", []string{
+		"/udone/npm/1a2b3c4d/scheduler.js",
+		"/src/main.1a2b3c4d.js",        // the page's own script
+		"/udone/npm/1a2b3c4d/react.js", // preloaded already
+		"/src/about.5e6f7a8b.js",
+		"/src/about.5e6f7a8b.js",
+		"/src/analytics.js", // not the build's
+	})
+
+	assert.Equal(t, []preload{
+		{href: "./src/about.5e6f7a8b.js"},
+		{href: "./udone/npm/1a2b3c4d/scheduler.js", integrity: "sha384-y"},
+	}, got)
+}
+
+func TestShell_Preloads_NoImportMap(t *testing.T) {
+	s, err := newShell(`<body><div id="root"></div><script type="module" src="/src/main.js"></script></body>`)
+	require.NoError(t, err)
+
+	assert.Empty(t, s.preloads("/", []string{"/src/main.js", "/src/about.js"}))
+}
+
+func TestShell_Write_Preloads(t *testing.T) {
+	tests := map[string]struct {
+		depth int
+		href  string
+	}{
+		"at the top": {depth: 0, href: "./src/about.5e6f7a8b.js"},
+		"nested":     {depth: 2, href: "../../src/about.5e6f7a8b.js"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(lazyPage)
+			require.NoError(t, err)
+			r := rendered{Mounts: map[string]string{"root": "<p>about</p>"}}
+
+			got := s.write(tt.depth, r, "", []preload{
+				{href: "./src/about.5e6f7a8b.js"},
+				{href: "./udone/npm/1a2b3c4d/scheduler.js", integrity: "sha384-y"},
+			})
+
+			assert.Contains(t, got, `<link rel="modulepreload" href="`+tt.href+`"><link rel="modulepreload" href="`+strings.Replace(tt.href, "src/about.5e6f7a8b.js", "udone/npm/1a2b3c4d/scheduler.js", 1)+`" integrity="sha384-y"></head>`)
+		})
+	}
+}
+
+func TestScriptPaths(t *testing.T) {
+	got := scriptPaths([]string{
+		"http://127.0.0.1:5199/app/src/about.5e6f7a8b.js",
+		"http://127.0.0.1:5199/app/src/%E4%BC%9A%E7%A4%BE.1a2b3c4d.js",
+		"http://127.0.0.1:5199/apple/src/x.js", // not below the app's path
+		"https://cdn.example.com/app/x.js",     // another origin
+	}, "http://127.0.0.1:5199/app")
+
+	assert.Equal(t, []string{"/src/about.5e6f7a8b.js", "/src/会社.1a2b3c4d.js"}, got)
 }
