@@ -1,5 +1,8 @@
 {
   "private": true,
+  "imports": {
+    "#/*": "./src/*"
+  },
   "udone": {
     "plugins": ["solid"]
   }
