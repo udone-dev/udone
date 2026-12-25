@@ -78,7 +78,7 @@ func TestBuild_Prerender(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(home), `<div id="root"><main><h1>The home page</h1><button type="button">count: 0</button><a href="/about">About</a></main></div>`)
 	assert.Contains(t, string(home), `<script type="importmap">{"imports":{"react":"/udone/npm/`, "the import map is the build's")
-	assert.NotContains(t, string(home), "data-udone-prerendered", "React draws in place of what an element holds")
+	assert.NotContains(t, string(home), `<div id="root" data-udone-prerendered`, "React draws in place of what an element holds")
 	about, err := os.ReadFile(filepath.Join(out, "about", "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(about), `<h1>The about page</h1>`)
@@ -186,7 +186,8 @@ const watchText = `(() => {
   const seen = [];
   window.__seen = seen;
   const frame = () => {
-    const text = document.getElementById("root")?.textContent ?? "";
+    const root = document.getElementById("root");
+    const text = root && getComputedStyle(root).visibility === "visible" ? root.textContent : "";
     if (text !== seen.at(-1)) seen.push(text);
     requestAnimationFrame(frame);
   };
@@ -202,10 +203,32 @@ func TestBuild_Prerender_Shell(t *testing.T) {
 	assert.Equal(t, []string{"", "User 123"}, seenAt(t, out, "200.html", "/users/123"))
 }
 
+// TestBuild_Prerender_Elsewhere loads such a page from a host that answers it
+// with index.html, which has the page at / written into it: that must not show
+// either.
+func TestBuild_Prerender_Elsewhere(t *testing.T) {
+	for _, example := range []string{"react", "solid"} {
+		t.Run(example, func(t *testing.T) {
+			main := lateRoute
+			if example == "solid" {
+				main = strings.NewReplacer(`{ createRoot } from "react-dom/client"`, `{ render } from "@solidjs/web"`,
+					`createRoot(document.getElementById("root")!).render(`, `render(() =>`, `</h1>,`, `</h1>, document.getElementById("root")!`).Replace(lateRoute)
+			}
+			out := buildPrerendered(t, example, main)
+			home, err := os.ReadFile(filepath.Join(out, "index.html"))
+			require.NoError(t, err)
+			require.Contains(t, string(home), "<h1>The home page</h1>")
+
+			assert.Equal(t, []string{"", "User 123"}, seenAt(t, out, "index.html", "/users/123"))
+			assertTakesOver(t, staticHost(t, out, ""), "/", "#root > h1")
+		})
+	}
+}
+
 // lateRoute is an app that shows its page late, as on a slow network.
 const lateRoute = `import { createRoot } from "react-dom/client";
 
-await new Promise((resolve) => setTimeout(resolve, 300));
+await new Promise((resolve) => setTimeout(resolve, 100));
 createRoot(document.getElementById("root")!).render(
   <h1>{location.pathname === "/" ? "The home page" : "User 123"}</h1>,
 );

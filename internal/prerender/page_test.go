@@ -390,3 +390,29 @@ func TestRelocate_Base(t *testing.T) {
 
 	assert.Equal(t, page, relocate(page, 2), "the URLs resolve against <base>")
 }
+
+func TestShell_UndoneElsewhere(t *testing.T) {
+	const body = `<body><div id="root"></div></body></html>`
+	tests := map[string]struct {
+		page  string
+		start string // what is before the script
+		knows string // what it is given, but for its paths and elements
+	}{
+		"an encoding": {page: `<html lang="ja"><head><meta charset="utf-8"><title>A &amp; B</title></head>` + body, start: `<html lang="ja"><head><meta charset="utf-8">`, knows: `"title":"A \u0026 B","lang":"ja","dir":""`},
+		"no encoding": {page: `<html dir=rtl><head><title></script></title></head>` + body, start: `<html dir=rtl><head>`, knows: `"title":"\u003c/script\u003e","lang":"","dir":"rtl"`},
+		"no head":     {page: `<html>` + body, start: `<html>`, knows: `"title":"","lang":"","dir":""`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(tt.page)
+			require.NoError(t, err)
+
+			got, err := s.undoneElsewhere(tt.page, []string{"/app/"})
+
+			require.NoError(t, err)
+			script, ok := strings.CutPrefix(got, tt.start+"<script>")
+			require.True(t, ok, got)
+			assert.Contains(t, script, `({"paths":["/app/"],"mounts":["root"],`+tt.knows+`});</script>`+tt.page[len(tt.start):])
+		})
+	}
+}
