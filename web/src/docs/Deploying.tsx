@@ -316,8 +316,9 @@ export default function Deploying() {
         <p>
           The official image, <code>ghcr.io/udone-dev/udone</code>, ships udone for{" "}
           <code>linux/amd64</code> and <code>linux/arm64</code> on Alpine. The headless browser that{" "}
-          <a href="/prerendering">prerendering</a> needs does not run on Alpine: build an app that
-          prerenders outside this image.
+          <a href="/prerendering">prerendering</a> needs does not run on Alpine, so{" "}
+          <code>build</code> warns there and writes the pages without it: for prerendered pages, run
+          it outside this image.
         </p>
         <p>
           Because <code>udone build</code> reads <code>js.lock</code> straight into its cache with
