@@ -157,6 +157,15 @@ export default function Prerendering() {
         page was rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
+        The URL of a file your app imports, as <code>import logo from "./logo.svg"</code>, is
+        absolute, with that address. In an attribute that holds a URL, as the <code>href</code> of
+        an icon or the <code>src</code> of an image, the page is written with your site's URL there,
+        as the build writes its own: from the path of <code>-base</code>, or relative to the page
+        with <code>-base ./</code>. A canonical link, a link to the page in another language and the{" "}
+        <code>content</code> of a <code>&lt;meta&gt;</code> need your site's own address, which{" "}
+        <code>build</code> does not know.
+      </p>
+      <p data-since="0.8.0">
         Each page preloads the modules of the build it loaded as it was rendered: the chunk of a
         lazy route and the packages that chunk imports. Without that, the browser finds them only
         once the page's file has run, and the app draws the page again that much later.

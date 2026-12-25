@@ -239,6 +239,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	address := localAddress(ln.Addr().String())
 	for i := range results {
 		c := &results[i]
+		if _, depth, err := outputFile(c.path); err == nil {
+			// The app's path on the site, as the take-over script and the
+			// preloads have it from this page.
+			c.result.rendered.toSite(at, strings.TrimSuffix(fromPage(depth, o.Base), "/"))
+		}
 		for _, element := range c.result.rendered.dropLocal(address) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
 		}
