@@ -239,6 +239,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	address := localAddress(ln.Addr().String())
 	for i := range results {
 		c := &results[i]
+		if _, depth, err := outputFile(c.path); err == nil {
+			// The app's path on the site, as the take-over script and the
+			// preloads have it from this page.
+			c.result.rendered.toSite(at, strings.TrimSuffix(fromPage(depth, o.Base), "/"))
+		}
 		for _, element := range c.result.rendered.dropLocal(address) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
 		}
@@ -246,7 +251,35 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
+	rep.Warnings = append(rep.Warnings, loggedWarnings(results)...)
 	return rep, write(o, s, results, at, &rep)
+}
+
+// loggedWarnings warns of what the pages gave console.error, each once, with
+// the first page that did.
+func loggedWarnings(results []crawled) []string {
+	pages := map[string][]string{} // by what they logged
+	var order []string
+	for _, c := range results {
+		for _, text := range c.result.logged {
+			text, _, _ = strings.Cut(strings.TrimSpace(text), "\n") // without the stack
+			if len(pages[text]) == 0 {
+				order = append(order, text)
+			}
+			if !slices.Contains(pages[text], c.path) {
+				pages[text] = append(pages[text], c.path)
+			}
+		}
+	}
+	var warnings []string
+	for _, text := range order {
+		at := pages[text][0]
+		if more := len(pages[text]) - 1; more > 0 {
+			at += fmt.Sprintf(" (and %d more)", more)
+		}
+		warnings = append(warnings, fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text)))
+	}
+	return warnings
 }
 
 // localWarning warns of the pages that have address, where they were rendered,

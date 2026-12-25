@@ -285,9 +285,100 @@ func localAddress(host string) *regexp.Regexp {
 	return regexp.MustCompile(`(` + strings.Replace(regexp.QuoteMeta(host), ":", "(?::|%3[Aa])", 1) + `)(?:\D|$)`)
 }
 
+var (
+	// A tag, and before it what may hold text that only looks like one.
+	anyTag = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style)\b.*?</(?:script|style)\s*>|<[a-z][^\s/>]*` + tagAttrs + `>`)
+	// An attribute whose value is a URL, or URLs.
+	siteAttr = regexp.MustCompile(`(?i)(\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data|action|formaction)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)`)
+	srcset   = regexp.MustCompile(`(?i)^\s(?:image)?srcset\b`)
+	linkTag  = regexp.MustCompile(`(?i)^<link\b`)
+	// What only the site's own address can be in: a canonical link or a
+	// page's other languages.
+	canonical = regexp.MustCompile(`(?i)\srel\s*=\s*["']?[^"'>]*\bcanonical\b|\shreflang\s*=`)
+)
+
+// toSite puts site, the URL of the app on the site as a page of its has it,
+// where a URL of r's head elements or content has at, the URL the app was
+// rendered at, in an attribute that holds URLs: the URL of an imported file,
+// as new URL("./logo.svg", import.meta.url).href gives, is absolute, and so
+// has the address the page was rendered at. A canonical link, a link to the
+// page in other languages and the content of a meta element keep theirs,
+// as those must be the site's own address, which is not known.
+func (r *rendered) toSite(at, site string) {
+	for i, element := range r.Added {
+		r.Added[i] = siteURLs(element, at, site)
+	}
+	for i, element := range r.Changed {
+		r.Changed[i] = siteURLs(element, at, site)
+	}
+	for id, content := range r.Mounts {
+		r.Mounts[id] = siteURLs(content, at, site)
+	}
+}
+
+// siteURLs is s, HTML, with site in place of at where a URL attribute's
+// value starts with at and the path it is served at (see toSite).
+func siteURLs(s, at, site string) string {
+	return anyTag.ReplaceAllStringFunc(s, func(tag string) string {
+		lower := strings.ToLower(tag)
+		if strings.HasPrefix(lower, "<!--") || strings.HasPrefix(lower, "<script") || strings.HasPrefix(lower, "<style") || (linkTag.MatchString(tag) && canonical.MatchString(tag)) {
+			return tag
+		}
+		return siteAttr.ReplaceAllStringFunc(tag, func(attr string) string {
+			m := siteAttr.FindStringSubmatch(attr)
+			one := func(u string) string {
+				if p, ok := within(u, at); ok {
+					return site + p
+				}
+				return u
+			}
+			value := m[2]
+			quote := ""
+			if value[0] == '"' || value[0] == '\'' {
+				quote, value = value[:1], value[1:len(value)-1]
+			}
+			if srcset.MatchString(m[1]) {
+				value = eachCandidate(value, one)
+			} else if u := strings.TrimSpace(value); u != "" {
+				value = strings.Replace(value, u, one(u), 1)
+			}
+			return m[1] + quote + value + quote
+		})
+	})
+}
+
+// eachCandidate is the srcset value v with f of each candidate's URL: a
+// candidate is a URL, then a descriptor, as 2x, up to the next comma; a URL
+// that ends in a comma has none.
+func eachCandidate(v string, f func(string) string) string {
+	var b strings.Builder
+	for v != "" {
+		start := len(v) - len(strings.TrimLeft(v, " \t\n\f\r,"))
+		b.WriteString(v[:start])
+		v = v[start:]
+		end := strings.IndexAny(v, " \t\n\f\r")
+		if end < 0 {
+			end = len(v)
+		}
+		u := strings.TrimRight(v[:end], ",")
+		b.WriteString(f(u))
+		v = v[len(u):]
+		if len(u) == end {
+			descriptors := strings.IndexByte(v, ',')
+			if descriptors < 0 {
+				descriptors = len(v)
+			}
+			b.WriteString(v[:descriptors])
+			v = v[descriptors:]
+		}
+	}
+	return b.String()
+}
+
 // dropLocal leaves out the head elements that have address, where the page
 // was rendered, and returns them: published, a canonical link to it would
-// send search engines to nowhere.
+// send search engines to nowhere. toSite has taken the address out of the
+// URLs it can.
 func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	var dropped []string
 	local := func(element string) bool {

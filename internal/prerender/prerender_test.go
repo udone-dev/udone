@@ -413,6 +413,27 @@ func TestRun_OwnFile(t *testing.T) {
 	assert.Equal(t, "its own too", string(shell))
 }
 
+// TestRun_Logged warns once of what several pages give console.error, and
+// writes them.
+func TestRun_Logged(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const main = `console.error("%s is read\nat length", "a value");
+if (location.pathname === "/about") console.error(new Error("handled"));
+console.warn("old");
+document.getElementById("root").innerHTML = '<a href="/about">About</a>';
+`
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
+
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, rep.Rendered)
+	assert.Equal(t, []string{
+		"prerender: / (and 1 more): the page logged an error: a value is read",
+		"prerender: /about: the page logged an error: Error: handled",
+	}, rep.Warnings)
+}
+
 // TestRun_Address renders two pages in a browser with a share link of each and
 // a mention of another local address, and warns once.
 func TestRun_Address(t *testing.T) {
@@ -435,6 +456,48 @@ document.getElementById("root").append(share, note);
 	about, err := os.ReadFile(filepath.Join(dir, "about", "index.html"))
 	require.NoError(t, err)
 	assert.Regexp(t, `url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fabout">Share</a>`, string(about), "the content is still written")
+}
+
+// TestRun_AssetURL renders two pages in a browser that put an imported file's
+// URL, which is absolute, in an icon link and an image, and writes the site's
+// URL in their place, as the build writes it for the base.
+func TestRun_AssetURL(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const main = `const logo = new URL("./logo.svg", import.meta.url).href;
+const link = document.createElement("link");
+link.rel = "icon";
+link.href = logo;
+document.head.append(link);
+const img = document.createElement("img");
+img.src = logo;
+document.getElementById("root").append(img);
+`
+	tests := map[string]struct {
+		base  string
+		home  string
+		about string
+	}{
+		"from the root":        {base: "/", home: "/src/logo.svg", about: "/src/logo.svg"},
+		"relative to the page": {base: "./", home: "./src/logo.svg", about: "../src/logo.svg"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main, "src/logo.svg": "<svg></svg>"})
+
+			rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: tt.base, Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+			require.NoError(t, err)
+			assert.Equal(t, 2, rep.Rendered)
+			assert.Empty(t, rep.Warnings)
+			for file, want := range map[string]string{"index.html": tt.home, "about/index.html": tt.about} {
+				page, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
+				require.NoError(t, err)
+				assert.Contains(t, string(page), `<link data-udone-prerendered rel="icon" href="`+want+`">`, file)
+				assert.Contains(t, string(page), `<img src="`+want+`">`, file)
+				assert.NotContains(t, string(page), "127.0.0.1", file)
+			}
+		})
+	}
 }
 
 // testAt is the URL the app is served at to render, in the tests of write.
