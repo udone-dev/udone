@@ -76,6 +76,16 @@ export default function DevServer() {
       </ul>
       <CodeBlock code={urls} label="Package URLs" />
 
+      <section data-since="0.8.0">
+        <h2>Errors in the terminal</h2>
+        <p>
+          The terminal <code>udone dev</code> runs in shows the errors of the open page, so that you, or
+          a coding agent, need no DevTools to see that it broke: what the app throws, a promise it
+          leaves rejected, and what it gives <code>console.error</code>. Each is printed once until the
+          page reloads. The line numbers are those of the module as dev serves it.
+        </p>
+      </section>
+
       <h2>Hot updates (HMR)</h2>
       <ul>
         <li>

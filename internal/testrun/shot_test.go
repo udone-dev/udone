@@ -1,6 +1,7 @@
 package testrun
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"image"
@@ -12,6 +13,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -264,7 +267,41 @@ func TestShot_PageErrors(t *testing.T) {
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
 <script type="module" src="data:text/plain,export%20{}"></script>
+<script>console.error("%s", "a diagnostic", { a: 1 }); console.error(new Error("handled")); console.warn("old\x1b[2J\r\nudone: done", 2);</script>
 <script>throw new Error("the app broke")</script></head><body><img src="/missing.png"></body></html>`})
+	var log bytes.Buffer
+
+	file := filepath.Join(t.TempDir(), "index.png")
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: file,
+		Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+	})
+
+	require.ErrorContains(t, err, "threw an error that nothing caught, so its shot may not show the app: /")
+	assert.FileExists(t, file)
+	assert.Contains(t, log.String(), "the page logged an error: ")
+	assert.Contains(t, log.String(), "the page logged an error: a diagnostic Object")
+	assert.Contains(t, log.String(), "the page logged an error: Error: handled")
+	assert.Contains(t, log.String(), "the page logged a warning: old [2J \n  udone: done 2\n", "no escape sequence, nor a line that looks like udone's")
+	assert.Contains(t, log.String(), "MIME type")
+	assert.Contains(t, log.String(), "the page threw: Error: the app broke")
+	assert.Contains(t, log.String(), "/missing.png: Failed to load resource: the server responded with a status of 404")
+}
+
+// What a page works in spite of does not fail its shot: the browser's notice
+// of a ResizeObserver that resizes what it observes, and a rejection handled
+// late.
+func TestShot_NoFault(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><body><div id="a">a</div><script>
+let height = 20;
+new ResizeObserver(() => { if (height < 60) a.style.height = (height += 10) + "px"; }).observe(a);
+const late = Promise.reject(new Error("late"));
+setTimeout(() => late.catch(() => {}), 50);
+</script></body></html>`})
 	var log bytes.Buffer
 
 	err := Shot(ctx, ShotOptions{
@@ -272,11 +309,73 @@ func TestShot_PageErrors(t *testing.T) {
 		Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
 	})
 
-	require.NoError(t, err)
-	assert.Contains(t, log.String(), "the page logged an error: ")
-	assert.Contains(t, log.String(), "MIME type")
-	assert.Contains(t, log.String(), "Error: the app broke")
-	assert.Contains(t, log.String(), "/missing.png: Failed to load resource: the server responded with a status of 404")
+	require.NoError(t, err, log.String())
+	assert.NotContains(t, log.String(), "the page threw")
+}
+
+// An error that only scrolling brings is told too.
+func TestShot_ThrowsAsScrolled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><body style="height: 300px"><script>
+addEventListener("scroll", () => { throw new Error("scrolled"); });
+</script></body></html>`})
+	var log bytes.Buffer
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: filepath.Join(t.TempDir(), "index.png"), Screens: true,
+		Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, log.String(), "the page threw: Error: scrolled")
+}
+
+// Under dev, the page's own errors reach the terminal it runs in, by the
+// client that the page loads.
+func TestShot_DevTellsErrors(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{
+		"index.html": `<!doctype html><html><head><!-- importmap --><script type="module" src="/src/main.ts"></script></head><body></body></html>`,
+		"src/main.ts": `for (const _ of [1, 2]) console.error("%s is%c odd\x1b[2J", "it", "color: red", { a: 1 });
+Promise.reject(new Error("no answer"));
+throw new Error("the app broke");`,
+	})
+	cache := t.TempDir()
+	told, tell := io.Pipe()
+	lines := make(chan string, 100)
+	go func() {
+		defer close(lines)
+		for s := bufio.NewScanner(told); s.Scan(); {
+			lines <- s.Text()
+		}
+	}()
+
+	err := Shot(ctx, ShotOptions{
+		Dev: &dev.Options{
+			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Out: tell, Log: slog.New(slog.DiscardHandler),
+		},
+		Routes: []string{"/login"}, Out: filepath.Join(t.TempDir(), "login.png"), Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.ErrorContains(t, err, "/login")
+	require.NoError(t, tell.Close())
+	var got []string
+	for line := range lines {
+		got = append(got, line)
+	}
+	assert.ElementsMatch(t, []string{
+		`/login logged an error: it is odd [2J {"a":1}`,
+		"/login left a promise rejected: Error: no answer",
+		"/login threw: Error: the app broke",
+	}, slices.DeleteFunc(slices.Clone(got), func(line string) bool { return strings.HasPrefix(line, "  ") }), "%q", got)
+	assert.Condition(t, func() bool {
+		return slices.ContainsFunc(got, func(line string) bool { return strings.Contains(line, "at src/main.ts:") })
+	}, "the module and line: %q", got)
 }
 
 func TestShot_NotFound(t *testing.T) {

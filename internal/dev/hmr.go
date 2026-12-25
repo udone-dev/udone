@@ -3,7 +3,9 @@ package dev
 import (
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -24,11 +27,23 @@ import (
 var devClient string
 
 // clientJS is the page's HMR client: hot.js, then what is the dev server's
-// own, which reaches the server by a WebSocket.
-var clientJS = []byte(hot.Module + "\n" + devClient)
+// own, which reaches the server by a WebSocket. Its source map has the
+// browser's DevTools leave it out of where a console.error came from, which it
+// passes on.
+var clientJS = ignored(hot.Module + "\n" + devClient)
+
+// ignored is the script code with a source map of itself that DevTools
+// ignores.
+func ignored(code string) []byte {
+	m, _ := json.Marshal(map[string]any{ // not actionable: strings always marshal
+		"version": 3, "sources": []string{"udone-client.js"}, "sourcesContent": []string{code}, "names": []string{}, "ignoreList": []int{0},
+		"mappings": "AAAA" + strings.Repeat(";AACA", strings.Count(code, "\n")), // each line is its own
+	})
+	return []byte(code + "\n//# sourceMappingURL=data:application/json;base64," + base64.StdEncoding.EncodeToString(m))
+}
 
 type message struct {
-	Type    string `json:"type"` // update, css, reload, error
+	Type    string `json:"type"` // update, css, reload, error; from a page, a key of pageSaid
 	ID      string `json:"id,omitempty"`
 	Message string `json:"message,omitempty"`
 }
@@ -36,6 +51,7 @@ type message struct {
 // hub holds the pages connected for HMR.
 type hub struct {
 	log *slog.Logger
+	out io.Writer // for the pages' errors; nil to leave them
 
 	mu    sync.Mutex
 	conns map[*websocket.Conn]bool
@@ -48,7 +64,39 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.add(conn)
 	defer h.remove(conn)
-	<-conn.CloseRead(r.Context()).Done()
+	for {
+		var m message
+		if err := wsjson.Read(r.Context(), conn, &m); err != nil {
+			return // the page has gone
+		}
+		h.tell(m)
+	}
+}
+
+// pageSaid is how the terminal has each kind of error of a page.
+var pageSaid = map[string]string{
+	"threw":    "threw",
+	"rejected": "left a promise rejected",
+	"console":  "logged an error",
+}
+
+// tell prints an error that a page sent.
+func (h *hub) tell(m message) {
+	said, ok := pageSaid[m.Type]
+	if !ok || h.out == nil {
+		return
+	}
+	text := strings.Map(func(r rune) rune { // what a page says is not for the terminal to obey
+		if r != '\n' && !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, m.ID+" "+said+": "+strings.TrimSpace(m.Message))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, err := io.WriteString(h.out, strings.ReplaceAll(text, "\n", "\n  ")+"\n"); err != nil {
+		h.log.Debug("page error", "err", err) // not actionable: the terminal has gone
+	}
 }
 
 func (h *hub) add(conn *websocket.Conn) {

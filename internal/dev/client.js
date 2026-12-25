@@ -68,11 +68,62 @@ function imports(sheet, path) {
   return false;
 }
 
+// The page's errors also go to the terminal dev runs in, each once: what
+// nothing caught, and what console.error is given, as a framework's
+// diagnostics are.
+const told = new Set();
+const untold = []; // until the socket opens
+function tell(type, values) {
+  const text = asText(values);
+  if (text.startsWith("ResizeObserver loop") || told.has(type + text)) return; // the first is no fault of the page's
+  told.add(type + text);
+  untold.push(JSON.stringify({ type, id: location.pathname, message: text.slice(0, 4000) }));
+  sendUntold();
+}
+function sendUntold() {
+  while (socket.readyState === WebSocket.OPEN && untold.length > 0) socket.send(untold.shift());
+}
+
+// asText is what the console shows of values, the first of which may be a
+// format, as "%s is not a function".
+function asText([first, ...rest]) {
+  const one = (v) => {
+    if (v instanceof Error) {
+      const stack = v.stack ?? "";
+      return stack.includes(v.message) ? stack : `${v}\n${stack}`; // Firefox and Safari leave the message out
+    }
+    if (typeof v !== "object" || v === null) return String(v);
+    try {
+      return JSON.stringify(v) ?? String(v);
+    } catch {
+      return Object.prototype.toString.call(v); // a cycle, or a DOM node's
+    }
+  };
+  if (typeof first === "string") {
+    first = first.replace(/%[sdifoOc%]/g, (at) => {
+      if (at === "%%") return "%";
+      if (rest.length === 0) return at;
+      const v = rest.shift();
+      return at === "%c" ? "" : one(v);
+    });
+  }
+  // A module's URL as its path in the app.
+  return [first, ...rest].map(one).join(" ").replaceAll(location.origin + "/", "").replace(/\?t=[\d-]+/g, "");
+}
+
 let queue = Promise.resolve();
 const proto = location.protocol === "https:" ? "wss:" : "ws:";
 const socket = new WebSocket(`${proto}//${location.host}/@udone/ws`);
 socket.onmessage = (event) => {
   queue = queue.then(() => apply(JSON.parse(event.data))).catch((e) => showError(String(e)));
+};
+socket.onopen = sendUntold;
+addEventListener("error", (e) => tell("threw", [e.error ?? e.message]));
+addEventListener("unhandledrejection", (e) => tell("rejected", [e.reason]));
+const consoleError = console.error;
+console.error = (...values) => {
+  consoleError.apply(console, values);
+  tell("console", values);
 };
 // A server that stops and comes back has not seen the modules this page
 // runs, so the page reloads once it is back.

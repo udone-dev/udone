@@ -413,6 +413,27 @@ func TestRun_OwnFile(t *testing.T) {
 	assert.Equal(t, "its own too", string(shell))
 }
 
+// TestRun_Logged warns once of what several pages give console.error, and
+// writes them.
+func TestRun_Logged(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const main = `console.error("%s is read\nat length", "a value");
+if (location.pathname === "/about") console.error(new Error("handled"));
+console.warn("old");
+document.getElementById("root").innerHTML = '<a href="/about">About</a>';
+`
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
+
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, rep.Rendered)
+	assert.Equal(t, []string{
+		"prerender: / (and 1 more): the page logged an error: a value is read",
+		"prerender: /about: the page logged an error: Error: handled",
+	}, rep.Warnings)
+}
+
 // TestRun_Address renders two pages in a browser with a share link of each and
 // a mention of another local address, and warns once.
 func TestRun_Address(t *testing.T) {

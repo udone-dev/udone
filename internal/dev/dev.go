@@ -70,7 +70,7 @@ type Options struct {
 	// and after a source changes, and prints what it found to Out when it
 	// changes. Nil checks nothing.
 	Check func(ctx context.Context) (Checked, error)
-	Out   io.Writer // for what Check finds
+	Out   io.Writer // for what Check finds, and the errors of the pages
 	// WalkCache is the file that keeps the walk of the app at the start of
 	// dev, so that the next start need not walk it when the app has not
 	// changed; empty keeps none. WalkKey names what else the walk depends on,
@@ -211,7 +211,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	s := &server{
 		c: c, dir: o.AppDir, site: o.Site, locals: locals, app: files, imports: imports, prefix: prefix,
 		plugins: o.Declared.Udone.Plugins,
-		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
+		clients: &hub{log: o.Log, out: o.Out, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
