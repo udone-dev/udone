@@ -17,12 +17,13 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  # One runner for each system: udonels has the whole TypeScript compiler in
+  # it, and building both programs six times on one took 12 minutes.
+  compile:
+    strategy:
+      matrix:
+        target: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read # publish makes the release
-      id-token: write # the provenance signature
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,29 +32,55 @@ jobs:
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH"; exit 1; }
-      - name: The release notes are the version's section of CHANGELOG.md
-        run: |
-          awk -v heading="## [$GITHUB_REF_NAME]" 'index($0, heading) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          grep -q . "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has nothing for $GITHUB_REF_NAME"; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false # a release builds from nothing
-      - name: Build udone for each system
+      - name: Build udone and udonels
+        env:
+          TARGET: ${{ matrix.target }}
+          CGO_ENABLED: 0
         run: |
           version="${GITHUB_REF_NAME#v}"
           date="$(git show -s --format=%cs "$GITHUB_SHA")"
+          export GOOS="${TARGET%/*}" GOARCH="${TARGET#*/}"
+          name="$GOOS-$GOARCH"; [ "$GOOS" = windows ] && name="$name.exe"
           mkdir dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            os="${target%/*}"; arch="${target#*/}"
-            name="udone-$os-$arch"; [ "$os" = windows ] && name="$name.exe"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-              -ldflags "-s -w -X main.version=$version -X main.date=$date" -o "dist/$name" ./cmd/udone
-            # udonels, which udone downloads from this release when it first checks types.
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-              -ldflags "-s -w -X main.version=$version" -o "dist/${name/udone-/udonels-}" ./cmd/udonels
-          done
+          go build -trimpath -ldflags "-s -w -X main.version=$version -X main.date=$date" -o "dist/udone-$name" ./cmd/udone
+          # udonels, which udone downloads from this release when it first checks types.
+          go build -trimpath -ldflags "-s -w -X main.version=$version" -o "dist/udonels-$name" ./cmd/udonels
+          echo "ARTIFACT=binaries-$GOOS-$GOARCH" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: dist/
+          if-no-files-found: error
+
+  build:
+    needs: compile
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # publish makes the release
+      id-token: write # the provenance signature
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The release notes are the version's section of CHANGELOG.md
+        run: |
+          awk -v heading="## [$GITHUB_REF_NAME]" 'index($0, heading) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has nothing for $GITHUB_REF_NAME"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: binaries-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums, and the versions the binaries say
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          date="$(git show -s --format=%cs "$GITHUB_SHA")"
+          test "$(ls dist | wc -l)" = 12
           (cd dist && sha256sum udone-* udonels-* > SHA256SUMS && cat SHA256SUMS)
+          chmod +x dist/udone-linux-amd64 dist/udonels-linux-amd64
           ./dist/udone-linux-amd64 version | grep -qx "udone $version ($date)"
           ./dist/udonels-linux-amd64 version | grep -qx "udonels $version"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
