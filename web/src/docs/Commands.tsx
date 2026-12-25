@@ -234,13 +234,6 @@ const flagGroups: readonly FlagGroup[] = [
           "The path the output is served at, which the page's URLs start with, as /app/; ./ writes them relative to index.html. Default: /. See Deploying.",
         since: "0.7.0",
       },
-      {
-        name: "-allow-unrendered",
-        value: "",
-        body:
-          "With udone.prerender set, write a page that does not render as it was built, with a warning, rather than fail. See Prerendering.",
-        since: "0.8.0",
-      },
     ],
   },
   {
