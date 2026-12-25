@@ -91,12 +91,13 @@ type pageResult struct {
 	rendered rendered
 	links    []string // as the browser resolved them
 	scripts  []string // the URLs of the scripts the page loaded
+	logged   []string // what it gave console.error
 }
 
 // network keeps a page's requests that have not ended, by id, with their
 // URLs; when one last started or ended; those that failed, as
-// "url: net::ERR_…", but those the page canceled; and the URLs of the
-// scripts it loaded. The failures say why a module did not load when the
+// "url: net::ERR_…", but those the page canceled; the URLs of the scripts it
+// loaded; and what it gave console.error. The failures say why a module did not load when the
 // server saw nothing wrong.
 type network struct {
 	mu       sync.Mutex
@@ -105,6 +106,7 @@ type network struct {
 	changed  time.Time
 	failed   []string
 	scripts  []string
+	logged   []string
 }
 
 func (n *network) listen(method string, params json.RawMessage) {
@@ -123,6 +125,11 @@ func (n *network) listen(method string, params json.RawMessage) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	switch method {
+	case "Runtime.consoleAPICalled":
+		if kind, text := browser.Console(params); kind == "error" {
+			n.logged = append(n.logged, text)
+		}
+		return
 	case "Network.requestWillBeSent":
 		n.inFlight[e.RequestID] = e.Request.URL
 		n.script[e.RequestID] = e.Type == "Script"
@@ -168,11 +175,12 @@ func (n *network) explain(err error) error {
 	return fmt.Errorf("%w; requests that failed: %s", err, strings.Join(n.failed, ", "))
 }
 
-// loaded are the URLs of the scripts the page loaded.
-func (n *network) loaded() []string {
+// loaded are the URLs of the scripts the page loaded, and what it logged as
+// errors.
+func (n *network) loaded() (scripts, logged []string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return slices.Clone(n.scripts)
+	return slices.Clone(n.scripts), slices.Clone(n.logged)
 }
 
 // render opens url in a page of b and waits until it is rendered: loaded,
@@ -185,11 +193,17 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
 	n := &network{inFlight: map[string]string{}, script: map[string]bool{}, changed: time.Now()}
-	page, err := b.Open(ctx, url, watchScript, n.listen)
+	page, err := b.Open(ctx, "about:blank", watchScript, n.listen)
 	if err != nil {
 		return pageResult{}, err
 	}
 	defer func() { err = errors.Join(err, page.Close()) }()
+	if err := page.Call(ctx, "Runtime.enable", nil, nil); err != nil { // to hear the console from the first
+		return pageResult{}, err
+	}
+	if err := page.Navigate(ctx, url); err != nil {
+		return pageResult{}, err
+	}
 	tick := time.NewTicker(pageQuiet / 4)
 	defer tick.Stop()
 	waiting := "it to load"
@@ -238,5 +252,6 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	if len(out.Rendered.Mounts) == 0 {
 		return pageResult{}, n.explain(errors.New("the app rendered nothing into #" + strings.Join(mounts, ", #")))
 	}
-	return pageResult{rendered: out.Rendered, links: out.Links, scripts: n.loaded()}, nil
+	scripts, logged := n.loaded()
+	return pageResult{rendered: out.Rendered, links: out.Links, scripts: scripts, logged: logged}, nil
 }

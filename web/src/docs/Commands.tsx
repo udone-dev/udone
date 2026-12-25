@@ -97,7 +97,8 @@ const commandGroups: readonly CommandGroup[] = [
             <span data-since="0.8.0">
               A route with a #fragment is the screen it scrolls to, as /docs#install is
               docs.install.png. Pages that honor prefers-reduced-motion are shot as they end, not
-              part way through.{" "}
+              part way through. What the page logs as errors and warnings is printed, and shot fails,
+              once the PNGs are written, if a page throws an error that nothing catches.{" "}
             </span>
             In Git Bash, set MSYS_NO_PATHCONV=1 so routes are not rewritten.
           </>
