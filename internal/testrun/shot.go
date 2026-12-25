@@ -383,14 +383,14 @@ const nextScreen = `(() => {
 	return (` + painted + `)().then(() => true);
 })()`
 
-// scrollTo is a script that scrolls the element id names, by id or name,
-// to the top of the viewport, as following a link to #id does, and to the
-// top of the page for "" and "top", then waits until that is painted. It
-// is false if there is no such element.
+// scrollTo is a script that scrolls the element id names, by its id or
+// the name of an a element, to the top of the viewport, as following a
+// link to #id does, and to the top of the page for "" and "top", then
+// waits until that is painted. It is false if there is no such element.
 func scrollTo(id string) string {
 	quoted, _ := json.Marshal(id) // a string always marshals
 	return `((id) => {
-	const el = document.getElementById(id) ?? document.getElementsByName(id)[0];
+	const el = document.getElementById(id) ?? [...document.getElementsByName(id)].find((e) => e.localName === "a");
 	if (el) el.scrollIntoView({ block: "start", behavior: "instant" });
 	else if (id === "" || id.toLowerCase() === "top") scrollTo({ top: 0, behavior: "instant" });
 	else return false;

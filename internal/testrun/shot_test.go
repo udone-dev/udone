@@ -448,7 +448,8 @@ func TestShot_Fragment(t *testing.T) {
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
 <style>html, body { margin: 0; background: #fff; } #here { height: 50px; margin: 0; background: #000; }</style></head>
-<body><div style="height: 1000px"></div><h2 id="here"></h2><div style="height: 1000px"></div></body></html>`})
+<meta name="description" content="not a place on the page">
+<body><div style="height: 1000px"></div><h2 id="here"></h2><div style="height: 1000px"></div><a name="named"></a></body></html>`})
 	out := t.TempDir()
 
 	err := Shot(ctx, ShotOptions{
@@ -465,10 +466,17 @@ func TestShot_Fragment(t *testing.T) {
 	assert.Equal(t, 2050, decodePNG(t, filepath.Join(out, "index.png")).Bounds().Dy(), "a hash route is the full page")
 
 	err = Shot(ctx, ShotOptions{
-		Built: filepath.Join(app, "dist"), Routes: []string{"/#gone"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b,
+		Built: filepath.Join(app, "dist"), Routes: []string{"/#description"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b,
 	})
 
-	assert.ErrorContains(t, err, "/#gone: the page has no element #gone")
+	assert.ErrorContains(t, err, "/#description: the page has no element #description", "a name is a place only on an a element")
+
+	err = Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/#named"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(out, "index.named.png"))
 }
 
 // TestShot_ReducedMotion takes a page as it shows to a reader who prefers

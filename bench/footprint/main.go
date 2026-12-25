@@ -2,8 +2,9 @@
 // same React counter: the tool itself, the packages installed, their size,
 // and how many of them ask to run a script at install.
 //
-// udone is its one binary and the Solid compiler, and installs nothing into
-// the app: the packages go to its cache, and only ever run in the browser.
+// udone is its one binary (a Solid app also fetches Solid's compiler, once),
+// and installs nothing into the app: the packages go to its cache, and only
+// ever run in the browser.
 // Vite needs Node and an install of its packages into node_modules; npm is
 // the installer here, with --ignore-scripts as in the other benchmarks, so
 // the scripts are counted, not run.

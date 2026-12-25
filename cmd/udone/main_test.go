@@ -2,7 +2,6 @@ package main
 
 import (
 	"flag"
-	"github.com/foalk-inc/udone/internal/apptest"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/apptest"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
@@ -136,6 +136,10 @@ func TestParse(t *testing.T) {
 		"test, not a test file": {args: []string{"test", "src/a_test.ts", "src/main.ts"}, wantErr: `"src/main.ts" is not a test file`},
 		"test, two directories": {args: []string{"test", "my-app", "other-app"}, wantErr: `"other-app" is not a test file`},
 		"test, a file for DIR":  {args: []string{"test", "main_test.go"}, wantErr: `"main_test.go" is not a test file`},
+		"fmt": {
+			args: []string{"fmt", "-check", "src"},
+			want: config{command: "fmt", fmtArgs: []string{"-check", "src"}, cache: "/cache"},
+		},
 		"shot of the app here": {
 			args: []string{"shot"},
 			want: config{command: "shot", app: ".", cache: "/cache", minAge: 24 * time.Hour, shot: shotConfig{routes: []string{"/"}, width: 1280, height: 800, scale: 2}},
@@ -289,8 +293,8 @@ func TestCLI_BadBaseline(t *testing.T) {
 }
 
 // An app without Solid needs no Solid compiler: one that cannot run is not
-// even read.
-func TestBuild_WithoutSolid(t *testing.T) {
+// even compiled.
+func TestCLI_BuildWithoutSolid(t *testing.T) {
 	notWASM := filepath.Join(t.TempDir(), "solid.wasm")
 	require.NoError(t, os.WriteFile(notWASM, []byte("not wasm"), 0o644))
 	t.Setenv("UDONE_WASM", notWASM)
@@ -431,11 +435,14 @@ func TestOtherTemplates(t *testing.T) {
 	}
 }
 
-func TestParse_Fmt(t *testing.T) {
-	cfg, err := parse([]string{"fmt", "-check", "src"}, io.Discard)
+// TestParse_FmtNoCache fails, as the other commands do, where there is no
+// cache directory for the udonels fmt downloads.
+func TestParse_FmtNoCache(t *testing.T) {
+	for _, name := range []string{"UDONE_CACHE", "LocalAppData", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(name, "")
+	}
 
-	require.NoError(t, err)
-	assert.Equal(t, "fmt", cfg.command)
-	assert.Equal(t, []string{"-check", "src"}, cfg.fmtArgs)
-	assert.NotEmpty(t, cfg.cache)
+	_, err := parse([]string{"fmt", "src"}, io.Discard)
+
+	assert.EqualError(t, err, "no cache directory: set UDONE_CACHE")
 }

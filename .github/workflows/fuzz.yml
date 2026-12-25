@@ -97,6 +97,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
+            target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
       - name: Seeds

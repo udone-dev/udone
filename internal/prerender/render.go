@@ -184,11 +184,10 @@ func (n *network) loaded() (scripts, logged []string) {
 }
 
 // render opens url in a page of b and waits until it is rendered: loaded,
-// with no request in flight and its DOM unchanged for quiet. It then
-// takes what the elements of mounts hold, the page's links, and the scripts
-// it loaded. An error
-// thrown that nothing caught fails the page; one that is not rendered in time
-// says what it was waited for.
+// with no request in flight and its DOM unchanged for quiet. It then takes
+// what the elements of mounts hold, the page's links, and the scripts it
+// loaded. An error thrown that nothing caught fails the page; one that is
+// not rendered in time says what it was waited for.
 func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet time.Duration) (_ pageResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
