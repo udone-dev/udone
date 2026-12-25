@@ -525,18 +525,18 @@ func TestParseManifest_Invalid(t *testing.T) {
 func TestManifest_Prerenders(t *testing.T) {
 	tests := map[string]struct {
 		udone string
-		on    bool
+		mode  npm.PrerenderMode
 		pages []string
 	}{
 		"absent":                         {udone: `{}`},
 		"null":                           {udone: `{"prerender":null}`},
-		"false":                          {udone: `{"prerender":false}`},
-		"true":                           {udone: `{"prerender":true}`, on: true},
-		"a list":                         {udone: `{"prerender":["/404","/thanks"]}`, on: true, pages: []string{"/404", "/thanks"}},
-		"an empty list":                  {udone: `{"prerender":[]}`, on: true},
-		"the old experiment":             {udone: `{"experiments":["prerender"]}`, on: true},
-		"the old experiment with a list": {udone: `{"experiments":["prerender"],"prerender":["/404"]}`, on: true, pages: []string{"/404"}},
-		"the old experiment, turned off": {udone: `{"experiments":["prerender"],"prerender":false}`},
+		"false":                          {udone: `{"prerender":false}`, mode: npm.PrerenderOff},
+		"true":                           {udone: `{"prerender":true}`, mode: npm.PrerenderRequired},
+		"a list":                         {udone: `{"prerender":["/404","/thanks"]}`, mode: npm.PrerenderRequired, pages: []string{"/404", "/thanks"}},
+		"an empty list":                  {udone: `{"prerender":[]}`, mode: npm.PrerenderRequired},
+		"the old experiment":             {udone: `{"experiments":["prerender"]}`, mode: npm.PrerenderRequired},
+		"the old experiment with a list": {udone: `{"experiments":["prerender"],"prerender":["/404"]}`, mode: npm.PrerenderRequired, pages: []string{"/404"}},
+		"the old experiment, turned off": {udone: `{"experiments":["prerender"],"prerender":false}`, mode: npm.PrerenderOff},
 		"another experiment":             {udone: `{"experiments":["packages"]}`},
 	}
 	for name, tt := range tests {
@@ -544,9 +544,9 @@ func TestManifest_Prerenders(t *testing.T) {
 			m, err := npm.ParseManifest([]byte(`{"udone":` + tt.udone + `}`))
 			require.NoError(t, err)
 
-			on, pages := m.Prerenders()
+			mode, pages := m.Prerenders()
 
-			assert.Equal(t, tt.on, on)
+			assert.Equal(t, tt.mode, mode)
 			assert.Equal(t, tt.pages, pages)
 		})
 	}

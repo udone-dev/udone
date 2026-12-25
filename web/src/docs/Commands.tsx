@@ -90,8 +90,18 @@ const commandGroups: readonly CommandGroup[] = [
       },
       {
         name: "shot",
-        body:
-          "Writes a PNG of each route given (/ by default) as the page shows in the browser udone test uses, the full page once it has settled. / is index.png, /docs/a is docs/a.png. In Git Bash, set MSYS_NO_PATHCONV=1 so routes are not rewritten.",
+        body: (
+          <>
+            Writes a PNG of each route given (/ by default) as the page shows in the browser udone test
+            uses, the full page once it has settled. / is index.png, /docs/a is docs/a.png.{" "}
+            <span data-since="0.8.0">
+              A route with a #fragment is the screen it scrolls to, as /docs#install is
+              docs.install.png. Pages that honor prefers-reduced-motion are shot as they end, not
+              part way through.{" "}
+            </span>
+            In Git Bash, set MSYS_NO_PATHCONV=1 so routes are not rewritten.
+          </>
+        ),
         since: "0.6.0",
       },
     ],
@@ -227,7 +237,7 @@ const flagGroups: readonly FlagGroup[] = [
         name: "-allow-unrendered",
         value: "",
         body:
-          "With prerendering on, write a page that does not render as it was built, with a warning, rather than fail. See Prerendering.",
+          "With udone.prerender set, write a page that does not render as it was built, with a warning, rather than fail. See Prerendering.",
         since: "0.8.0",
       },
     ],
@@ -349,6 +359,12 @@ const flagGroups: readonly FlagGroup[] = [
         value: "",
         body: "Shoot DIR/dist as a static host serves it. Run udone build first.",
         since: "0.6.0",
+      },
+      {
+        name: "-screens",
+        value: "",
+        body: "Shoot each screen a reader scrolls through, from the top, or from the route's #fragment, down, as index.1.png, index.2.png and so on, in place of the full page.",
+        since: "0.8.0",
       },
     ],
   },
