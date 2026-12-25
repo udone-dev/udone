@@ -148,6 +148,8 @@ var (
 	bodyTag      = regexp.MustCompile(`(?i)<body\b`)
 	titleElement = regexp.MustCompile(`(?is)<title\b[^>]*>.*?</title\s*>`)
 	htmlTag      = regexp.MustCompile(`(?i)<html\b` + tagAttrs + `>`)
+	headTag      = regexp.MustCompile(`(?i)<head\b` + tagAttrs + `>`)
+	charset      = regexp.MustCompile(`(?i)<meta\b[^>]*\bcharset\s*=[^>]*>`)
 	headEnd      = regexp.MustCompile(`(?i)</head\s*>`)
 	// The meta and link elements of a head, and before them what may hold
 	// text that only looks like one.
@@ -376,6 +378,32 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 	return setRootAttr(page, "dir", r.Dir)
 }
 
+// undoneElsewhere is page, the page at / as write has it, with the script that
+// undoes what was written into it at a path that is none of paths. It is at the
+// start of the head, so that it runs before the content is there to show, but
+// after the page's encoding, which a browser looks for in the first 1024 bytes.
+func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
+	built := elsewhere{Paths: paths, Mounts: s.mounts}
+	if m := titleElement.FindString(s.page); m != "" {
+		built.Title = html.UnescapeString(m[strings.Index(m, ">")+1 : strings.LastIndex(m, "</")])
+	}
+	built.Lang, built.Dir = rootAttr(s.page, "lang"), rootAttr(s.page, "dir")
+	arg, err := json.Marshal(built)
+	if err != nil {
+		return "", err
+	}
+	var at []int
+	for _, start := range []*regexp.Regexp{charset, headTag, htmlTag} {
+		if at = start.FindStringIndex(page); at != nil {
+			break
+		}
+	}
+	if at == nil {
+		return page, nil
+	}
+	return page[:at[1]] + "<script>" + fmt.Sprintf(elsewhereScript, arg) + "</script>" + page[at[1]:], nil
+}
+
 // preloadLinks are the modulepreload links of the preloads, from depth
 // directories below the output.
 func preloadLinks(depth int, preloads []preload) []string {
@@ -438,6 +466,20 @@ func addToHead(page string, elements []string, marked bool) string {
 	return page[:end[0]] + b.String() + page[end[0]:]
 }
 
+// attrOf matches the attribute name of a tag, with its value.
+func attrOf(name string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)\s` + name + `\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+}
+
+// rootAttr is the value of the attribute name of page's <html>, or "".
+func rootAttr(page, name string) string {
+	m := attrOf(name).FindStringSubmatch(htmlTag.FindString(page))
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(m[1] + m[2] + m[3])
+}
+
 // setRootAttr gives page's <html> the attribute name with the value, or takes
 // it away for "". A nil value leaves it.
 func setRootAttr(page, name string, value *string) string {
@@ -445,7 +487,7 @@ func setRootAttr(page, name string, value *string) string {
 	if value == nil || m == nil {
 		return page
 	}
-	tag := regexp.MustCompile(`(?i)\s`+name+`\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)`).ReplaceAllString(page[m[0]:m[1]], "")
+	tag := attrOf(name).ReplaceAllString(page[m[0]:m[1]], "")
 	if *value != "" {
 		tag = tag[:len("<html")] + " " + name + `="` + html.EscapeString(*value) + `"` + tag[len("<html"):]
 	}

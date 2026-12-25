@@ -126,6 +126,13 @@ export default function Prerendering() {
         <code>/* /200.html 200</code> in <code>_redirects</code>. A <code>200.html</code> of your own
         beside <code>index.html</code> is kept.
       </p>
+      <p data-since="0.8.0">
+        Some hosts can answer only with <code>index.html</code>, as Cloudflare Workers with{" "}
+        <code>"not_found_handling": "single-page-application"</code>. There, a small script in{" "}
+        <code>index.html</code> keeps the page at <code>/</code> from showing at another path. A
+        crawler that runs no scripts still reads the page at <code>/</code>. With{" "}
+        <code>-base ./</code> there is no such script, as the app has no routes.
+      </p>
       <p data-since="0.7.0">
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.
