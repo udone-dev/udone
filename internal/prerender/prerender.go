@@ -183,40 +183,34 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
 		}
 	}
-	rep.Warnings = append(rep.Warnings, localWarnings(results, address)...)
+	if w := localWarning(results, address); w != "" {
+		rep.Warnings = append(rep.Warnings, w)
+	}
 	return rep, write(o, s, results, &rep)
 }
 
-// localWarnings warns of the pages that have address, where they were
-// rendered, in their title or content: once for each kind of place, naming
-// the first page.
-func localWarnings(results []crawled, address *regexp.Regexp) []string {
-	type found struct {
-		page, html string
-		more       int // other pages
-	}
-	var kinds []string
-	places := map[string]*found{}
+// localWarning warns of the pages that have address, where they were rendered,
+// in their title or content, with the place in the first of them. It is "" if
+// none has.
+func localWarning(results []crawled, address *regexp.Regexp) string {
+	var pages, place string
+	more := 0 // other pages
 	for _, c := range results {
-		for _, p := range c.result.rendered.local(address) {
-			if f, ok := places[p.kind]; ok {
-				f.more++
-				continue
-			}
-			kinds = append(kinds, p.kind)
-			places[p.kind] = &found{page: c.path, html: p.html}
+		switch found := c.result.rendered.local(address); {
+		case found == "":
+		case place == "":
+			pages, place = c.path, found
+		default:
+			more++
 		}
 	}
-	var warnings []string
-	for _, kind := range kinds {
-		f := places[kind]
-		pages := f.page
-		if f.more > 0 {
-			pages += fmt.Sprintf(" (and %d more)", f.more)
-		}
-		warnings = append(warnings, fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", pages, f.html))
+	if place == "" {
+		return ""
 	}
-	return warnings
+	if more > 0 {
+		pages += fmt.Sprintf(" (and %d more)", more)
+	}
+	return fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", pages, place)
 }
 
 // crawled is a page and how rendering it went.
