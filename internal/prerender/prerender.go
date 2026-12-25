@@ -209,7 +209,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
-	return rep, write(o, s, results, &rep)
+	return rep, write(o, s, results, at, &rep)
 }
 
 // localWarning warns of the pages that have address, where they were rendered,
@@ -396,10 +396,11 @@ func unrendered(results []crawled) error {
 	return errors.Join(errs...)
 }
 
-// write writes each page that rendered into its file. One that did not is an
-// error, and then no page is written; with o.AllowUnrendered it is written as
-// it was built, with a warning.
-func write(o Options, s shell, results []crawled, rep *Report) error {
+// write writes each page that rendered into its file, which preloads the
+// modules of the build that it loaded, read against at, the URL the app was
+// served at. One that did not render is an error, and then no page is written;
+// with o.AllowUnrendered it is written as it was built, with a warning.
+func write(o Options, s shell, results []crawled, at string, rep *Report) error {
 	if err := unrendered(results); err != nil && !o.AllowUnrendered {
 		return fmt.Errorf("pages that did not render (-allow-unrendered writes them as they were built):\n%w", err)
 	}
@@ -430,7 +431,7 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
 		}
-		page := s.write(depth, r, takeOverURL)
+		page := s.write(depth, r, takeOverURL, s.preloads(o.Base, scriptPaths(c.result.scripts, at)))
 		takesOver = takesOver || strings.Contains(page, takeOver)
 		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
