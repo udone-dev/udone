@@ -94,21 +94,41 @@ type pageResult struct {
 	links    []string // as the browser resolved them
 	scripts  []string // the URLs of the scripts the page loaded
 	logged   []string // what it gave console.error
+	threw    string   // the first error nothing caught, if one was thrown
+	// late says what the page was still waited for when its time was up,
+	// with the requests that failed, if it was.
+	late string
 }
 
 // network keeps a page's requests that have not ended, by id, with their
-// URLs; when one last started or ended; those that failed, as
-// "url: net::ERR_…", but those the page canceled; the URLs of the scripts it
-// loaded; and what it gave console.error. The failures say why a module did not load when the
-// server saw nothing wrong.
+// URLs; those of them held, which are not waited for; when one last started
+// or ended; those that failed, as "url: net::ERR_…", but those the page
+// canceled; the URLs of the scripts it loaded; and what it gave
+// console.error. The failures say why a module did not load when the server
+// saw nothing wrong.
 type network struct {
 	mu       sync.Mutex
 	inFlight map[string]string
 	script   map[string]bool // of the requests in flight, those for a script
+	held     map[string]bool
 	changed  time.Time
 	failed   []string
 	scripts  []string
 	logged   []string
+}
+
+// hold notes that the request id is held: it never ends.
+func (n *network) hold(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.held[id] = true
+}
+
+// fail notes a request that failed.
+func (n *network) fail(failure string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.failed = append(n.failed, failure)
 }
 
 func (n *network) listen(method string, params json.RawMessage) {
@@ -158,8 +178,10 @@ func (n *network) listen(method string, params json.RawMessage) {
 func (n *network) busy(quiet time.Duration) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if len(n.inFlight) > 0 {
-		return "requests to end: " + strings.Join(slices.Sorted(maps.Values(n.inFlight)), ", ")
+	waited := maps.Clone(n.inFlight)
+	maps.DeleteFunc(waited, func(id, _ string) bool { return n.held[id] })
+	if len(waited) > 0 {
+		return "requests to end: " + strings.Join(slices.Sorted(maps.Values(waited)), ", ")
 	}
 	if time.Since(n.changed) < quiet {
 		return "it to stop making requests"
@@ -185,21 +207,64 @@ func (n *network) loaded() (scripts, logged []string) {
 	return slices.Clone(n.scripts), slices.Clone(n.logged)
 }
 
+// paused is the part of Fetch.requestPaused that render reads.
+type paused struct {
+	RequestID string `json:"requestId"`
+	NetworkID string `json:"networkId"`
+	Kind      string `json:"resourceType"`
+	Request   struct {
+		URL string `json:"url"`
+	} `json:"request"`
+}
+
 // render opens url in a page of b and waits until it is rendered: loaded,
-// with no request in flight and its DOM unchanged for quiet. It then takes
-// what the elements of mounts hold, the page's links, and the scripts it
-// loaded. An error thrown that nothing caught fails the page; one that is
-// not rendered in time says what it was waited for.
-func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet time.Duration) (_ pageResult, err error) {
-	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
+// with no request in flight and its DOM unchanged for quiet, or limit has
+// passed. A request of the page to the server at url's origin that holds
+// says to hold, by its kind (as the DevTools protocol names it) and URL, is
+// never answered, nor waited for, so that the page shows what it shows
+// while it waits. render then takes what the elements of mounts hold, the
+// page's links, and the scripts it loaded, with the first error thrown that
+// nothing caught, and what it still waited for if limit passed. It fails
+// only if the browser does.
+func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet, limit time.Duration, holds func(kind, url string) bool) (_ pageResult, err error) {
+	// Time to take what the page shows once limit has passed.
+	ctx, cancel := context.WithTimeout(ctx, limit+5*time.Second)
 	defer cancel()
-	n := &network{inFlight: map[string]string{}, script: map[string]bool{}, changed: time.Now()}
-	page, err := b.Open(ctx, "about:blank", watchScript, n.listen)
+	n := &network{inFlight: map[string]string{}, script: map[string]bool{}, held: map[string]bool{}, changed: time.Now()}
+	var page *browser.Page
+	var continued sync.WaitGroup
+	listen := func(method string, params json.RawMessage) {
+		if method != "Fetch.requestPaused" {
+			n.listen(method, params)
+			return
+		}
+		var p paused
+		if json.Unmarshal(params, &p) != nil {
+			return
+		}
+		if holds(p.Kind, p.Request.URL) {
+			n.hold(p.NetworkID)
+			return
+		}
+		// Not here, where the browser's events wait for the reply.
+		continued.Go(func() {
+			if err := page.Call(ctx, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil); err != nil && ctx.Err() == nil {
+				n.fail(p.Request.URL + ": " + err.Error())
+			}
+		})
+	}
+	page, err = b.Open(ctx, "about:blank", watchScript, listen)
 	if err != nil {
 		return pageResult{}, err
 	}
-	defer func() { err = errors.Join(err, page.Close()) }()
+	defer func() {
+		err = errors.Join(err, page.Close())
+		continued.Wait()
+	}()
 	if err := page.Call(ctx, "Runtime.enable", nil, nil); err != nil { // to hear the console from the first
+		return pageResult{}, err
+	}
+	if err := page.Call(ctx, "Fetch.enable", map[string]any{"patterns": heldPatterns(url)}, nil); err != nil {
 		return pageResult{}, err
 	}
 	if err := page.Navigate(ctx, url); err != nil {
@@ -207,8 +272,11 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	}
 	tick := time.NewTicker(pageQuiet / 4)
 	defer tick.Stop()
+	timeUp := time.NewTimer(limit)
+	defer timeUp.Stop()
 	waiting := "it to load"
-	for {
+	var threw, late string
+	for done := false; !done; {
 		var state struct {
 			Complete bool     `json:"complete"`
 			Quiet    float64  `json:"quiet"`
@@ -217,7 +285,7 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		// A page that is navigating fails to evaluate for a moment: not yet.
 		if err := page.Eval(ctx, stateScript, &state); err == nil {
 			if len(state.Errors) > 0 {
-				return pageResult{}, fmt.Errorf("the page threw: %s", state.Errors[0])
+				threw = state.Errors[0]
 			}
 			var reasons []string
 			if !state.Complete {
@@ -235,7 +303,10 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		}
 		select {
 		case <-ctx.Done():
-			return pageResult{}, n.explain(fmt.Errorf("not rendered within %s, waiting for %s", pageTimeout, waiting))
+			return pageResult{}, ctx.Err()
+		case <-timeUp.C:
+			late = n.explain(errors.New(waiting)).Error()
+			done = true
 		case <-tick.C:
 		}
 	}
@@ -250,9 +321,22 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	if err := page.Eval(ctx, fmt.Sprintf(collectScript, ids), &out); err != nil {
 		return pageResult{}, err
 	}
-	if len(out.Rendered.Mounts) == 0 {
-		return pageResult{}, n.explain(errors.New("the app rendered nothing into #" + strings.Join(mounts, ", #")))
-	}
 	scripts, logged := n.loaded()
-	return pageResult{rendered: out.Rendered, links: out.Links, scripts: scripts, logged: logged}, nil
+	return pageResult{rendered: out.Rendered, links: out.Links, scripts: scripts, logged: logged, threw: threw, late: late}, nil
+}
+
+// heldPatterns are those of Fetch.enable for the requests of the kinds a
+// page's server may hold, to the origin of url, the page's: the browser
+// pauses those, and render answers or holds each.
+func heldPatterns(url string) []map[string]string {
+	origin := url
+	if scheme, rest, ok := strings.Cut(url, "://"); ok {
+		host, _, _ := strings.Cut(rest, "/")
+		origin = scheme + "://" + host
+	}
+	var patterns []map[string]string
+	for _, kind := range heldKinds {
+		patterns = append(patterns, map[string]string{"urlPattern": origin + "/*", "resourceType": kind, "requestStage": "Request"})
+	}
+	return patterns
 }

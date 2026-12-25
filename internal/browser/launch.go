@@ -1,8 +1,8 @@
 // Package browser is the headless browser udone drives: chrome-headless-shell,
 // which it fetches into its cache and starts, or the Chromium whose DevTools
 // endpoint UDONE_BROWSER names, or, for udone test -inspect, a Chrome or
-// Edge installed on the machine, in a window. build renders the pages in it
-// with udone.prerender.
+// Edge installed on the machine, in a window. build prerenders the pages in
+// it.
 package browser
 
 import (

@@ -11,7 +11,7 @@ import "fmt"
 func retired() map[string]string {
 	return map[string]string{
 		"packages":  "since udone 0.6.0, which does it for every app: remove it",
-		"prerender": `since udone 0.8.0: remove it; build prerenders by default now, and "prerender" in "udone" has it fail if a page does not render: true, or a list of pages to add to those the app's links reach`,
+		"prerender": "since udone 0.8.0, whose build prerenders every app: remove it",
 	}
 }
 

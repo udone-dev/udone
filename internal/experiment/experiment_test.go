@@ -7,7 +7,7 @@ import (
 )
 
 func TestWarnings(t *testing.T) {
-	const prerender = `udone.experiments: "prerender" is no experiment since udone 0.8.0: remove it; build prerenders by default now, and "prerender" in "udone" has it fail if a page does not render: true, or a list of pages to add to those the app's links reach`
+	const prerender = `udone.experiments: "prerender" is no experiment since udone 0.8.0, whose build prerenders every app: remove it`
 	const prerendr = `udone.experiments: "prerendr" is not an experiment of this udone, which has none`
 	tests := map[string]struct {
 		names    []string

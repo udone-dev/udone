@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -115,19 +114,18 @@ func TestBuild_Prerender_Base(t *testing.T) {
 	})
 }
 
-// TestBuild_Prerender_NotFound builds an app that lists /404, and loads the
-// 404.html it wrote at a missing URL two segments deep, as a host answers one:
-// its URLs must name the files from there too.
+// TestBuild_Prerender_NotFound builds an app that links to /404, and loads
+// the 404.html it wrote at a missing URL two segments deep, as a host answers
+// one: its URLs must name the files from there too.
 func TestBuild_Prerender_NotFound(t *testing.T) {
 	const main = `import { createRoot } from "react-dom/client";
 
 createRoot(document.getElementById("root")!).render(
-  <main><h1>{location.pathname === "/" ? "The home page" : "No such page"}</h1></main>,
+  location.pathname === "/" ? <a href="/404">Lost</a> : <main><h1>No such page</h1></main>,
 );
 `
 	t.Run("written", func(t *testing.T) {
-		app := exampleApp(t, "react", main, true)
-		setUdone(t, app, map[string]any{"prerender": []string{"/404"}})
+		app := exampleApp(t, "react", main)
 		require.NoError(t, buildApp(t, app))
 		out := filepath.Join(app, "dist")
 
@@ -154,8 +152,7 @@ createRoot(document.getElementById("root")!).render(
 		assertTakesOver(t, host.URL, "/no/such", "#root > main")
 	})
 	t.Run("written again outside the app", func(t *testing.T) {
-		app := exampleApp(t, "react", main, true)
-		setUdone(t, app, map[string]any{"prerender": []string{"/404"}})
+		app := exampleApp(t, "react", main)
 		out := t.TempDir()
 		require.NoError(t, buildApp(t, app, "-out", out))
 		changed := strings.ReplaceAll(main, "No such page", "Nothing here")
@@ -167,8 +164,7 @@ createRoot(document.getElementById("root")!).render(
 		assert.Contains(t, string(page), `<h1>Nothing here</h1>`, "the page of the build before is not the app's own file")
 	})
 	t.Run("the app's own", func(t *testing.T) {
-		app := exampleApp(t, "react", main, true)
-		setUdone(t, app, map[string]any{"prerender": []string{"/404"}})
+		app := exampleApp(t, "react", main)
 		const own = "<!doctype html><title>Mine</title>"
 		require.NoError(t, os.WriteFile(filepath.Join(app, "404.html"), []byte(own), 0o644))
 		require.NoError(t, buildApp(t, app))
@@ -266,51 +262,43 @@ func seenAt(t *testing.T, out, fallback, page string) []string {
 }
 
 // TestBuild_Prerender_Setting builds an app whose / links to no page, with
-// each form of the setting in package.json.
+// each form of the setting udone.prerender was in package.json: each is only
+// warned of, and changes nothing.
 func TestBuild_Prerender_Setting(t *testing.T) {
 	const main = `import { createRoot } from "react-dom/client";
 
 createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>);
 `
-	list := []string{"/alone"}
-	old := []string{"prerender"}
+	const experimentWarning = `udone.experiments: "prerender" is no experiment since udone 0.8.0`
 	tests := map[string]struct {
-		settings  map[string]any
-		rendered  bool // whether / is
-		listed    bool // whether /alone is
-		wantError string
+		settings map[string]any
+		want     string // warned of
 	}{
-		"absent":                         {rendered: true},
-		"false":                          {settings: map[string]any{"prerender": false}},
-		"true":                           {settings: map[string]any{"prerender": true}, rendered: true},
-		"a list":                         {settings: map[string]any{"prerender": list}, rendered: true, listed: true},
-		"the old experiment":             {settings: map[string]any{"experiments": old}, rendered: true},
-		"the old experiment with a list": {settings: map[string]any{"experiments": old, "prerender": list}, rendered: true, listed: true},
-		"a string":                       {settings: map[string]any{"prerender": "/alone"}, wantError: `package.json: udone.prerender is "/alone": write true, `},
+		"absent":             {},
+		"false":              {settings: map[string]any{"prerender": false}, want: prerenderWarning},
+		"true":               {settings: map[string]any{"prerender": true}, want: prerenderWarning},
+		"a list":             {settings: map[string]any{"prerender": []string{"/alone"}}, want: prerenderWarning},
+		"a string":           {settings: map[string]any{"prerender": "/alone"}, want: prerenderWarning},
+		"the old experiment": {settings: map[string]any{"experiments": []string{"prerender"}}, want: experimentWarning},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			app := exampleApp(t, "react", main, false)
-			setUdone(t, app, map[string]any{"prerender": nil})
+			app := exampleApp(t, "react", main)
 			setUdone(t, app, tt.settings)
 
-			err := buildApp(t, app)
+			var err error
+			stderr := captureStderr(t, func() { err = buildApp(t, app) })
 
-			if tt.wantError != "" {
-				assert.ErrorContains(t, err, tt.wantError)
-				return
-			}
 			require.NoError(t, err)
+			if tt.want != "" {
+				assert.Contains(t, stderr, "warning: "+tt.want)
+			} else {
+				assert.NotContains(t, stderr, "prerender")
+			}
 			home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
 			require.NoError(t, err)
-			assert.Equal(t, tt.rendered, strings.Contains(string(home), `<div id="root"><h1>/</h1></div>`))
-			alone, err := os.ReadFile(filepath.Join(app, "dist", "alone", "index.html"))
-			if !tt.listed {
-				assert.ErrorIs(t, err, fs.ErrNotExist)
-				return
-			}
-			require.NoError(t, err)
-			assert.Contains(t, string(alone), `<h1>/alone</h1>`)
+			assert.Contains(t, string(home), `<div id="root"><h1>/</h1></div>`)
+			assert.NoFileExists(t, filepath.Join(app, "dist", "alone", "index.html"), "no link reaches it")
 		})
 	}
 }
@@ -386,7 +374,7 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			out := buildExample(t, "react", showsPath, false, tt.flags...)
+			out := buildPrerendered(t, "react", showsPath, tt.flags...)
 			b := browsertest.Launch(t)
 			defer func() { assert.NoError(t, b.Stop()) }()
 
@@ -494,7 +482,7 @@ func TestBuild_Prerender_Head(t *testing.T) {
 	const built = `<script type="application/ld+json">{"@type":"WebSite","name":"<meta>"}</script>`
 	for example, tt := range tests {
 		t.Run(example, func(t *testing.T) {
-			app := exampleApp(t, example, tt.main, true)
+			app := exampleApp(t, example, tt.main)
 			index, err := os.ReadFile(filepath.Join(app, "index.html"))
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(strings.Replace(string(index), "</head>", built+"</head>", 1)), 0o644))
@@ -640,85 +628,128 @@ func TestBuild_Prerender_Visitor(t *testing.T) {
 	}
 }
 
-// TestBuild_Prerender_Throws builds an app whose second page throws: the
-// build fails, naming that page, and writes no page rendered; with
-// -allow-unrendered it succeeds, and that page is the shell.
+// TestBuild_Prerender_Throws builds an app whose second page throws as React
+// renders it, so that it shows nothing, and whose third draws and then throws:
+// the build succeeds, with a warning of each, the second is written as it was
+// built and the third as far as it got.
 func TestBuild_Prerender_Throws(t *testing.T) {
-	const throws = `import { createRoot } from "react-dom/client";
+	const throws = `import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
 
 function Broken(): never {
   throw new Error("broken on purpose");
 }
 
+function Half() {
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    if (!drawn) {
+      setDrawn(true);
+      return;
+    }
+    setTimeout(() => { throw new Error("half on purpose"); });
+  }, [drawn]);
+  return <p>{drawn ? "Drawn" : "Drawing"}</p>;
+}
+
+const pages: Record<string, () => unknown> = { "/broken": Broken, "/half": Half };
+const Page = pages[location.pathname.replace(/\/$/, "")];
 createRoot(document.getElementById("root")!).render(
-  location.pathname.startsWith("/broken") ? <Broken /> : <a href="/broken">Broken</a>,
+  Page ? <Page /> : <nav><a href="/broken">Broken</a><a href="/half">Half</a></nav>,
 );
 `
-	const empty = `<div id="root"></div>`
-	t.Run("fails", func(t *testing.T) {
-		app := exampleApp(t, "react", throws, true)
+	app := exampleApp(t, "react", throws)
 
-		err := buildApp(t, app)
+	var err error
+	stderr := captureStderr(t, func() { err = buildApp(t, app) })
 
-		require.ErrorContains(t, err, "\n/broken: the page threw: Error: broken on purpose")
-		assert.NotContains(t, err.Error(), "\n/: ", "the page that rendered is not named")
-		home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
-		require.NoError(t, err)
-		assert.Contains(t, string(home), empty, "as it was built")
-		assert.NoDirExists(t, filepath.Join(app, "dist", "broken"))
-	})
-	t.Run("by default", func(t *testing.T) {
-		app := exampleApp(t, "react", throws, true)
-		setUdone(t, app, map[string]any{"prerender": nil})
-		require.NoError(t, buildApp(t, app))
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "warning: prerender: /broken threw, so it is written as far as it got: Error: broken on purpose")
+	assert.Contains(t, stderr, "warning: prerender: /half threw, so it is written as far as it got: Error: half on purpose")
+	home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(home), `<div id="root"><nav><a href="/broken">Broken</a><a href="/half">Half</a></nav></div>`)
+	broken, err := os.ReadFile(filepath.Join(app, "dist", "broken", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(broken), `<div id="root"></div>`, "as it was built")
+	half, err := os.ReadFile(filepath.Join(app, "dist", "half", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(half), `<div id="root"><p>Drawn</p></div>`)
+}
 
-		home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
-		require.NoError(t, err)
-		assert.Contains(t, string(home), `<div id="root"><a href="/broken">Broken</a></div>`)
-		broken, err := os.ReadFile(filepath.Join(app, "dist", "broken", "index.html"))
-		require.NoError(t, err)
-		assert.Contains(t, string(broken), empty)
-	})
-	t.Run("allowed", func(t *testing.T) {
-		out := buildPrerendered(t, "react", throws, "-allow-unrendered")
+// TestBuild_Prerender_Empty builds an app that draws nothing: the build
+// succeeds with no warning, and the page is as it was built.
+func TestBuild_Prerender_Empty(t *testing.T) {
+	app := exampleApp(t, "react", `export {};
+`)
 
-		home, err := os.ReadFile(filepath.Join(out, "index.html"))
-		require.NoError(t, err)
-		assert.Contains(t, string(home), `<div id="root"><a href="/broken">Broken</a></div>`)
-		broken, err := os.ReadFile(filepath.Join(out, "broken", "index.html"))
-		require.NoError(t, err)
-		assert.Contains(t, string(broken), empty)
-	})
+	var err error
+	stderr := captureStderr(t, func() { err = buildApp(t, app) })
+
+	require.NoError(t, err)
+	assert.NotContains(t, stderr, "prerender")
+	built, err := os.ReadFile(filepath.Join(app, "dist", "200.html"))
+	require.NoError(t, err)
+	home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+	require.NoError(t, err)
+	assert.Equal(t, string(built), string(home))
+}
+
+// heldApp fetches what the app's server would answer, which the build has no
+// file for, and a file of the build's, and shows each when it comes.
+const heldApp = `import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+function App() {
+  const [me, setMe] = useState<string>();
+  const [post, setPost] = useState<string>();
+  useEffect(() => {
+    fetch("/api/me").then((r) => r.json()).then((m) => setMe(m.name));
+    fetch(new URL("./post.json", import.meta.url)).then((r) => r.json()).then((p) => setPost(p.title));
+  }, []);
+  return <main><h1>{post ?? "Opening"}</h1><p>{me ?? "Loading…"}</p></main>;
+}
+
+createRoot(document.getElementById("root")!).render(<App />);
+`
+
+// TestBuild_Prerender_Held builds an app that fetches from its own server
+// what the build has no file for: the request is held, so the HTML has the
+// placeholder, and the page is not waited for until its time is up. The file
+// of the build it fetches is answered, and its data is in the HTML.
+func TestBuild_Prerender_Held(t *testing.T) {
+	app := exampleApp(t, "react", heldApp)
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "post.json"), []byte(`{"title":"Tea"}`), 0o644))
+
+	var err error
+	stderr := captureStderr(t, func() { err = buildApp(t, app) })
+
+	require.NoError(t, err)
+	assert.NotContains(t, stderr, "prerender", "no warning: not waited for until its time was up")
+	home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(home), `<div id="root"><main><h1>Tea</h1><p>Loading…</p></main></div>`)
 }
 
 // buildPrerendered builds a copy of the example app, with main as its
-// src/main.tsx unless it is "", with prerendering on and flags, and
-// returns the output.
+// src/main.tsx unless it is "", with flags, and returns the output, which
+// build prerenders. It skips the test without a browser.
 func buildPrerendered(t *testing.T, example, main string, flags ...string) string {
 	t.Helper()
-	return buildExample(t, example, main, true, flags...)
-}
-
-// buildExample builds a copy of the example app, with main as its
-// src/main.tsx unless it is "", with prerender and flags, and returns the
-// output. It skips the test without a browser.
-func buildExample(t *testing.T, example, main string, prerender bool, flags ...string) string {
-	t.Helper()
-	app := exampleApp(t, example, main, prerender)
+	app := exampleApp(t, example, main)
 	require.NoError(t, buildApp(t, app, flags...))
 	return filepath.Join(app, "dist")
 }
 
 // exampleApp is a copy of the example app, with main as its src/main.tsx
-// unless it is "", with prerender as its udone.prerender.
-func exampleApp(t *testing.T, example, main string, prerender bool) string {
+// unless it is "".
+func exampleApp(t *testing.T, example, main string) string {
 	t.Helper()
 	app := t.TempDir()
 	require.NoError(t, os.CopyFS(app, os.DirFS(filepath.Join("..", "..", "examples", example))))
 	if main != "" {
 		require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.tsx"), []byte(main), 0o644))
 	}
-	setUdone(t, app, map[string]any{"prerender": prerender})
 	return app
 }
 
