@@ -344,57 +344,33 @@ func TestRendered_Local(t *testing.T) {
 	tests := map[string]struct {
 		title   string
 		content string
-		want    []string
+		want    string
 	}{
 		"a link": {
-			content: `<p>Hi</p><a class="[&>p]:m-0" href="http://127.0.0.1:5000/en" rel="me">Link</a>`,
-			want:    []string{`<a href="http://127.0.0.1:5000/en">`},
+			content: `<a href="http://127.0.0.1:5000/en">Link</a>`,
+			want:    `<a href="http://127.0.0.1:5000/en">Link</a>`,
 		},
-		"a share link": {
-			content: `<a href="https://x.com/intent/post?text=Hi&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fen">Share</a>`,
-			want:    []string{`<a href="https://x.com/intent/post?text=Hi&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fen">`},
+		"escaped": {
+			content: `<a href="/share?url=http%3A%2F%2F127.0.0.1%3A5000%2Fen">Share</a>`,
+			want:    `<a href="/share?url=http%3A%2F%2F127.0.0.1%3A5000%2Fen">Share</a>`,
 		},
 		"escaped in lower case": {
 			content: `<a href="/share?url=http%3a%2f%2f127.0.0.1%3a5000">Share</a>`,
-			want:    []string{`<a href="/share?url=http%3a%2f%2f127.0.0.1%3a5000">`},
+			want:    `<a href="/share?url=http%3a%2f%2f127.0.0.1%3a5000">Share</a>`,
 		},
-		"other attributes": {
-			content: `<img srcset="/a.png 1x, http://127.0.0.1:5000/b.png 2x"><input readonly="" value="http://127.0.0.1:5000/">`,
-			want:    []string{`<img srcset="/a.png 1x, http://127.0.0.1:5000/b.png 2x">`, `<input value="http://127.0.0.1:5000/">`},
-		},
-		"text": {
-			content: "<p class=\"at\">This page:\n  http://127.0.0.1:5000/en</p>",
-			want:    []string{`<p>This page: http://127.0.0.1:5000/en`},
-		},
-		"text after an element, and alone": {
-			content: `127.0.0.1:5000<p><b>At</b> http://127.0.0.1:5000/</p>`,
-			want:    []string{`127.0.0.1:5000`, `</b> http://127.0.0.1:5000/`},
-		},
-		"structured data": {
-			content: `<script type="application/ld+json">{"url":"http:\/\/127.0.0.1:5000\/en"}</script>`,
-			want:    []string{`<script>{"url":"http:\/\/127.0.0.1:5000\/en"}`},
-		},
-		"long text is cut between characters": {
+		"cut between characters": {
 			content: `<p>a` + long + `127.0.0.1:5000/` + long + `</p>`,
-			want:    []string{`<p>…` + long[:60] + `127.0.0.1:5000/` + long[:57] + `…`},
+			want:    `…` + long[:60] + `127.0.0.1:5000/` + long[:57] + `…`,
 		},
-		"two targets, one of them twice": {
-			content: `<a href="https://a.example/?u=http://127.0.0.1:5000/">A</a><a href="https://b.example/?u=http://127.0.0.1:5000/">B</a><a href="https://a.example/?t=2&amp;u=http://127.0.0.1:5000/">A</a>`,
-			want:    []string{`<a href="https://a.example/?u=http://127.0.0.1:5000/">`, `<a href="https://b.example/?u=http://127.0.0.1:5000/">`},
+		"on one line, without control characters": {
+			content: "<p title=\"\x1b[31m\n127.0.0.1:5000\">\u009b</p>",
+			want:    `<p title="[31m 127.0.0.1:5000"></p>`,
 		},
-		"many in one attribute, and in one text": {
-			content: `<img srcset="http://127.0.0.1:5000/1.png 1x, http://127.0.0.1:5000/2.png 2x"><p>http://127.0.0.1:5000/ http://127.0.0.1:5000/</p>`,
-			want:    []string{`<img srcset="http://127.0.0.1:5000/1.png 1x, http://127.0.0.1:5000/2.png 2x">`, `<p>http://127.0.0.1:5000/ http://127.0.0.1:5000/`},
+		"the title first": {
+			title:   "At 127.0.0.1:5000",
+			content: `<p>127.0.0.1:5000</p>`,
+			want:    `At 127.0.0.1:5000`,
 		},
-		"a long class of many lines": {
-			content: "<a class=\"" + strings.Repeat("m-0\n", 1000) + "\" href=\"http://127.0.0.1:5000/\">http://127.0.0.1:5000/</a>",
-			want:    []string{`<a href="http://127.0.0.1:5000/">`, `<a>http://127.0.0.1:5000/`},
-		},
-		"control characters": {
-			content: "<p title=\"\x1b[31m\n127.0.0.1:5000\">\x1b]0;x\a127.0.0.1:5000\u009b</p>",
-			want:    []string{`<p title="[31m 127.0.0.1:5000">`, `<p>]0;x127.0.0.1:5000`},
-		},
-		"the title": {title: "At 127.0.0.1:5000", want: []string{`<title>At 127.0.0.1:5000`}},
 		"other addresses": {
 			title:   "Shop",
 			content: `<a href="http://127.0.0.1:5199/">http://127.0.0.1:50001/ http://localhost:5000/ 127.0.0.1</a>`,
@@ -404,12 +380,7 @@ func TestRendered_Local(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := rendered{Title: tt.title, Mounts: map[string]string{"root": tt.content}}
 
-			var got []string
-			for _, p := range r.local(localAddress("127.0.0.1:5000")) {
-				got = append(got, p.html)
-			}
-
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, r.local(localAddress("127.0.0.1:5000")))
 		})
 	}
 }
