@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // pageLink is the path of the page a link of the app at the URL at, an
@@ -118,6 +119,10 @@ var (
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
 	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
+	// A tag and its attributes, as the browser writes them: in double quotes.
+	writtenTag  = regexp.MustCompile(`(</?[a-zA-Z][^\s>]*)((?:[^">]|"[^"]*")*)>`)
+	writtenAttr = regexp.MustCompile(`\s([^\s"=]+)="([^"]*)"`)
+	urlSite     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\s]+`)
 	// A URL with a scheme, or one that a page anywhere resolves alike.
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
 )
@@ -161,13 +166,20 @@ type rendered struct {
 	Added   []string       `json:"added"`
 }
 
-// dropLocal leaves out the head elements that name host, where the page was
-// rendered, and returns them: published, a canonical link to it would send
-// search engines to nowhere.
-func (r *rendered) dropLocal(host string) []string {
+// localAddress matches host, an address with its port where the pages are
+// rendered, as a URL has it and as a URL in another's query does, with its
+// ":" as %3A. The rest of the URL may be escaped in any way, as in JSON.
+func localAddress(host string) *regexp.Regexp {
+	return regexp.MustCompile(`(` + strings.Replace(regexp.QuoteMeta(host), ":", "(?::|%3[Aa])", 1) + `)(?:\D|$)`)
+}
+
+// dropLocal leaves out the head elements that have address, where the page
+// was rendered, and returns them: published, a canonical link to it would
+// send search engines to nowhere.
+func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	var dropped []string
 	local := func(element string) bool {
-		if !strings.Contains(element, host) {
+		if !address.MatchString(element) {
 			return false
 		}
 		dropped = append(dropped, element)
@@ -180,6 +192,75 @@ func (r *rendered) dropLocal(host string) []string {
 		}
 	}
 	return dropped
+}
+
+// localPlace is where a page has the address it was rendered at.
+type localPlace struct {
+	// kind is alike for the same place of another page: the element, with
+	// the attribute and the other site its URL is of, if any, but nothing
+	// that may name the page.
+	kind string
+	html string // the attribute in its element, or the text after its tag, for a line
+}
+
+// local finds where the title and the content have address, where the page
+// was rendered: one place of each kind.
+func (r rendered) local(address *regexp.Regexp) []localPlace {
+	contents := []string{"<title>" + html.EscapeString(r.Title) + "</title>"}
+	for _, id := range slices.Sorted(maps.Keys(r.Mounts)) {
+		contents = append(contents, r.Mounts[id])
+	}
+	var places []localPlace
+	seen := map[string]bool{}
+	add := func(kind, before, value, after string) {
+		m := address.FindStringSubmatchIndex(value)
+		if m == nil || seen[kind] {
+			return
+		}
+		seen[kind] = true
+		places = append(places, localPlace{kind: kind, html: oneLine(before + around(value, m[2], m[3]) + after)})
+	}
+	for _, content := range contents {
+		tag, text := "", 0 // the tag before the text, and where the text starts
+		for _, m := range writtenTag.FindAllStringSubmatchIndex(content, -1) {
+			add(tag, tag, content[text:m[0]], "")
+			name := content[m[2]:m[3]]
+			for _, a := range writtenAttr.FindAllStringSubmatch(content[m[4]:m[5]], -1) {
+				site := urlSite.FindString(a[2])
+				if address.MatchString(site) {
+					site = ""
+				}
+				open := name + " " + a[1] + `="`
+				add(open+site, open, a[2], `">`)
+			}
+			tag, text = name+">", m[1]
+		}
+		add(tag, tag, content[text:], "")
+	}
+	return places
+}
+
+// around is s[start:end] with some of what is before and after it.
+func around(s string, start, end int) string {
+	const most = 60 // bytes on each side
+	before, after := s[:start], s[end:]
+	if len(before) > most {
+		before = "…" + strings.ToValidUTF8(before[len(before)-most:], "")
+	}
+	if len(after) > most {
+		after = strings.ToValidUTF8(after[:most], "") + "…"
+	}
+	return before + s[start:end] + after
+}
+
+// oneLine is s for a terminal: on one line, without control characters.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.Join(strings.Fields(s), " "))
 }
 
 // write is the HTML of the page depth directories below the output: the

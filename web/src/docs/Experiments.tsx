@@ -105,6 +105,11 @@ export default function Experiments() {
         page was rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
+        That address elsewhere in the page, as in a share link made from <code>location.href</code>,
+        is written, with a warning: write your site's own address there too, or work it out when the
+        visitor acts, as in the click handler.
+      </p>
+      <p data-since="0.8.0">
         The build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
         if there is no browser to render in. A link of your app's to a URL of your server's, as{" "}
         <code>/api/logout</code>, is followed too, and fails if the app shows nothing there. To have
