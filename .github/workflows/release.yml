@@ -66,10 +66,16 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: The release notes are the version's section of CHANGELOG.md
+      # What the section says before its first ### is for the release page; the
+      # list of changes stays in CHANGELOG.md. A section with nothing there, as
+      # of a small fix, is shown whole.
+      - name: The release notes are the opening of the version's section of CHANGELOG.md
         run: |
-          awk -v heading="## [$GITHUB_REF_NAME]" 'index($0, heading) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
-          grep -q . "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has nothing for $GITHUB_REF_NAME"; exit 1; }
+          awk -v heading="## [$GITHUB_REF_NAME]" 'index($0, heading) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/section.md"
+          grep -q . "$RUNNER_TEMP/section.md" || { echo "CHANGELOG.md has nothing for $GITHUB_REF_NAME"; exit 1; }
+          sed '/^### /,$d' "$RUNNER_TEMP/section.md" > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md" || cp "$RUNNER_TEMP/section.md" "$RUNNER_TEMP/notes.md"
+          printf '\n[Release notes](https://docs.udone.dev/release-notes#%s) · [Every change](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: binaries-*
@@ -157,7 +163,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv dist/notes.md "$RUNNER_TEMP/notes.md"
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "udone ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes --verify-tag
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "udone ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
 
   # The container image for linux/amd64 and linux/arm64, built from the
   # release binaries checked above.
