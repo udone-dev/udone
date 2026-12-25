@@ -99,8 +99,6 @@ var (
 	date    = ""
 )
 
-//
-
 // usage is udone's help: the commands in groups, the app's steps first, and
 // the flags they all take once.
 func usage() string {
@@ -362,7 +360,11 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		return config{command: "upgrade"}, nil
 	}
 	if cfg.command == "fmt" {
-		return config{command: "fmt", fmtArgs: args[1:], cache: defaultCache()}, nil
+		cache := defaultCache()
+		if cache == "" {
+			return config{}, errors.New("no cache directory: set UDONE_CACHE")
+		}
+		return config{command: "fmt", fmtArgs: args[1:], cache: cache}, nil
 	}
 	if cfg.command == "update" { // either may be meant
 		return config{}, errors.New("udone: there is no update command. Did you mean:\n  udone upgrade   to upgrade udone itself\n  udone tidy -u   to update your app's packages")

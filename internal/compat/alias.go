@@ -42,8 +42,8 @@ var aliasFiles = []string{"deno.json", "deno.jsonc", "import_map.json", "tsconfi
 var trailingComma = regexp.MustCompile(`,(\s*[}\]])`)
 
 // FindAlias finds the alias that specifier is imported through, the longest
-// if several match, or the exact one of two as long. udone reads none of them: this is to say so. A file it
-// cannot read has none.
+// if several match, or the exact one of two as long. udone reads none of
+// them: this is to say so. A file it cannot read has none.
 func FindAlias(appDir, specifier string) (Alias, bool) {
 	var found Alias
 	for _, name := range aliasFiles {

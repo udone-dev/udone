@@ -11,8 +11,9 @@ import (
 // https://webassembly.github.io/spec/core/binary/modules.html
 
 const (
-	importSection, functionKind, memoryKind = 2, 0, 2
-	hasMaximum, sharedWithMaximum           = 1, 3 // the limits of a memory
+	typeSection, importSection, memorySection, exportSection = 1, 2, 5, 7
+	functionKind, memoryKind                                 = 0, 2
+	hasMaximum, sharedWithMaximum                            = 1, 3 // the limits of a memory
 )
 
 func uleb(n uint32) []byte {
@@ -43,10 +44,10 @@ func envModule(functions []api.FunctionDefinition, minPages uint32) []byte {
 	}
 	count := uleb(uint32(len(functions)))
 	return slices.Concat([]byte("\x00asm\x01\x00\x00\x00"),
-		section(1, count, types),
+		section(typeSection, count, types),
 		section(importSection, count, imports),
-		section(5, []byte{1, hasMaximum}, uleb(minPages), uleb(1<<16)),
-		section(7, uleb(uint32(len(functions)+1)), exports, name("memory"), []byte{memoryKind, 0}),
+		section(memorySection, []byte{1, hasMaximum}, uleb(minPages), uleb(1<<16)),
+		section(exportSection, uleb(uint32(len(functions)+1)), exports, name("memory"), []byte{memoryKind, 0}),
 	)
 }
 

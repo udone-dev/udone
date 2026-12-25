@@ -179,7 +179,7 @@ func opensFrame(it *item) (frame, bool) {
 		if it.leaf != nil {
 			return frame{}, false // a comparison
 		}
-		if isJSXTag(it.owner) {
+		if isJSXTagToken(it) {
 			if it.owner.Kind == ast.KindJsxClosingElement {
 				return frame{}, false
 			}
@@ -187,7 +187,7 @@ func opensFrame(it *item) (frame, bool) {
 		}
 		return frame{kind: frameAngle, owner: it.owner}, true
 	case ast.KindGreaterThanToken:
-		if it.leaf == nil && it.owner.Kind == ast.KindJsxOpeningElement {
+		if isJSXTagToken(it) && it.owner.Kind == ast.KindJsxOpeningElement {
 			return frame{kind: frameJSXChildren, owner: it.owner.Parent}, true
 		}
 	case ast.KindColonToken:
@@ -215,7 +215,7 @@ func closesFrame(it *item, top frame) bool {
 		if it.leaf != nil {
 			return false
 		}
-		if isJSXTag(it.owner) {
+		if isJSXTagToken(it) {
 			return top.kind == frameJSXTag && it.owner.Kind != ast.KindJsxSelfClosingElement && it.owner.Kind != ast.KindJsxClosingElement
 		}
 		return top.kind == frameAngle
@@ -233,6 +233,27 @@ func isJSXTag(n *ast.Node) bool {
 		return true
 	}
 	return false
+}
+
+// isJSXTagToken is whether it, a token with no node of its own, is one of a
+// JSX tag's own: not the < > of the tag's type arguments, <Table<Row> />,
+// which lie between its name and its attributes.
+func isJSXTagToken(it *item) bool {
+	if it.leaf != nil || !isJSXTag(it.owner) {
+		return false
+	}
+	var name, attributes *ast.Node
+	switch it.owner.Kind {
+	case ast.KindJsxOpeningElement:
+		e := it.owner.AsJsxOpeningElement()
+		name, attributes = e.TagName, e.Attributes
+	case ast.KindJsxSelfClosingElement:
+		e := it.owner.AsJsxSelfClosingElement()
+		name, attributes = e.TagName, e.Attributes
+	default:
+		return true
+	}
+	return it.start < name.End() || it.start >= attributes.Pos()
 }
 
 // levelOf is the indentation of a line that starts with item i, in region

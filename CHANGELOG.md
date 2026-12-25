@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `udone shot` takes a page as a reader who prefers reduced motion sees it, so what a page plays in shows as it ends: on udone.dev, the hero's terminal showed three of its eight lines.
 - `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
 - An app that `build` splits no longer fails in the browser with `module is not defined`, or in the build with `No matching export`, when a lazy module imports a `.mjs` or `.mts` file that the page's file holds.
+- `udone tidy` no longer fails over a package that lists a name in both `dependencies` and `peerDependencies`, as some packages list `react`: the name is a peer, which the app's version satisfies, as with v0.7.0. Nor does it fail over an optional dependency that npm does not have, or that no version satisfies: it leaves it out with a warning, as npm does.
 
 ### Changed
 

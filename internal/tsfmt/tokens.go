@@ -123,10 +123,20 @@ func (t *tokenizer) gap(from, to int, owner *ast.Node) {
 	t.sc.ResetPos(from)
 	for {
 		kind := t.sc.Scan()
-		if kind == ast.KindLessThanLessThanToken && t.sc.TokenEnd() > to {
-			kind = t.sc.ReScanLessThanToken() // f<<T>(x: T) => T>()
-		}
 		start, end := t.sc.TokenStart(), t.sc.TokenEnd()
+		if end > to {
+			// Where the parser read the token's first character alone.
+			switch kind {
+			case ast.KindLessThanLessThanToken:
+				kind = t.sc.ReScanLessThanToken() // f<<T>(x: T) => T>()
+			case ast.KindQuestionQuestionToken:
+				kind = t.sc.ReScanQuestionToken() // the JSDoc ??string, a nullable ?string
+			case ast.KindAsteriskEqualsToken:
+				kind = ast.KindAsteriskToken // the JSDoc * before =>, (a):*=>0
+				t.sc.ResetPos(start + 1)
+			}
+			end = t.sc.TokenEnd()
+		}
 		if kind == ast.KindEndOfFile || start >= to {
 			break
 		}
@@ -178,7 +188,7 @@ func (t *tokenizer) jsxText(n *ast.Node) {
 	t.from = end
 }
 
-func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v' }
+func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\f' || c == '\v' }
 
 // spaced sets each item's line breaks and spaces before it, and fails if
 // anything but whitespace lies outside the items: what the formatter does not

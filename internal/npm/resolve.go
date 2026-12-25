@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -25,6 +26,9 @@ type document struct {
 	Tags     map[string]string     `json:"dist-tags"`
 	Versions map[string]*published `json:"versions"`
 	Time     loose[string]         `json:"time"`
+	// unknown is the error of asking for a package the registry does not
+	// have, which an optional dependency may be.
+	unknown error
 }
 
 // published is one version in a document. Old ones hold fields of another
@@ -111,8 +115,13 @@ const (
 
 func (a wanted) peer() bool { return a.kind == asPeer || a.kind == asOptionalPeer }
 
+// spared reports whether the app may do without what a asks for, when no
+// version satisfies it: a peer, as npm's --legacy-peer-deps lets it, or an
+// optional dependency, which npm leaves out.
+func (a wanted) spared() bool { return a.peer() || a.kind == asOptional }
+
 // soft reports whether another version than a asks for is let pass: for a
-// peer, which peerWarnings tells of, and for a package of types, which no
+// peer, which warnings tells of, and for a package of types, which no
 // browser loads.
 func (a wanted) soft() bool { return a.peer() || strings.HasPrefix(a.by, "@types/") }
 
@@ -161,13 +170,16 @@ func (p *published) edges(name, version string) ([]edge, error) {
 	for _, bundled := range slices.Concat(p.Bundled, p.BundledToo) {
 		seen[bundled] = true // in the package's own archive
 	}
+	// A name in more than one list is taken from the first: a peer that is a
+	// dependency too is a peer, as deno takes it, and npm lists an optional
+	// dependency among the others too.
 	for _, list := range []struct {
 		deps loose[string]
 		kind askKind
-	}{{p.OptionalDependencies, asOptional}, {p.Dependencies, asDependency}, {p.PeerDependencies, asPeer}} {
+	}{{p.PeerDependencies, asPeer}, {p.OptionalDependencies, asOptional}, {p.Dependencies, asDependency}} {
 		for _, key := range slices.Sorted(maps.Keys(list.deps)) {
 			if seen[key] {
-				continue // npm lists an optional dependency among the others too
+				continue
 			}
 			seen[key] = true
 			kind := list.kind
@@ -192,7 +204,7 @@ type resolving struct {
 	// peersLast leaves peers out of the choice of a version that others ask
 	// for: they are only warned of.
 	peersLast bool
-	missing   []wanted // the peers of the last walk that no version satisfies
+	missing   []wanted // the spared asks of the last walk that no version satisfies
 }
 
 // pin is a version that js.lock has, the hash of its archive there, and the
@@ -299,8 +311,13 @@ func (r *resolving) load(ctx context.Context, names []string) error {
 		if r.documents[name] != nil {
 			continue
 		}
-		group.Go(func() (err error) {
-			fetched[i], err = r.fetch(ctx, name)
+		group.Go(func() error {
+			d, err := r.fetch(ctx, name)
+			var status statusError
+			if errors.As(err, &status) && status == http.StatusNotFound {
+				d, err = &document{unknown: err}, nil
+			}
+			fetched[i] = d
 			return err
 		})
 	}
@@ -317,10 +334,16 @@ func (r *resolving) load(ctx context.Context, names []string) error {
 
 // choose picks the version of name for asks: one that satisfies all, or, when
 // there is none, one that satisfies all but the soft ones, or the first ask.
-// It is nil for peers alone that no version satisfies: the app may do without,
-// as npm's --legacy-peer-deps lets it.
+// It is nil for spared asks alone that no version satisfies.
 func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	d := r.documents[name]
+	needed := slices.DeleteFunc(slices.Clone(asks), wanted.spared)
+	if d.unknown != nil {
+		if slices.ContainsFunc(asks, func(a wanted) bool { return a.kind != asOptional }) {
+			return nil, d.unknown
+		}
+		return nil, nil // as npm leaves out an optional dependency it cannot get
+	}
 	hard := slices.DeleteFunc(slices.Clone(asks), wanted.peer)
 	version, ok := "", false
 	if !r.peersLast || len(hard) == 0 {
@@ -333,11 +356,11 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	for i := 0; !ok && i < len(asks); i++ {
 		version, ok = r.best(name, d, asks[i:i+1])
 	}
-	if !ok && len(hard) == 0 {
+	if !ok && len(needed) == 0 {
 		return nil, nil
 	}
 	if !ok {
-		return nil, r.unmatched(name, d, hard[0])
+		return nil, r.unmatched(name, d, needed[0])
 	}
 	c := &choice{version: version, info: d.Versions[version]}
 	for _, a := range asks {
@@ -359,8 +382,8 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 
 // unmatched is the error of an ask that no version of name satisfies.
 func (r *resolving) unmatched(name string, d *document, a wanted) error {
-	for version := range d.Versions {
-		if d.takes(a, version) {
+	for version, info := range d.Versions {
+		if info != nil && !r.old(d, version) && d.takes(a, version) {
 			return fmt.Errorf("%s asks for %s@%s, whose versions were all published after %s: wait, or set -min-age lower", a.by, name, a.text, r.before.Format(time.DateOnly))
 		}
 	}
@@ -477,13 +500,20 @@ func conflicts(chosen map[string]*choice, asked map[string][]wanted) error {
 	return errors.Join(errs...)
 }
 
-// peerWarnings says which chosen versions a package's peerDependencies do not
-// take, as npm warns with --legacy-peer-deps: many such pairs work.
-// missing are the peers that no version satisfies, which are left out.
-func peerWarnings(chosen map[string]*choice, missing []wanted) []string {
+// warnings say which spared asks of the last walk are left out, and which
+// chosen versions a package's peerDependencies do not take, as npm warns with
+// --legacy-peer-deps: many such pairs work.
+func (r *resolving) warnings(chosen map[string]*choice) []string {
 	var warnings []string
-	for _, a := range missing {
-		warnings = append(warnings, fmt.Sprintf("%s has the peer dependency %s@%s, which no version satisfies, so it is left out", a.by, a.name, a.text))
+	for _, a := range r.missing {
+		what, why := "optional", "which no version satisfies"
+		if a.peer() {
+			what = "peer"
+		}
+		if r.documents[a.name].unknown != nil {
+			why = "which the registry does not have"
+		}
+		warnings = append(warnings, fmt.Sprintf("%s has the %s dependency %s@%s, %s, so it is left out", a.by, what, a.name, a.text, why))
 	}
 	for _, name := range slices.Sorted(maps.Keys(chosen)) {
 		for _, a := range chosen[name].refused {
@@ -525,7 +555,7 @@ func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries R
 		for _, e := range c.edges {
 			target := chosen[e.ask.name]
 			if target == nil {
-				continue // an optional peer that nothing brings
+				continue // left out, or an optional peer that nothing brings
 			}
 			dep := e.key + "@" + target.version
 			if e.key != e.ask.name {
@@ -632,7 +662,7 @@ func (c *Client) resolveNew(ctx context.Context, reqs []string, lock []byte) ([]
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, warning := range peerWarnings(chosen, r.missing) {
+	for _, warning := range r.warnings(chosen) {
 		if !c.warned[warning] { // tidy resolves twice when it adds a package
 			c.warned[warning] = true
 			c.log.Warn(warning)

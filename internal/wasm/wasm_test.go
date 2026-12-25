@@ -162,7 +162,7 @@ func TestHelper_Close(t *testing.T) {
 
 func TestHelper_Compile_ColdCacheConcurrently(t *testing.T) {
 	if runtime.GOOS != "windows" {
-		t.Skip("only Windows denies a read of a cache file another process is writing; CacheEntryUnusable covers the fallback everywhere")
+		t.Skip("only Windows denies a read of a cache file another process is writing; TestHelper_Compile_CacheEntriesUnusable covers the fallback everywhere")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // each helper compiles the WASM
 	defer cancel()

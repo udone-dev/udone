@@ -439,7 +439,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 	}
 	slices.SortFunc(results, func(a, b crawled) int { return strings.Compare(a.path, b.path) })
 	var warnings []string
-	if cut {
+	if cut && len(results) > 0 {
 		warnings = append(warnings, fmt.Sprintf("prerender: the app has more than %d pages; the first %d found were rendered. If yours has no page %s, a relative link, as about/, leads there: write it from the root, as /about/", maxPages, maxPages, longest(results)))
 	}
 	return results, warnings

@@ -176,6 +176,19 @@ func TestCrawl_Max(t *testing.T) {
 	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered. If yours has no page /a, a relative link, as about/, leads there: write it from the root, as /about/"}, warnings)
 }
 
+// TestCrawl_MaxCanceled renders nothing once the build is canceled, with
+// more pages asked for than the limit, and names no page past it.
+func TestCrawl_MaxCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	f := &fakeSite{links: map[string][]string{"/": nil, "/a": nil, "/b": nil}}
+
+	results, warnings := crawl(ctx, []string{"/", "/a", "/b"}, 2, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Empty(t, results)
+	assert.Empty(t, warnings)
+}
+
 // TestCrawl_MaxRelativeLink stops at the limit where a relative link of every
 // page leads from /about/ to /about/about/ and on, and names such a page.
 func TestCrawl_MaxRelativeLink(t *testing.T) {
