@@ -20,8 +20,12 @@ A change that users of udone notice gets a line or two in `CHANGELOG.md`, under
 
 To release, rename that heading to the version and date, such as
 `## [v0.4.0] - 2026-12-11`, add an empty `[Unreleased]` above it, merge, and
-push the `v0.4.0` tag. The section becomes the release notes; without it the
-release fails.
+push the `v0.4.0` tag. Without the section the release fails.
+
+Open the section, before its first `###`, with a few sentences for the release
+page on GitHub: what users gain, the main thing first, and what upgrading needs.
+The page shows that and links to the rest. A section with no opening, as of a
+small fix, is shown whole.
 
 The Release notes page of the docs (`web/src/docs/ReleaseNotes.tsx`) is not
 that list: it says, for people choosing whether to upgrade, what to do when
