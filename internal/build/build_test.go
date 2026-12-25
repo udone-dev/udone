@@ -209,7 +209,7 @@ func TestBuild_Base(t *testing.T) {
 			tree := packageTree(t, app, map[string]string{"greet@1.0.0/style.css": `b { color: blue }`})
 			out := filepath.Join(app, "dist")
 
-			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, nil, base, false, nil, nil)
+			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, nil, base, nil, nil)
 
 			require.NoError(t, err)
 			page, err := os.ReadFile(filepath.Join(out, "index.html"))
@@ -284,7 +284,7 @@ func TestBuild_ThroughALink(t *testing.T) {
 	require.NoError(t, err)
 	out := filepath.Join(link, "dist")
 
-	_, _, err = Build(ctx, jsx.Compiler{ImportSource: "react", Production: true}, nil, link, "", out, packageTree(t, link, nil), "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, jsx.Compiler{ImportSource: "react", Production: true}, nil, link, "", out, packageTree(t, link, nil), "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	_, main := readHashed(t, out, "src/main.js")
@@ -308,7 +308,7 @@ func TestBuild_OutIsALink(t *testing.T) {
 	made, err := importmap.Read(filepath.Join(app, "js.importmap.json"))
 	require.NoError(t, err)
 
-	_, _, err = Build(ctx, jsx.Compiler{ImportSource: "react", Production: true}, nil, app, "", out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, jsx.Compiler{ImportSource: "react", Production: true}, nil, app, "", out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	kept, err := os.ReadFile(filepath.Join(app, "public", "keep.txt"))
@@ -343,7 +343,7 @@ func TestBuild_React(t *testing.T) {
 	require.NoError(t, err)
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, jsx.Compiler{ImportSource: "react", Production: true}, nil, app, "", out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, jsx.Compiler{ImportSource: "react", Production: true}, nil, app, "", out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	_, main := readHashed(t, out, "src/main.js")
@@ -628,7 +628,7 @@ exports.hello = helper.greeting + require("./util.js").mark;`,
 	})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	loaders, err := filepath.Glob(filepath.Join(out, "udone", "cjs.*.js"))
@@ -706,7 +706,7 @@ func TestBuild_CommonJSRelative(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -757,7 +757,7 @@ func TestBuild_NoAt(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -820,7 +820,7 @@ func TestBuild_ESModules(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -877,7 +877,7 @@ func TestBuild_Packages(t *testing.T) {
 	tree := packageTree(t, app, nil)
 	apptest.Write(t, filepath.Join(tree, "greet", "index.js"), `export const file = "changed";`)
 
-	_, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", filepath.Join(app, "dist"), tree, "", importmap.LockID([]byte(testLock)), nil, "/", false, nil, nil)
+	_, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", filepath.Join(app, "dist"), tree, "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil)
 
 	assert.ErrorContains(t, err, "greet@1.0.0/index.js in the cache does not match js.importmap.json",
 		"a package file must be the one the record names before it is minified")
@@ -905,7 +905,7 @@ func TestBuild_PackagesRecordedHash(t *testing.T) {
 	_, err = importmap.Write(name, &made)
 	require.NoError(t, err)
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", filepath.Join(app, "dist"), tree, "", importmap.LockID([]byte(testLock)), nil, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", filepath.Join(app, "dist"), tree, "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil)
 
 	assert.ErrorContains(t, err, "in the cache does not match js.importmap.json",
 		"a sha256 of the file in the cache is not the sha384 the record keeps")
@@ -1273,7 +1273,7 @@ func TestClearOut_OtherVolume(t *testing.T) {
 // record.
 func build(tb testing.TB, ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, lockID string, plugins []string) error {
 	tb.Helper()
-	_, _, err := Build(ctx, c, styles, appDir, "", outDir, packageTree(tb, appDir, nil), "", lockID, plugins, "/", false, nil, nil)
+	_, _, err := Build(ctx, c, styles, appDir, "", outDir, packageTree(tb, appDir, nil), "", lockID, plugins, "/", nil, nil)
 	return err
 }
 
@@ -1312,15 +1312,13 @@ func packageTree(tb testing.TB, app string, contents map[string]string) string {
 // preloads and the end of the body links, as the faces of an app's sheet are;
 // what is left, if anything, is the sheet the head links in the package's
 // place. Each link carries the hash of the file it names, and the faces stay
-// in the hosted sheet unless every one has font-display: swap and the page
-// shows something before its script runs.
+// in the hosted sheet unless every one has font-display: swap.
 func TestBuild_PackageSheetFaces(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	const face = "@font-face{font-family:g;src:url(../../npm/DIR/greet/1.0.0/font.woff2);font-display:swap}"
 	tests := map[string]struct {
 		sheet       string // the package's
-		body        string // what index.html shows before its script runs
 		rest, faces string // the sheets build writes from it, if any
 	}{
 		"faces and rules": {
@@ -1335,10 +1333,6 @@ func TestBuild_PackageSheetFaces(t *testing.T) {
 		"a face that blocks": {
 			sheet: "@font-face { font-family: g; src: url(./font.woff2); font-display: block }",
 		},
-		"a page its script draws": {
-			sheet: "/*! greet license */\n@font-face { font-family: g; src: url(./font.woff2); font-display: swap }\np { color: red }",
-			body:  `<div id="root"></div>`,
-		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1350,11 +1344,8 @@ func TestBuild_PackageSheetFaces(t *testing.T) {
 					Styles:    []string{"greet/style.css"},
 				},
 			}
-			if tt.body == "" {
-				tt.body = `<p>x</p>`
-			}
 			app := apptest.App(t, map[string]string{
-				"index.html":   `<html><head><!-- importmap --></head><body>` + tt.body + `<script type="module" src="/src/main.tsx"></script></body></html>`,
+				"index.html":   `<html><head><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
 				"src/main.tsx": `import "greet/style.css"; console.log(1);`,
 			})
 			_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
@@ -1365,7 +1356,7 @@ func TestBuild_PackageSheetFaces(t *testing.T) {
 			})
 			out := filepath.Join(app, "dist")
 
-			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 			require.NoError(t, err)
 			dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -1437,7 +1428,7 @@ func TestBuild_BaseNotApplied(t *testing.T) {
 			for _, base := range []string{"/app/", "/"} {
 				out := filepath.Join(t.TempDir(), "dist")
 
-				warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, base, false, nil, nil)
+				warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, base, nil, nil)
 
 				require.NoError(t, err)
 				assert.FileExists(t, filepath.Join(out, "hero.png"), base)
@@ -1477,7 +1468,7 @@ func TestBuild_PackageStyleSheet(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -1571,7 +1562,7 @@ func TestBuild_SheetJoinsImports(t *testing.T) {
 			})
 			out := filepath.Join(app, "dist")
 
-			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 			if tt.err != "" {
 				assert.EqualError(t, err, tt.err)
@@ -1690,7 +1681,7 @@ func TestBuild_SheetJoinKeepsOrder(t *testing.T) {
 			require.NoError(t, err)
 			out := filepath.Join(app, "dist")
 
-			warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", false, nil, nil)
+			warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", made.Lock, made.Plugins, "/", nil, nil)
 
 			require.NoError(t, err)
 			_, style := readHashed(t, out, "src/style.css")
@@ -1728,7 +1719,7 @@ func TestBuild_CSSModuleImportsPackageSheet(t *testing.T) {
 	tree := packageTree(t, app, map[string]string{"greet@1.0.0/style.css": `.greet { color: red }`})
 	out := filepath.Join(app, "dist")
 
-	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", false, nil, nil)
+	_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 	require.NoError(t, err)
 	dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -1916,7 +1907,7 @@ func TestBuild_Referenced(t *testing.T) {
 			app := testBuildApp(t, files)
 			out := filepath.Join(app, "dist")
 
-			_, leftOut, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", false, nil, nil)
+			_, leftOut, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil)
 
 			require.NoError(t, err)
 			hash := regexp.MustCompile(`\.[0-9a-f]{8}\.`)
@@ -1981,7 +1972,7 @@ func TestBuild_PageLinks(t *testing.T) {
 			app := testBuildApp(t, files)
 			out := filepath.Join(app, "dist")
 
-			warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", false, nil, nil)
+			warnings, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil)
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -2107,30 +2098,6 @@ func TestSplitFaces(t *testing.T) {
 	}
 }
 
-// A page has static content if its body shows text or an element before its
-// scripts run; its scripts, the empty element they draw into, comments and
-// the head do not count.
-func TestStaticContent(t *testing.T) {
-	tests := map[string]struct {
-		page string
-		want bool
-	}{
-		"a splash":      {page: `<html><head><title>App</title></head><body><div id="splash"><img src="/logo.svg"></div><script type="module" src="/src/main.tsx"></script></body></html>`, want: true},
-		"a heading":     {page: `<body><h1>Tasks</h1><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>`, want: true},
-		"text":          {page: `<body>Loading<script type="module" src="/src/main.tsx"></script></body>`, want: true},
-		"a mount point": {page: `<html><head><title>App</title><style>p { color: red }</style></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`},
-		"nested mounts": {page: `<body><main><div id="root"> </div></main><script type="module" src="/src/main.tsx"></script></body>`},
-		"a comment":     {page: `<body><!-- <h1>Tasks</h1> --><noscript>Turn on JavaScript</noscript><script type="module" src="/src/main.tsx"></script></body>`},
-		"no body tag":   {page: `<link rel="stylesheet" href="/src/style.css"><script type="module" src="/src/main.tsx"></script>`},
-		"no page":       {page: ``},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, staticContent(tt.page))
-		})
-	}
-}
-
 // The @font-face rules of a style sheet that the page links, all with
 // font-display: swap, are written to a sheet of their own, which the head
 // preloads and the end of the body links, after the page's content, where it
@@ -2145,7 +2112,6 @@ func TestBuild_SheetFaces(t *testing.T) {
 		linked, faces       string // the sheet the page links, and the faces' sheet, if any
 		link                string // the page's links to the sheets, with FACES for the faces' sheet's name
 		whole               bool   // whether src/style.css is written, as a CSS module @imports it
-		prerender           bool   // whether the page is prerendered
 	}{
 		"linked by the page": {
 			page:    `<html><head><link rel="stylesheet" href="/src/style.css"><!-- importmap --></head><body><p>x</p><script type="module" src="/src/main.tsx"></script></body></html>`,
@@ -2191,17 +2157,9 @@ func TestBuild_SheetFaces(t *testing.T) {
 			page:    `<html><head><link rel="stylesheet" href="/src/style.css"><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
 			main:    `console.log(1);`,
 			display: "swap",
-			linked:  "/*! greet license */" + face + "p{color:red}\n",
-			link:    `<div id="root"></div><script type="module" src="/src/main.[0-9a-f]{8}.js"></script></body>`,
-		},
-		"a page its scripts draw, prerendered": {
-			page:      `<html><head><link rel="stylesheet" href="/src/style.css"><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
-			main:      `console.log(1);`,
-			display:   "swap",
-			linked:    "/*! greet license */p{color:red}\n",
-			faces:     "/*! greet license */" + face,
-			link:      `<div id="root"></div><script type="module" src="/src/main.[0-9a-f]{8}.js"></script><link rel="stylesheet" href="/FACES"></body>`,
-			prerender: true,
+			linked:  "/*! greet license */p{color:red}\n",
+			faces:   "/*! greet license */" + face,
+			link:    `<div id="root"></div><script type="module" src="/src/main.[0-9a-f]{8}.js"></script><link rel="stylesheet" href="/FACES"></body>`,
 		},
 		"linked under a media condition": {
 			page:    `<html><head><link rel="stylesheet" href="/src/style.css" media="print"><!-- importmap --></head><body><p>x</p><script type="module" src="/src/main.tsx"></script></body></html>`,
@@ -2243,7 +2201,7 @@ func TestBuild_SheetFaces(t *testing.T) {
 			})
 			out := filepath.Join(app, "dist")
 
-			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", tt.prerender, nil, nil)
+			_, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, tree, "", made.Lock, made.Plugins, "/", nil, nil)
 
 			require.NoError(t, err)
 			dirs, err := filepath.Glob(filepath.Join(out, "udone", "npm", "????????"))
@@ -2310,7 +2268,7 @@ func TestBuild_FailedBuildKeepsOutDir(t *testing.T) {
 			}
 			out := filepath.Join(app, "dist")
 
-			_, _, err := Build(t.Context(), jsx.Compiler{ImportSource: "react", Production: true}, nil, app, "", out, pkgDir, "", importmap.LockID([]byte(testLock)), nil, "/", false, nil, nil)
+			_, _, err := Build(t.Context(), jsx.Compiler{ImportSource: "react", Production: true}, nil, app, "", out, pkgDir, "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil)
 
 			assert.ErrorContains(t, err, tt.wantErr)
 			assert.FileExists(t, filepath.Join(out, "keep"))

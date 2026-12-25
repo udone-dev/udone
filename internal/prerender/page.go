@@ -170,8 +170,8 @@ var (
 	charset      = regexp.MustCompile(`(?i)<meta\b[^>]*\bcharset\s*=[^>]*>`)
 	headEnd      = regexp.MustCompile(`(?i)</head\s*>`)
 	// The meta and link elements of a head, and before them what may hold
-	// text that only looks like one.
-	headElement  = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style|noscript|template)\b.*?</(?:script|style|noscript|template)\s*>|<(?:meta|link)\b` + tagAttrs + `>`)
+	// text that only looks like one, each to its own end tag.
+	headElement  = regexp.MustCompile(`(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<noscript\b.*?</noscript\s*>|<template\b.*?</template\s*>|<(?:meta|link)\b` + tagAttrs + `>`)
 	baseTag      = regexp.MustCompile(`(?i)<base\b`)
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
@@ -179,8 +179,9 @@ var (
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
 )
 
-// errNoMount is the error of an index.html with no element to render into.
-var errNoMount = errors.New(`index.html has no empty element with an id for the app to render into, as <div id="root"></div>`)
+// errNoMount is the error of an index.html with no empty element with an id,
+// as <div id="root"></div>, to render into. Run leaves such a page alone.
+var errNoMount = errors.New("no element to render into")
 
 // newShell reads the built index.html.
 func newShell(page string) (shell, error) {
@@ -322,17 +323,98 @@ func localAddress(host string) *regexp.Regexp {
 }
 
 var (
-	// A tag, and before it what may hold text that only looks like one.
-	anyTag = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style)\b.*?</(?:script|style)\s*>|<[a-z][^\s/>]*` + tagAttrs + `>`)
+	// A tag, and before it what may hold text that only looks like one: a
+	// script ends only at </script>, a style sheet only at </style>.
+	anyTag = regexp.MustCompile(`(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<[a-z][^\s/>]*` + tagAttrs + `>`)
 	// The opening tag of an element.
 	openTag = regexp.MustCompile(`(?i)^<[a-z][^\s/>]*` + tagAttrs + `>`)
-	// An attribute whose value is a URL, or URLs.
-	urlAttr  = regexp.MustCompile(`(?i)(\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data|action|formaction)\s*=\s*)` + attrValue)
-	srcset   = regexp.MustCompile(`(?i)^\s(?:image)?srcset\b`)
-	linkTag  = regexp.MustCompile(`(?i)^<link\b`)
-	relAttr  = attrOf("rel")
-	hreflang = attrOf("hreflang")
 )
+
+// urlAttrs are the attributes whose values are URLs, or hold them, each with
+// the elements, by their names in lower case, where they do; nil for every
+// element.
+var urlAttrs = map[string][]string{
+	"href":        {"a", "area", "base", "link", "use", "image", "feimage", "textpath", "script"},
+	"xlink:href":  nil,
+	"src":         {"img", "script", "iframe", "frame", "embed", "source", "track", "audio", "video", "input"},
+	"srcset":      {"img", "source"},
+	"imagesrcset": {"link"},
+	"poster":      {"video"},
+	"data":        {"object"},
+	"action":      {"form"},
+	"formaction":  {"button", "input"},
+	"srcdoc":      {"iframe"}, // HTML, whose URLs resolve against the page
+}
+
+// attr is an attribute of a tag: its name, in lower case, and where its value
+// is in the tag, without its quotes; start is -1 for one with no value.
+type attr struct {
+	name       string
+	start, end int
+}
+
+// attrs are the name, in lower case, of the opening tag, as openTag matches
+// it, and its attributes, read one by one as a browser reads them.
+func attrs(tag string) (string, []attr) {
+	isSpace := func(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' }
+	i := 1
+	for i < len(tag) && !isSpace(tag[i]) && tag[i] != '/' && tag[i] != '>' {
+		i++
+	}
+	name := strings.ToLower(tag[1:i])
+	var as []attr
+	for i < len(tag) {
+		for i < len(tag) && (isSpace(tag[i]) || tag[i] == '/') {
+			i++
+		}
+		if i >= len(tag) || tag[i] == '>' {
+			break
+		}
+		start := i
+		for i++; i < len(tag) && !isSpace(tag[i]) && tag[i] != '/' && tag[i] != '>' && tag[i] != '='; i++ {
+		}
+		a := attr{name: strings.ToLower(tag[start:i]), start: -1, end: -1}
+		j := i
+		for j < len(tag) && isSpace(tag[j]) {
+			j++
+		}
+		if j < len(tag) && tag[j] == '=' {
+			for j++; j < len(tag) && isSpace(tag[j]); j++ {
+			}
+			if j < len(tag) && (tag[j] == '"' || tag[j] == '\'') {
+				end := strings.IndexByte(tag[j+1:], tag[j])
+				if end < 0 {
+					break // openTag matches no such tag
+				}
+				a.start, a.end = j+1, j+1+end
+				i = a.end + 1
+			} else {
+				a.start = j
+				for j < len(tag) && !isSpace(tag[j]) && tag[j] != '>' {
+					j++
+				}
+				a.end, i = j, j
+			}
+		}
+		as = append(as, a)
+	}
+	return name, as
+}
+
+// value is the value of the attribute name of the opening tag, and whether it
+// has that attribute.
+func value(tag, name string) (string, bool) {
+	_, as := attrs(tag)
+	for _, a := range as {
+		if a.name == name {
+			if a.start < 0 {
+				return "", true
+			}
+			return tag[a.start:a.end], true
+		}
+	}
+	return "", false
+}
 
 // toSite puts site, the URL of the app on the site as a page of its has it,
 // where a URL of r's head elements or content has at, the URL the app was
@@ -372,19 +454,21 @@ func siteURLs(s, at, site string) string {
 // ownAddress reports whether only the site's own address can be in the tag: a
 // canonical link, or a link to a page in another language.
 func ownAddress(tag string) bool {
-	if !linkTag.MatchString(tag) {
+	open := openTag.FindString(tag)
+	if name, _ := attrs(open); name != "link" {
 		return false
 	}
-	if hreflang.MatchString(tag) {
+	if _, ok := value(open, "hreflang"); ok {
 		return true
 	}
-	m := relAttr.FindStringSubmatch(tag)
-	return m != nil && slices.Contains(strings.Fields(strings.ToLower(unquote(m[1]))), "canonical")
+	rel, _ := value(open, "rel")
+	return slices.Contains(strings.Fields(strings.ToLower(rel)), "canonical")
 }
 
 // eachURL is s, HTML, with f of each URL in its tags' attributes that hold
-// URLs: src, href, srcset and the like. A comment is left as it is, and so is
-// an element keep says to keep, if keep is not nil; of a script or a style
+// URLs (see urlAttrs): src, href, srcset and the like, and the URLs of the
+// HTML of an iframe's srcdoc. A comment is left as it is, and so is an
+// element keep says to keep, if keep is not nil; of a script or a style
 // sheet, only the opening tag is read.
 func eachURL(s string, f func(string) string, keep func(tag string) bool) string {
 	return anyTag.ReplaceAllStringFunc(s, func(tag string) string {
@@ -392,19 +476,30 @@ func eachURL(s string, f func(string) string, keep func(tag string) bool) string
 			return tag
 		}
 		open := openTag.FindString(tag)
-		return urlAttr.ReplaceAllStringFunc(open, func(attr string) string {
-			m := urlAttr.FindStringSubmatch(attr)
-			value, quote := unquote(m[2]), ""
-			if value != m[2] {
-				quote = m[2][:1]
+		rest := tag[len(open):]
+		name, as := attrs(open)
+		for _, a := range slices.Backward(as) {
+			elements, ok := urlAttrs[a.name]
+			if !ok || a.start < 0 || (elements != nil && !slices.Contains(elements, name)) {
+				continue
 			}
-			if srcset.MatchString(m[1]) {
-				value = eachCandidate(value, f)
-			} else if u := strings.TrimSpace(value); u != "" {
-				value = strings.Replace(value, u, f(u), 1)
+			v := open[a.start:a.end]
+			switch a.name {
+			case "srcset", "imagesrcset":
+				v = eachCandidate(v, f)
+			case "srcdoc":
+				// Written again only if a URL in it changed.
+				if doc := html.UnescapeString(v); eachURL(doc, f, keep) != doc {
+					v = html.EscapeString(eachURL(doc, f, keep))
+				}
+			default:
+				if u := strings.TrimSpace(v); u != "" {
+					v = strings.Replace(v, u, f(u), 1)
+				}
 			}
-			return m[1] + quote + value + quote
-		}) + tag[len(open):]
+			open = open[:a.start] + v + open[a.end:]
+		}
+		return open + rest
 	})
 }
 

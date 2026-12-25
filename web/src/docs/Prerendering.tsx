@@ -1,12 +1,5 @@
 import CodeBlock from "./components/CodeBlock.tsx";
 
-const turnOn = `{
-  "udone": {
-    "plugins": ["react"],
-    "prerender": true
-  }
-}`;
-
 const turnOnBefore = `{
   "udone": {
     "plugins": ["react"],
@@ -20,6 +13,10 @@ const unlinked = `{
     "prerender": ["/404", "/thanks"]
   }
 }`;
+
+const dataFile = `curl -fsS https://api.example.com/posts > src/posts.json && udone build`;
+
+const importData = `import posts from "#/posts.json" with { type: "json" };`;
 
 const output = `$ udone build
 prerendered 3 pages in 1.4s
@@ -37,7 +34,7 @@ const visitor = `const activated = document.prerendering
 
 export async function fetchMe(): Promise<{ name: string }> {
   await activated;
-  const res = await fetch("/api/me");
+  const res = await fetch("https://accounts.example.com/me");
   return res.json();
 }`;
 
@@ -69,21 +66,20 @@ export default function Prerendering() {
         With prerendering, a page shows before its scripts have loaded.
       </p>
       <p data-since="0.8.0">
-        <code>udone build</code> prerenders by default. A page that does not render, or every page
-        if there is no browser to render in, is written as without prerendering, with a warning.
-        udone downloads a browser for it the first time, about 130 MB; it has none for Linux on ARM.
-        For a site that needs its content in the HTML, set <code>true</code> in{" "}
-        <code>package.json</code>: the build then fails instead. <code>false</code> turns
-        prerendering off.
+        <code>udone build</code> prerenders every app, with no setting. It is only an optimization:
+        it writes what it can of each page, and never fails the build. udone downloads a browser for
+        it the first time, about 130 MB; it has none for Linux on ARM, and with no browser the pages
+        are written as without prerendering, with a warning. <code>udone.prerender</code> in{" "}
+        <code>package.json</code>, in any form, and the name of the experiment it was only get a
+        warning that they are no longer needed.
       </p>
-      <div data-since="0.8.0">
-        <CodeBlock code={turnOn} label="package.json" />
-      </div>
       <p>
-        In udone 0.7.0 and before, prerendering is an experiment, turned on by its name. Later
-        versions still take the name, with a warning.
+        In udone 0.7.0 and before, prerendering is an experiment, turned on by its name, and{" "}
+        <code>udone.prerender</code> lists pages no link reaches. A page that throws, renders
+        nothing or takes over 15 s is written as without prerendering, with a warning.
       </p>
       <CodeBlock code={turnOnBefore} label="package.json, udone 0.7.0" />
+      <CodeBlock code={unlinked} label="package.json, udone 0.7.0" />
 
       <h2>What build writes</h2>
       <p>
@@ -95,20 +91,11 @@ export default function Prerendering() {
       <CodeBlock code={output} label="Output" />
       <p>
         It starts at <code>/</code> and follows the app's links, up to 500 pages, writing{" "}
-        <code>/about</code> to <code>dist/about/index.html</code>. List pages no link reaches in{" "}
-        <code>udone.prerender</code>:
-      </p>
-      <CodeBlock code={unlinked} label="package.json" />
-      <p>
-        In udone 0.7.0 and before, a list alone does nothing: add{" "}
-        <code>"experiments": ["prerender"]</code> too.
+        <code>/about</code> to <code>dist/about/index.html</code>.
+        <span data-since="0.8.0"> Only the pages the links reach are written: link to a page to have it prerendered.</span>
       </p>
       <p data-since="0.8.0">
-        A list does as <code>true</code>, and adds to the pages the links
-        reach. In React Router's <code>prerender</code>, the list is every page.
-      </p>
-      <p data-since="0.8.0">
-        A page is rendered at the address your link or list has, <code>/about</code> or{" "}
+        A page is rendered at the address your link has, <code>/about</code> or{" "}
         <code>/about/</code>, and both are written to the same file. Where the app has both, it is{" "}
         <code>/about</code>. Many hosts, as Cloudflare, Netlify and GitHub Pages, redirect{" "}
         <code>/about</code> to <code>/about/</code>. On such a host, if your router matches{" "}
@@ -116,13 +103,12 @@ export default function Prerendering() {
         address its visitors see.
       </p>
       <p data-since="0.8.0">
-        <code>/404</code> is written to <code>dist/404.html</code>, which static hosts answer a
-        path with no file with; Cloudflare Workers does with{" "}
+        <code>/404</code>, if a link reaches it, is written to <code>dist/404.html</code>, which
+        static hosts answer a path with no file with; Cloudflare Workers does with{" "}
         <code>"not_found_handling": "404-page"</code>. Cloudflare Pages then no longer answers
-        such a path with <code>index.html</code>, so list or link to <code>/404</code> only if every
-        route is written. For a part of the site with its own, on hosts that look for one there, list{" "}
-        <code>/en/404.html</code>. A <code>404.html</code> of your own beside{" "}
-        <code>index.html</code> is kept, with a warning if you list <code>/404</code>.
+        such a path with <code>index.html</code>, so link to <code>/404</code> only if every
+        route is written. A <code>404.html</code> of your own beside <code>index.html</code> is
+        kept.
       </p>
       <p data-since="0.8.0">
         <code>dist/200.html</code> is <code>index.html</code> as it is without prerendering, with
@@ -140,10 +126,6 @@ export default function Prerendering() {
         gives that path the head of <code>index.html</code> as it was built. A
         crawler that runs no scripts still reads the page at <code>/</code>. With{" "}
         <code>-base ./</code> there is no such script, as the app has no routes.
-      </p>
-      <p data-since="0.7.0">
-        In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
-        another site, <code>build</code> renders what its links reach.
       </p>
       <p data-since="0.8.0">
         The page's language and head are written too: the <code>lang</code> and <code>dir</code> of{" "}
@@ -178,21 +160,51 @@ export default function Prerendering() {
         visitor acts, as in the click handler.
       </p>
       <p data-since="0.8.0">
-        With <code>true</code> or a list, the build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
-        if there is no browser to render in. A link of your app's to a URL of your server's, as{" "}
-        <code>/api/logout</code>, is followed too, and fails if the app shows nothing there. To have
-        the build succeed all the same, use <code>-allow-unrendered</code>:
+        A page is taken once it has loaded, makes no request and has not changed for a moment, or
+        after 15 s, as it is then, with a warning. A page that throws is written as far as it got,
+        with a warning, since a visitor may meet the same error. A page that shows nothing, as at a
+        link of your app's to a URL of your server's, as <code>/api/logout</code>, is written as
+        without prerendering.
       </p>
-      <p>
-        A page that throws, renders nothing or takes over 15 s is written as without
-        prerendering, with a warning; the build does not fail.
+      <p data-since="0.8.0">
+        Any change to the DOM counts, an attribute or a style set by a script too. A loading state
+        that animates by changing the DOM, as a spinner or a progress bar that a timer moves, keeps
+        each page where it shows from being done until the 15 s are up, so the build takes that long
+        for each such page. Animate it with CSS, as <code>@keyframes</code>, which changes no DOM.
       </p>
+
+      <section data-since="0.8.0">
+        <h2>Data in the HTML</h2>
+        <p>
+          What a page fetches from a file of the app, and from other hosts, is answered and waited
+          for, and is in the HTML. Any other request to the app's own server, by{" "}
+          <code>fetch</code>, <code>XMLHttpRequest</code>, <code>EventSource</code> or{" "}
+          <code>&lt;link rel="preload" as="fetch"&gt;</code>, as for <code>/api/posts</code>, is
+          held: never answered, and not waited for, even from a worker or under a service worker.
+          udone asks no backend while it builds. A synchronous <code>XMLHttpRequest</code> would
+          stop the page while it is held: once the page stops answering, about a second, the
+          requests held are answered as a server with no such file answers, with 404. The page then shows its placeholder, the fallback of Solid's{" "}
+          <code>Loading</code>, React's <code>Suspense</code> or the app's own loading state, and
+          that is what is written; the visitor's browser fetches the data.
+        </p>
+        <p>
+          To have such data in the HTML, write it to a file of the app before the build, and import
+          it. Prerendering writes it as it writes the rest of the page.
+        </p>
+        <CodeBlock code={dataFile} label="Shell" />
+        <CodeBlock code={importData} label="src/Posts.tsx" />
+        <p>
+          The data is as of the build: build again for newer.
+        </p>
+      </section>
 
       <section data-since="0.8.0">
         <h3>Content that depends on the visitor</h3>
         <p>
-          While <code>build</code> renders a page, <code>document.prerendering</code> is{" "}
-          <code>true</code>. Have requests for the visitor's own data wait until it is not:
+          A request for the visitor's own data to the app's own server is held, so its placeholder
+          is written. One to another host, as an accounts service, is answered, as if nobody were
+          signed in. While <code>build</code> renders a page, <code>document.prerendering</code> is{" "}
+          <code>true</code>: have such requests wait until it is not:
         </p>
         <CodeBlock code={visitor} label="src/me.ts" />
         <p>
@@ -205,8 +217,8 @@ export default function Prerendering() {
         <p>
           The build writes the fallback, since <code>prerenderingchange</code> never fires there, and a
           visitor gets the real content. Animate a fallback with CSS: a script that keeps changing the
-          DOM keeps the page from being done, and the build fails. Data that everyone shares should not
-          wait, so that it is in the HTML.
+          DOM keeps the page from being done until the 15 s are up. Data that everyone shares should
+          not wait, so that it is in the HTML.
         </p>
         <p>
           In browsers, the property tells of a page that Chrome prerenders before the visitor opens it,

@@ -31,81 +31,14 @@ type Manifest struct {
 		CompilerOptions json.RawMessage `json:"compilerOptions"`
 		Tsconfig        json.RawMessage `json:"tsconfig"`
 
-		// Experiments are the names of the experiments the app turns on:
-		// package experiment warns of them, and Prerenders reads its own.
+		// Experiments are the names of the experiments the app turns on,
+		// which package experiment warns of.
 		Experiments []string `json:"experiments"`
-		// Prerender is nil if package.json does not say: see Prerenders.
-		Prerender *prerender `json:"prerender"`
+		// Prerender is read only to say that it is no longer needed: build
+		// prerenders every app, whatever it says.
+		Prerender json.RawMessage `json:"prerender"`
 	} `json:"udone"`
 }
-
-// prerender is udone.prerender: true, false, or a list of pages, as URL
-// paths, which turns it on even when empty, as one that a tool writes may be.
-type prerender struct {
-	on    bool
-	pages []string
-}
-
-// UnmarshalJSON reads one of the two forms.
-func (p *prerender) UnmarshalJSON(content []byte) error {
-	var value any
-	if err := json.Unmarshal(content, &value); err != nil {
-		return err
-	}
-	switch v := value.(type) {
-	case bool:
-		*p = prerender{on: v}
-		return nil
-	case []any:
-		*p = prerender{on: true}
-		for _, page := range v {
-			s, ok := page.(string)
-			if !ok {
-				return badPrerender("lists", page)
-			}
-			p.pages = append(p.pages, s)
-		}
-		return nil
-	}
-	return badPrerender("is", value)
-}
-
-// badPrerender is the error for value, on one line however package.json
-// writes it: what udone.prerender is, or lists.
-func badPrerender(verb string, value any) error {
-	written, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return fmt.Errorf(`udone.prerender %s %s: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`, verb, written)
-}
-
-// Prerenders is how build writes each page's first render into its HTML: by
-// default, or required, by an app that says so in udone.prerender or names the
-// experiment this was before 0.8.0. pages are those to render though no link
-// reaches them, such as "/404".
-func (m Manifest) Prerenders() (mode PrerenderMode, pages []string) {
-	p := m.Udone.Prerender
-	switch {
-	case p == nil && !slices.Contains(m.Udone.Experiments, "prerender"):
-		return PrerenderDefault, nil
-	case p == nil:
-		return PrerenderRequired, nil
-	case !p.on:
-		return PrerenderOff, nil
-	}
-	return PrerenderRequired, p.pages
-}
-
-// PrerenderMode is whether build prerenders an app, and what comes of a page
-// that does not render.
-type PrerenderMode int
-
-const (
-	PrerenderDefault  PrerenderMode = iota // it is left as it was built, with a warning
-	PrerenderOff                           // none is rendered
-	PrerenderRequired                      // it fails the build
-)
 
 // ParseManifest reads package.json content.
 func ParseManifest(content []byte) (Manifest, error) {

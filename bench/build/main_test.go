@@ -47,26 +47,6 @@ func TestClearBuildCaches_Empty(t *testing.T) {
 	assert.NoError(t, clearBuildCaches(filepath.Join(t.TempDir(), "cache")), "the first build has no cache yet")
 }
 
-func TestWithPrerender(t *testing.T) {
-	app := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), []byte(`{"udone":{"plugins":["react"]},"dependencies":{"react":"^19"}}`), 0o644))
-	require.NoError(t, os.MkdirAll(filepath.Join(app, "src"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.tsx"), []byte("x"), 0o644))
-	dir := filepath.Join(t.TempDir(), "prerender")
-
-	got, err := withPrerender(app, dir, true)
-
-	require.NoError(t, err)
-	assert.Equal(t, dir, got)
-	manifest, err := os.ReadFile(filepath.Join(dir, "package.json"))
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"udone":{"plugins":["react"],"prerender":true},"dependencies":{"react":"^19"}}`, string(manifest))
-	assert.FileExists(t, filepath.Join(dir, "src", "main.tsx"))
-	original, err := os.ReadFile(filepath.Join(app, "package.json"))
-	require.NoError(t, err)
-	assert.NotContains(t, string(original), "prerender", "the udone app is left as it is")
-}
-
 func TestReport_String(t *testing.T) {
 	r := report{
 		Machine: "linux/amd64, 4 cpus", Date: "2026-12-10",

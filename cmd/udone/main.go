@@ -191,7 +191,7 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
-	inspect, allowUnrendered                               bool
+	inspect                                                bool
 	tests                                                  []string // the test files udone test names, if any
 	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
 	shot                                                   shotConfig
@@ -413,7 +413,6 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "build":
 		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist, and DIR/docs.dist for docs.index.html)")
 		own.StringVar(&cfg.base, "base", "/", "the path the output is served at, as /app/; ./ writes URLs relative to index.html")
-		own.BoolVar(&cfg.allowUnrendered, "allow-unrendered", false, "with udone.prerender: write a page that does not render as it was built, with a warning, rather than fail")
 	case "new":
 		own.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
 	}
@@ -722,6 +721,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	for _, w := range experiment.Warnings(declared.Udone.Experiments) {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 	}
+	if p := declared.Udone.Prerender; p != nil && string(p) != "null" { // null, as absent
+		fmt.Fprintf(os.Stderr, "warning: %s\n", prerenderWarning)
+	}
 	for _, w := range importmap.PluginWarnings(declared.Udone.Plugins) {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 	}
@@ -921,12 +923,6 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
-		names, err := site.Names(os.DirFS(appDir))
-		if err != nil {
-			return err
-		}
-		prerenders, pages := declared.Prerenders()
-		prerendered := prerenders != npm.PrerenderOff
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -937,17 +933,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, prerendered, packages, declared.JSR())
+			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR())
 			if err != nil {
 				return err
 			}
 			for _, w := range warnings {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
-			if prerendered {
-				if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime, prerenders, prerenderPaths(name, names, pages)); err != nil {
-					return err
-				}
+			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime); err != nil {
+				return err
 			}
 			sources, err := build.WriteCSP(outDir)
 			if err != nil {
@@ -1158,26 +1152,16 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 	return o, nil
 }
 
-// prerenderPaths are those of paths, udone.prerender in package.json, that
-// the site named name has, of an app with the sites names: they are pages of
-// the first, the apex if there is one. Another site would answer them with
-// its page for a route it does not have, which would be written as found.
-func prerenderPaths(name string, names, paths []string) []string {
-	if len(names) > 0 && name != names[0] {
-		return nil
-	}
-	return paths
-}
+// prerenderWarning is the warning for an app that sets udone.prerender.
+const prerenderWarning = "udone.prerender in package.json is no longer needed, and changes nothing: build prerenders the pages the app's links reach from /; remove it"
 
 // prerenderPages renders the pages of the site app built into outDir, as cfg
-// and mode say, into their HTML.
-func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string, mode npm.PrerenderMode, paths []string) error {
-	b, err := browserOptions("build", cacheDir)
-	if err != nil {
-		return err
-	}
-	byDefault := mode == npm.PrerenderDefault
-	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, AllowUnrendered: cfg.allowUnrendered || byDefault, Default: byDefault, Browser: b}
+// says, into their HTML.
+func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string) error {
+	// A UDONE_BROWSER that is no endpoint is only warned of: prerendering
+	// never fails the build.
+	b, noBrowser := browserOptions("build", cacheDir)
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b, NoBrowser: noBrowser}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {
@@ -1186,10 +1170,7 @@ func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir
 	if err != nil {
 		return fmt.Errorf("prerender: %w", err)
 	}
-	if byDefault && len(rep.Warnings) > 0 {
-		fmt.Fprintln(os.Stderr, `build prerenders by default: set udone.prerender in package.json to false not to, or to true to fail if a page does not render`)
-	}
-	if byDefault && rep.Rendered == 0 {
+	if rep.Rendered == 0 {
 		return nil
 	}
 	fmt.Printf("prerendered %d pages in %s\n", rep.Rendered, time.Since(start).Round(time.Millisecond))

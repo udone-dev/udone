@@ -1,11 +1,15 @@
-// Package prerender is what udone.prerender turns on in udone build: it opens
-// each page of the built app in a headless browser, where the app's own
-// router renders it, and writes what the page shows into its HTML, so that
-// the page shows before its scripts have run. The scripts then draw the page
-// again, in place of what was written: this is not hydration.
+// Package prerender is what udone build does last: it opens each page of the
+// built app in a headless browser, where the app's own router renders it, and
+// writes what the page shows into its HTML, so that the page shows before its
+// scripts have run. The scripts then draw the page again, in place of what was
+// written: this is not hydration.
 //
-// The pages are found by following the app's links from /, and from the
-// paths the app lists.
+// It is only an optimization: it writes what it can of each page and never
+// fails the build. A request the app makes to its own server for what the
+// build has no file for is held, never answered, so that what the app shows
+// while it waits is written: no backend is asked while the app is built.
+//
+// The pages are found by following the app's links from /.
 package prerender
 
 import (
@@ -41,23 +45,16 @@ type Options struct {
 	// -base gives it: "/", a path such as "/app/", or "./" for URLs
 	// relative to the page. The app is served there to render.
 	Base string
-	// Paths are pages to render though no link may reach them, as "/404".
-	Paths []string
 	// RendersInPlace says that the app draws in place of what its element
 	// holds, as React and Preact do; else what was written is removed once
 	// the app adds to it.
 	RendersInPlace bool
 	// React says that the app is React's, which needs reactQuiet.
-	React bool
-	// AllowUnrendered leaves a page that does not render as it was built,
-	// with a warning, and every page if there is no browser: without it,
-	// either is an error.
-	AllowUnrendered bool
-	// Default says that the app does not ask to be prerendered: then an
-	// index.html with nowhere to render, as of a site with no app, is not
-	// worth a warning.
-	Default bool
+	React   bool
 	Browser browser.Options
+	// NoBrowser, if not nil, says why Browser names no browser, as of a
+	// UDONE_BROWSER that is no endpoint: the pages are written as built.
+	NoBrowser error
 }
 
 // shellFile is the file of the output that has index.html as it was built, for
@@ -171,10 +168,10 @@ type builtElement struct {
 }
 
 // Run renders the pages of the app built into o.OutDir and writes each into
-// its file. If a page does not render, or no browser can be had, it writes
-// none, so that the output stays as it was built, and the error names each
-// such page; with o.AllowUnrendered, those keep the HTML of the build, with a
-// warning. The report has its warnings with an error too.
+// its file, as far as it rendered: one that shows nothing, and every page if
+// no browser can be had, stays as it was built. An index.html with nowhere to
+// render, as of a site with no app, is left alone. Run fails only if the
+// output cannot be read or written, or ctx ends.
 func Run(ctx context.Context, o Options) (rep Report, err error) {
 	indexFile := filepath.Join(o.OutDir, "index.html")
 	content, err := os.ReadFile(indexFile)
@@ -182,7 +179,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	s, err := newShell(string(content))
-	if err != nil && o.Default {
+	if err != nil {
 		return rep, nil
 	}
 	// Whether or not the pages render, as the host is set to answer with it.
@@ -190,23 +187,6 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		if err := os.WriteFile(filepath.Join(o.OutDir, shellFile), content, 0o644); err != nil {
 			return rep, err
 		}
-	}
-	if err != nil {
-		rep.Warnings = append(rep.Warnings, "prerender: "+err.Error())
-		return rep, nil
-	}
-	seeds := []string{"/"}
-	for _, p := range o.Paths {
-		page, ok := pagePath(p)
-		if !ok {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: udone.prerender: %q is not the path of a page, as /404", p))
-			continue
-		}
-		if page != "/" && isFile(o.App, o.OutDir, page) {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: udone.prerender: %q is a file of the app's own, which is kept, so the page is not rendered", p))
-			continue
-		}
-		seeds = append(seeds, page)
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -217,24 +197,26 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	// against, escaped as the browser gives them, as /%E3%82%A2/ for /ア/.
 	root := o.root()
 	at := (&url.URL{Scheme: "http", Host: ln.Addr().String(), Path: root}).String()
-	srv := &http.Server{Handler: below(root, site{dir: o.OutDir, shell: string(content)}), ReadHeaderTimeout: 10 * time.Second}
-	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
+	served := site{dir: o.OutDir, shell: string(content)}
+	srv := &http.Server{Handler: below(root, served), ReadHeaderTimeout: 10 * time.Second}
+	serving := make(chan error, 1)
+	go func() { serving <- srv.Serve(ln) }()
 	defer func() {
 		closed := srv.Close()
-		if served := <-served; !errors.Is(served, http.ErrServerClosed) {
-			closed = errors.Join(closed, served)
+		if err := <-serving; !errors.Is(err, http.ErrServerClosed) {
+			closed = errors.Join(closed, err)
 		}
 		err = errors.Join(err, closed)
 	}()
 
-	b, err := browser.Launch(ctx, o.Browser)
+	var b *browser.Browser
+	err = o.NoBrowser
+	if err == nil {
+		b, err = browser.Launch(ctx, o.Browser)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return rep, ctx.Err()
-		}
-		if !o.AllowUnrendered {
-			return rep, fmt.Errorf("no browser to render the pages in (-allow-unrendered writes them as they were built): %w", err)
 		}
 		rep.Warnings = append(rep.Warnings, "prerender: no browser to render the pages in, so they are written as they were built: "+err.Error())
 		return rep, nil
@@ -243,8 +225,8 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if o.React {
 		quiet = reactQuiet
 	}
-	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
-		return render(ctx, b, at+p, s.mounts, quiet)
+	results, crawlWarnings := crawl(ctx, maxPages, func(ctx context.Context, p string) (pageResult, error) {
+		return render(ctx, b, at+p, s.mounts, quiet, pageTimeout, func(u string) bool { return served.holds(u, root) })
 	}, at, o.App, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
 	// a warning, not a failed build.
@@ -256,6 +238,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	}
 	rep.Warnings = append(rep.Warnings, crawlWarnings...)
 	address := localAddress(ln.Addr().String())
+	var leftOut []found // the head elements that have address, by page
 	for i := range results {
 		c := &results[i]
 		if _, depth, err := outputFile(c.path); err == nil {
@@ -263,8 +246,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			// preloads have it from this page.
 			c.result.rendered.toSite(at, strings.TrimSuffix(fromPage(depth, o.Base), "/"))
 		}
+		for _, element := range c.result.rendered.dropLocal(address) {
+			leftOut = append(leftOut, found{page: c.path, text: element})
+		}
 	}
-	rep.Warnings = append(rep.Warnings, leftOutWarnings(results, address)...)
+	rep.Warnings = append(rep.Warnings, leftOutWarnings(leftOut, address)...)
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
@@ -272,93 +258,91 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	return rep, write(o, s, results, at, &rep)
 }
 
-// loggedWarnings warns of what the pages gave console.error, each once, with
-// the first page that did.
-func loggedWarnings(results []crawled) []string {
-	pages := map[string][]string{} // by what they logged
-	var order []string
-	for _, c := range results {
-		for _, text := range c.result.logged {
-			text, _, _ = strings.Cut(strings.TrimSpace(text), "\n") // without the stack
-			if len(pages[text]) == 0 {
-				order = append(order, text)
-			}
-			if !slices.Contains(pages[text], c.path) {
-				pages[text] = append(pages[text], c.path)
-			}
+// found is what a page had, as a warning tells of it.
+type found struct{ page, text string }
+
+// onceEach is warning of each text of all once, with the first page that had
+// it, in the order they were first found: texts of one key are one. at is
+// that page and how many others had the text (see firstPage).
+func onceEach(all []found, key func(text string) string, warning func(text, at string) string) []string {
+	type seen struct {
+		text  string   // as the first page had it
+		pages []string // that had it, the first first
+	}
+	var order []*seen
+	byKey := map[string]*seen{}
+	for _, f := range all {
+		k := key(f.text)
+		e, ok := byKey[k]
+		if !ok {
+			e = &seen{text: f.text}
+			byKey[k] = e
+			order = append(order, e)
+		}
+		if !slices.Contains(e.pages, f.page) {
+			e.pages = append(e.pages, f.page)
 		}
 	}
 	var warnings []string
-	for _, text := range order {
-		at := pages[text][0]
-		if more := len(pages[text]) - 1; more > 0 {
-			at += fmt.Sprintf(" (and %d more)", more)
-		}
-		warnings = append(warnings, fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text)))
+	for _, e := range order {
+		warnings = append(warnings, warning(e.text, firstPage(e.pages)))
 	}
 	return warnings
 }
 
-// leftOutWarnings leaves out the head elements of the results that have
-// address, where they were rendered (see dropLocal), and warns of each once,
-// with the first page that had it: a canonical link made from location.href
-// is one, though its URL differs from page to page.
-func leftOutWarnings(results []crawled, address *regexp.Regexp) []string {
+// firstPage is the first of pages, with how many more there are, as
+// "/ (and 2 more)".
+func firstPage(pages []string) string {
+	if more := len(pages) - 1; more > 0 {
+		return fmt.Sprintf("%s (and %d more)", pages[0], more)
+	}
+	return pages[0]
+}
+
+// loggedWarnings warns of what the pages gave console.error, each once, with
+// the first page that did.
+func loggedWarnings(results []crawled) []string {
+	var logged []found
+	for _, c := range results {
+		for _, text := range c.result.logged {
+			text, _, _ = strings.Cut(strings.TrimSpace(text), "\n") // without the stack
+			logged = append(logged, found{page: c.path, text: text})
+		}
+	}
+	return onceEach(logged, func(text string) string { return text }, func(text, at string) string {
+		return fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text))
+	})
+}
+
+// leftOutWarnings warns of each head element left out of a page as it has
+// address, where it was rendered (see dropLocal), once, with the first page
+// that had it: a canonical link made from location.href is one, though its
+// URL differs from page to page.
+func leftOutWarnings(leftOut []found, address *regexp.Regexp) []string {
 	url := regexp.MustCompile(`(?:` + address.String() + `)[^"'\s>]*`) // the address and the rest of its URL
-	type leftOut struct {
-		element string   // as the first page had it
-		pages   []string // that had it, the first first
-	}
-	var all []*leftOut
-	byKey := map[string]*leftOut{} // by the element without the rest of the URL
-	for i := range results {
-		c := &results[i]
-		for _, element := range c.result.rendered.dropLocal(address) {
-			key := url.ReplaceAllString(element, "")
-			e, ok := byKey[key]
-			if !ok {
-				e = &leftOut{element: element}
-				byKey[key] = e
-				all = append(all, e)
-			}
-			if !slices.Contains(e.pages, c.path) {
-				e.pages = append(e.pages, c.path)
-			}
-		}
-	}
-	var warnings []string
-	for _, e := range all {
-		at := e.pages[0]
-		if more := len(e.pages) - 1; more > 0 {
-			at += fmt.Sprintf(" (and %d more)", more)
-		}
-		warnings = append(warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", at, e.element))
-	}
-	return warnings
+	return onceEach(leftOut, func(element string) string { return url.ReplaceAllString(element, "") }, func(element, at string) string {
+		return fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", at, element)
+	})
 }
 
 // localWarning warns of the pages that have address, where they were rendered,
 // in their title or content, with the place in the first of them. It is "" if
 // none has.
 func localWarning(results []crawled, address *regexp.Regexp) string {
-	var pages, place string
-	more := 0 // other pages
+	var pages []string
+	var place string
 	for _, c := range results {
-		switch found := c.result.rendered.local(address); {
-		case found == "":
-		case place == "":
-			pages, place = c.path, found
-		default:
-			more++
+		if found := c.result.rendered.local(address); found != "" {
+			if len(pages) == 0 {
+				place = found
+			}
+			pages = append(pages, c.path)
 		}
 	}
-	if place == "" {
+	if len(pages) == 0 {
 		return ""
 	}
-	if more > 0 {
-		pages += fmt.Sprintf(" (and %d more)", more)
-	}
-	return fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", pages, place)
+	return fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", firstPage(pages), place)
 }
 
 // crawled is a page and how rendering it went.
@@ -368,8 +352,7 @@ type crawled struct {
 	err    error
 }
 
-// crawl renders the pages at seeds, then those their links point at, and so
-// on, until there is no new one or max have been taken, a few at once. Each
+// crawl renders the page at /, then those its links point at, and so on, until there is no new one or max have been taken, a few at once. Each
 // page's links are followed as soon as it is rendered, so a slow page holds
 // up no other. A link to a file of app's below dir, the output, that is not
 // index.html is not a page. Links are read against at, the URL the app is
@@ -380,7 +363,7 @@ type crawled struct {
 // that the links of such lead to. All its paths are rendered, though the others
 // come to nothing: /en may be linked only from /en/, and to skip /en/ where /en
 // was found first would make the pages found hang on which rendered sooner.
-func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
+func crawl(ctx context.Context, maxPages int, renderPage func(context.Context, string) (pageResult, error), at string, app fs.FS, dir string) ([]crawled, []string) {
 	seen := map[string]bool{}
 	files := map[string]bool{} // of the pages queued or rendered
 	var queue []string
@@ -402,9 +385,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		}
 		queue = append(queue, p)
 	}
-	for _, p := range seeds {
-		add(p)
-	}
+	add("/")
 	workers := min(4, runtime.NumCPU())
 	done := make(chan crawled)
 	kept := map[string]crawled{} // by file
@@ -429,7 +410,7 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 		}
 	}
 	var results []crawled
-	for next := slices.Clone(seeds); len(next) > 0; next = next[1:] {
+	for next := []string{"/"}; len(next) > 0; next = next[1:] {
 		file := pageFile(next[0])
 		if c, ok := kept[file]; ok {
 			delete(kept, file)
@@ -509,26 +490,12 @@ func below(root string, h http.Handler) http.Handler {
 	})
 }
 
-// unrendered is an error for each page that did not render, but for those
-// whose path cannot be a file's, which are not written in any case.
-func unrendered(results []crawled) error {
-	var errs []error
-	for _, c := range results {
-		if _, _, err := outputFile(c.path); err == nil && c.err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", c.path, c.err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// write writes each page that rendered into its file, which preloads the
-// modules of the build that it loaded, read against at, the URL the app was
-// served at. One that did not render is an error, and then no page is written;
-// with o.AllowUnrendered it is written as it was built, with a warning.
+// write writes each page into its file as far as it rendered, with the
+// preloads of the modules of the build that it loaded, read against at, the
+// URL the app was served at. A page that shows nothing is written as it was
+// built; one that threw, or was still busy when its time was up, is written
+// as it was then, with a warning, as is one the browser failed to render.
 func write(o Options, s shell, results []crawled, at string, rep *Report) error {
-	if err := unrendered(results); err != nil && !o.AllowUnrendered {
-		return fmt.Errorf("pages that did not render (-allow-unrendered writes them as they were built):\n%w", err)
-	}
 	s.inPlace = o.RendersInPlace
 	sum := sha256.Sum256([]byte(takeOverScript))
 	takeOver := "udone/prerender." + hex.EncodeToString(sum[:4]) + ".js"
@@ -546,14 +513,20 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 			continue
 		}
 		var r rendered
-		if c.err != nil {
+		switch {
+		case c.err != nil:
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was not rendered, so it is written as it was built: %v", c.path, c.err))
-			if c.path == "/" {
-				continue // as it was built
-			}
-		} else {
+		case c.result.threw != "":
+			threw, _, _ := strings.Cut(strings.TrimSpace(c.result.threw), "\n") // without the stack
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s threw, so it is written as far as it got: %s", c.path, oneLine(threw)))
+		case c.result.late != "":
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was still busy after %s, so it is written as it was then; it waited for %s", c.path, pageTimeout, c.result.late))
+		}
+		if c.err == nil && len(c.result.rendered.Mounts) > 0 {
 			r = c.result.rendered
 			rep.Rendered++
+		} else if c.path == "/" {
+			continue // as it was built
 		}
 		// If a script had added to the head's elements by the time the app
 		// started, their indexes name others.
@@ -590,6 +563,61 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 	return nil
 }
 
+// heldKinds are the kinds of request, as the DevTools protocol names them, by
+// which an app asks a server for data: those of them that site.holds says to
+// hold are held (see heldPatterns). A <link rel="preload" as="fetch"> is of
+// the kind Other, and so is a worker's script; were the preload answered, the
+// fetch it is for would be given its answer.
+var heldKinds = []string{"Fetch", "XHR", "EventSource", "Other"}
+
+// holds reports whether a page's request for data (see heldKinds) for the
+// URL u of the site served at root is held, never answered while the page
+// renders: what the app asks its own server for that the build has no file
+// for, which its backend would answer. What the app shows while it waits is
+// then what is written, as no backend is asked while the app is built. A
+// request for a file of the build is answered.
+func (s site) holds(u, root string) bool {
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return false
+	}
+	p, ok := within(parsed.Path, root)
+	return !ok || !s.has(p)
+}
+
+// has reports whether the site answers the path p with a file of the output:
+// index.html, as the shell, for the page at /.
+func (s site) has(p string) bool {
+	name, _, err := s.file(p)
+	return isRoot(p) || (err == nil && name != "")
+}
+
+// isRoot reports whether the path p names the page at /: / or /index.html.
+func isRoot(p string) bool {
+	page, ok := pagePath(path.Clean(p))
+	return ok && page == "/"
+}
+
+// file is the name of the file of the output that the site answers the path p
+// with, with its info, or "" if there is none: the page at / is the shell's.
+// err is that of looking for the file, unless it is that there is none. A
+// path with a backslash, which Windows takes for a separator, as in ..\,
+// which would lead out of the output, names none.
+func (s site) file(p string) (name string, info fs.FileInfo, err error) {
+	if strings.Contains(p, `\`) || isRoot(p) {
+		return "", nil, nil
+	}
+	name = filepath.Join(s.dir, filepath.FromSlash(strings.TrimPrefix(path.Clean(p), "/")))
+	info, err = os.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, nil
+	}
+	if err != nil || info.IsDir() {
+		return "", nil, err
+	}
+	return name, info, nil
+}
+
 // site serves the built app as a static host does that serves its
 // index.html for any page: a document that is not a file is the shell.
 // The output is not written to while it serves.
@@ -599,40 +627,30 @@ type site struct {
 }
 
 func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Windows takes a backslash for a separator, as in ..\, which would lead
-	// out of the output.
-	if strings.Contains(r.URL.Path, `\`) {
-		http.NotFound(w, r)
+	p := path.Clean(r.URL.Path)
+	name, info, err := s.file(p)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	p := path.Clean(r.URL.Path)
-	if page, ok := pagePath(p); ok && page == "/" {
-		p = page
-	}
-	if p != "/" {
-		name := filepath.Join(s.dir, filepath.FromSlash(strings.TrimPrefix(p, "/")))
-		info, err := os.Stat(name)
-		if err == nil && !info.IsDir() {
-			content, err := os.ReadFile(name)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", contentType(p))
-			http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(content))
-			return
-		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if name != "" {
+		content, err := os.ReadFile(name)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if r.Header.Get("Sec-Fetch-Dest") != "document" {
-			http.NotFound(w, r)
-			return
-		}
+		w.Header().Set("Content-Type", contentType(p))
+		http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(content))
+		return
+	}
+	if isRoot(p) {
+		p = "/"
+	} else if r.Header.Get("Sec-Fetch-Dest") != "document" {
+		http.NotFound(w, r)
+		return
 	}
 	// Its URLs from where the page will be written, as relative URLs from
-	// the page's own would name no file.
+	// the page's own would name no file. A path with a backslash has none.
 	_, depth, err := outputFile(p)
 	if err != nil {
 		http.NotFound(w, r)

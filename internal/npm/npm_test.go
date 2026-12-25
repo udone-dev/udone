@@ -522,53 +522,25 @@ func TestParseManifest_Invalid(t *testing.T) {
 	}
 }
 
-func TestManifest_Prerenders(t *testing.T) {
+// TestParseManifest_Prerender reads udone.prerender in any form, which only
+// a warning says is no longer needed.
+func TestParseManifest_Prerender(t *testing.T) {
 	tests := map[string]struct {
 		udone string
-		mode  npm.PrerenderMode
-		pages []string
+		set   bool
 	}{
-		"absent":                         {udone: `{}`},
-		"null":                           {udone: `{"prerender":null}`},
-		"false":                          {udone: `{"prerender":false}`, mode: npm.PrerenderOff},
-		"true":                           {udone: `{"prerender":true}`, mode: npm.PrerenderRequired},
-		"a list":                         {udone: `{"prerender":["/404","/thanks"]}`, mode: npm.PrerenderRequired, pages: []string{"/404", "/thanks"}},
-		"an empty list":                  {udone: `{"prerender":[]}`, mode: npm.PrerenderRequired},
-		"the old experiment":             {udone: `{"experiments":["prerender"]}`, mode: npm.PrerenderRequired},
-		"the old experiment with a list": {udone: `{"experiments":["prerender"],"prerender":["/404"]}`, mode: npm.PrerenderRequired, pages: []string{"/404"}},
-		"the old experiment, turned off": {udone: `{"experiments":["prerender"],"prerender":false}`, mode: npm.PrerenderOff},
-		"another experiment":             {udone: `{"experiments":["packages"]}`},
+		"absent":   {udone: `{}`},
+		"false":    {udone: `{"prerender":false}`, set: true},
+		"true":     {udone: `{"prerender":true}`, set: true},
+		"a list":   {udone: `{"prerender":["/404"]}`, set: true},
+		"a string": {udone: `{"prerender":"/404"}`, set: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			m, err := npm.ParseManifest([]byte(`{"udone":` + tt.udone + `}`))
+
 			require.NoError(t, err)
-
-			mode, pages := m.Prerenders()
-
-			assert.Equal(t, tt.mode, mode)
-			assert.Equal(t, tt.pages, pages)
-		})
-	}
-}
-
-func TestParseManifest_BadPrerender(t *testing.T) {
-	tests := map[string]struct {
-		value, want string
-	}{
-		"a string":                      {value: `"/404"`, want: `is "/404"`},
-		"a number":                      {value: `1`, want: `is 1`},
-		"an object":                     {value: `{"pages":["/404"]}`, want: `is {"pages":["/404"]}`},
-		"an indented object":            {value: "{\n  \"pages\": [\n    \"/404\"\n  ]\n}", want: `is {"pages":["/404"]}`},
-		"a list with a number":          {value: `["/404",1]`, want: `lists 1`},
-		"a list with null":              {value: `["/404",null]`, want: `lists null`},
-		"an indented list of an object": {value: "[\n  \"/404\",\n  {\n    \"path\": \"/a\"\n  }\n]", want: `lists {"path":"/a"}`},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := npm.ParseManifest([]byte(`{"udone":{"prerender":` + tt.value + `}}`))
-
-			assert.EqualError(t, err, `package.json: udone.prerender `+tt.want+`: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`)
+			assert.Equal(t, tt.set, m.Udone.Prerender != nil)
 		})
 	}
 }

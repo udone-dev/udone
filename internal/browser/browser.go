@@ -170,7 +170,7 @@ type Page struct {
 
 // Open opens url in a page of a browser context of its own, so that pages
 // share no storage. listen hears each of the page's Network events, one at a
-// time, from its first request. script, unless it is "", runs in the page
+// time, from its first request, and those of the domains enabled later. script, unless it is "", runs in the page
 // before any script of the page's own.
 //
 // The browser disposes of the context when udone's connection ends, so that
