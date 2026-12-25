@@ -633,3 +633,27 @@ func TestShell_Write_BodyInHead(t *testing.T) {
 		})
 	}
 }
+
+// TestShell_Write_SVGTitle writes the page's title into the head's <title>,
+// not into an SVG's in the content, which keeps its own.
+func TestShell_Write_SVGTitle(t *testing.T) {
+	const content = `<button><svg><title>Close</title></svg></button>`
+	tests := map[string]struct {
+		head string
+		want string
+	}{
+		"a title in the head": {head: `<title>Shop</title>`, want: `<head><title>About us</title></head>`},
+		"none":                {head: ``, want: `<head></head>`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(`<html><head>` + tt.head + `</head><body><div id="root"></div></body></html>`)
+			require.NoError(t, err)
+
+			got := s.write(0, rendered{Title: "About us", Mounts: map[string]string{"root": content}}, "/udone/prerender.js", nil)
+
+			assert.Contains(t, got, tt.want)
+			assert.Contains(t, got, `<div id="root" data-udone-prerendered>`+content+`</div>`)
+		})
+	}
+}

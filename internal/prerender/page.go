@@ -475,6 +475,10 @@ func oneLine(s string) string {
 // put back.
 func (s shell) write(depth int, r rendered, takeOver string, preloads []preload) string {
 	page := relocate(s.page, depth)
+	if t := headTitle(page); t != nil && r.Title != "" {
+		open := page[t[0] : t[0]+strings.Index(page[t[0]:t[1]], ">")+1]
+		page = page[:t[0]] + open + html.EscapeString(r.Title) + "</title>" + page[t[1]:]
+	}
 	marked := takeOver != "" && !s.inPlace && len(r.Mounts) > 0
 	for _, id := range s.mounts {
 		content, ok := r.Mounts[id]
@@ -487,11 +491,6 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 		if i := moduleScript.FindStringIndex(page); i != nil {
 			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
-	}
-	if titles := titleElement.FindAllStringIndex(page, -1); len(titles) == 1 && r.Title != "" {
-		t := page[titles[0][0]:titles[0][1]]
-		open := t[:strings.Index(t, ">")+1]
-		page = page[:titles[0][0]] + open + html.EscapeString(r.Title) + "</title>" + page[titles[0][1]:]
 	}
 	page = changeHead(page, r.Tags, r.Changed)
 	page = addToHead(page, r.Added, takeOver != "")
@@ -506,7 +505,8 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 // after the page's encoding, which a browser looks for in the first 1024 bytes.
 func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
 	built := elsewhere{Paths: paths, Mounts: s.mounts}
-	if m := titleElement.FindString(s.page); m != "" {
+	if t := headTitle(s.page); t != nil {
+		m := s.page[t[0]:t[1]]
 		built.Title = html.UnescapeString(m[strings.Index(m, ">")+1 : strings.LastIndex(m, "</")])
 	}
 	built.Lang, built.Dir = rootAttr(s.page, "lang"), rootAttr(s.page, "dir")
@@ -524,6 +524,19 @@ func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
 		return page, nil
 	}
 	return page[:at[1]] + "<script>" + fmt.Sprintf(elsewhereScript, arg) + "</script>" + page[at[1]:], nil
+}
+
+// headTitle is where the <title> of page's head is, if it has one alone: one
+// in the body is an SVG's.
+func headTitle(page string) []int {
+	if body := findBody(page); body != nil {
+		page = page[:body[0]]
+	}
+	titles := titleElement.FindAllStringIndex(page, -1)
+	if len(titles) != 1 {
+		return nil
+	}
+	return titles[0]
 }
 
 // preloadLinks are the modulepreload links of the preloads, from depth
