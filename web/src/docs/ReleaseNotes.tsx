@@ -13,7 +13,8 @@ interface Release {
 }
 
 // notes is newest first. Write the next release's notes at the top before it
-// is released: data-since keeps them hidden until it is.
+// is released: data-since keeps them hidden until it is. Only the top one can
+// be unreleased, so the rest show before GitHub says what the latest is.
 const notes: readonly Release[] = [
   {
     version: "0.8.0",
@@ -339,7 +340,7 @@ export default function ReleaseNotes() {
       <p class="lead">What each release of udone brings, newest first.</p>
       <For each={notes}>
         {(release, index) => (
-          <section data-since={release.version}>
+          <section data-since={index() === 0 ? release.version : undefined}>
             <h2 id={`v${release.version}`}>udone {release.version}</h2>
             <p>
               <time datetime={release.date}>{release.date}</time> ·{" "}
