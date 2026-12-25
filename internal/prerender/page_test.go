@@ -311,7 +311,7 @@ func TestShell_Write_Head(t *testing.T) {
 			require.NoError(t, err)
 			s.inPlace = tt.inPlace
 
-			got := s.write(0, tt.rendered, "/udone/prerender.js", nil)
+			got := s.comments.Replace(s.write(0, tt.rendered, "/udone/prerender.js", nil))
 
 			for _, want := range tt.want {
 				assert.Contains(t, got, want)
@@ -586,4 +586,18 @@ func TestScriptPaths(t *testing.T) {
 	}, "http://127.0.0.1:5199/app")
 
 	assert.Equal(t, []string{"/src/about.5e6f7a8b.js", "/src/会社.1a2b3c4d.js"}, got)
+}
+
+// A tag in a comment of index.html is not the page's, and the comment stays.
+func TestShell_Comments(t *testing.T) {
+	s, err := newShell(`<!-- <html lang="xx"> --><html lang="en"><head><!-- <base href="/"> <title>Old</title> </head> --><title>Built</title><script>const a = "<!-- -->";</script></head>
+<body><!-- <div id="old"></div> --><div id="root"></div><script type="module" src="./src/main.js"></script></body></html>`)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"root"}, s.mounts)
+	lang := "ja"
+
+	got := s.write(1, rendered{Title: "About", Lang: &lang, Added: []string{`<meta name="a">`}, Mounts: map[string]string{"root": "<!--0-->Hi"}}, "", nil)
+
+	assert.Equal(t, `<!-- <html lang="xx"> --><html lang="ja"><head><!-- <base href="/"> <title>Old</title> </head> --><title>About</title><script>const a = "<!-- -->";</script><meta name="a"></head>
+<body><!-- <div id="old"></div> --><div id="root"><!--0-->Hi</div><script type="module" src="../src/main.js"></script></body></html>`, s.comments.Replace(got))
 }
