@@ -2145,7 +2145,7 @@ func TestBuild_SheetFaces(t *testing.T) {
 		linked, faces       string // the sheet the page links, and the faces' sheet, if any
 		link                string // the page's links to the sheets, with FACES for the faces' sheet's name
 		whole               bool   // whether src/style.css is written, as a CSS module @imports it
-		prerender           bool   // whether the prerender experiment is on
+		prerender           bool   // whether the page is prerendered
 	}{
 		"linked by the page": {
 			page:    `<html><head><link rel="stylesheet" href="/src/style.css"><!-- importmap --></head><body><p>x</p><script type="module" src="/src/main.tsx"></script></body></html>`,

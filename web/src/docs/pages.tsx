@@ -2,11 +2,11 @@ import type { Component } from "solid-js";
 import GettingStarted from "./GettingStarted.tsx";
 import Commands from "./Commands.tsx";
 import Deploying from "./Deploying.tsx";
+import Prerendering from "./Prerendering.tsx";
 import PackageManagement from "./PackageManagement.tsx";
 import SupplyChain from "./SupplyChain.tsx";
 import DevServer from "./DevServer.tsx";
 import Testing from "./Testing.tsx";
-import Experiments from "./Experiments.tsx";
 import Benchmarks from "./Benchmarks.tsx";
 import Plugins from "./Plugins.tsx";
 import FromVite from "./FromVite.tsx";
@@ -17,6 +17,8 @@ export type DocsSection = "Start here" | "Core workflow" | "Reference" | "Why ud
 
 export interface DocsPage {
   readonly slug: string;
+  // The slug the page had before, which still opens it.
+  readonly was?: string;
   readonly title: string;
   readonly view: Component;
   readonly section: DocsSection;
@@ -57,9 +59,16 @@ export const docsPages: readonly DocsPage[] = [
   { slug: "plugins", title: "Plugins", view: Plugins, section: "Core workflow" },
   { slug: "testing", title: "Testing (udone test)", view: Testing, section: "Core workflow", since: "0.6.0" },
   { slug: "deploying", title: "Deploying (udone build)", view: Deploying, section: "Core workflow" },
+  {
+    slug: "prerendering",
+    was: "experiments",
+    title: "Prerendering",
+    view: Prerendering,
+    section: "Core workflow",
+    since: "0.5.0",
+  },
   { slug: "commands", title: "Commands", view: Commands, section: "Reference" },
   { slug: "supply-chain", title: "Supply chain", view: SupplyChain, section: "Reference" },
-  { slug: "experiments", title: "Experiments", view: Experiments, section: "Reference", since: "0.5.0" },
   { slug: "scope", title: "What udone does", view: Scope, section: "Why udone" },
   { slug: "benchmarks", title: "Benchmarks", view: Benchmarks, section: "Why udone", wide: true },
   { slug: "changelog", title: "Changelog", view: Changelog, section: "Why udone" },
@@ -68,5 +77,6 @@ export const docsPages: readonly DocsPage[] = [
 // docsPage finds the page for a route; "/" opens the first one.
 export function docsPage(path: string): DocsPage | undefined {
   if (path === "/") return docsPages[0];
-  return docsPages.find((page) => path === `/${page.slug}`);
+  const slug = path.slice(1);
+  return docsPages.find((page) => page.slug === slug || page.was === slug);
 }

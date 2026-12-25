@@ -268,8 +268,8 @@ export default function Deploying() {
           </li>
           <li>
             Every inline script of the pages is listed, yours too, as one in{" "}
-            <code>index.html</code>; a page the <code>prerender</code> experiment writes below the
-            top has an import map of its own, and its hash is listed as well.
+            <code>index.html</code>; a page that <a href="/prerendering">prerendering</a> writes below
+            the top has an import map of its own, and its hash is listed as well.
             <span data-since="0.8.0">
               {" "}
               Structured data (<code>application/ld+json</code>) does not run, so it needs no hash.

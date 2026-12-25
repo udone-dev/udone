@@ -1,4 +1,4 @@
-// Package prerender is the prerender experiment of udone build: it opens
+// Package prerender is what udone.prerender turns on in udone build: it opens
 // each page of the built app in a headless browser, where the app's own
 // router renders it, and writes what the page shows into its HTML, so that
 // the page shows before its scripts have run. The scripts then draw the page
