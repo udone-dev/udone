@@ -33,7 +33,7 @@ func FuzzFormat(f *testing.F) {
 			return
 		}
 		out, err := Format(name, src)
-		if errors.Is(err, ErrSyntax) {
+		if errors.Is(err, errSyntax) {
 			return
 		}
 		if err != nil {

@@ -24,8 +24,8 @@ import (
 // indent is one level of indentation.
 const indent = "  "
 
-// ErrSyntax is that a file does not parse, so it is not formatted.
-var ErrSyntax = errors.New("syntax error")
+// errSyntax is that a file does not parse, so it is not formatted.
+var errSyntax = errors.New("syntax error")
 
 // Format returns src, the file at name, formatted. name gives the language:
 // .ts, .tsx, .mts, .cts, .js, .jsx, .mjs or .cjs.
@@ -72,12 +72,12 @@ func parse(name, src string) (*ast.SourceFile, error) {
 	}
 	fileName := filepath.ToSlash(abs)
 	kind := core.GetScriptKindFromFileName(fileName)
-	if kind == core.ScriptKindUnknown {
+	if kind == core.ScriptKindUnknown || kind == core.ScriptKindJSON {
 		return nil, fmt.Errorf("%s: not TypeScript or JavaScript", name)
 	}
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName}, src, kind)
 	if diags := file.Diagnostics(); len(diags) > 0 {
-		return nil, fmt.Errorf("%s: %w", name, ErrSyntax)
+		return nil, fmt.Errorf("%s: %w", name, errSyntax)
 	}
 	return file, nil
 }

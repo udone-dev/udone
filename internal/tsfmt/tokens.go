@@ -24,6 +24,7 @@ type item struct {
 	nl    int       // line breaks before it in the source
 	space bool      // whitespace before it on its line in the source
 	col   int       // its column in the source
+	lead  string    // the whitespace before it, if it starts its line
 }
 
 func (it *item) isComment() bool {
@@ -122,6 +123,9 @@ func (t *tokenizer) gap(from, to int, owner *ast.Node) {
 	t.sc.ResetPos(from)
 	for {
 		kind := t.sc.Scan()
+		if kind == ast.KindLessThanLessThanToken && t.sc.TokenEnd() > to {
+			kind = t.sc.ReScanLessThanToken() // f<<T>(x: T) => T>()
+		}
 		start, end := t.sc.TokenStart(), t.sc.TokenEnd()
 		if kind == ast.KindEndOfFile || start >= to {
 			break
@@ -197,6 +201,9 @@ func (t *tokenizer) spaced() error {
 			lineStart = prev + k + 1
 		}
 		it.col = it.start - lineStart
+		if lead := t.text[lineStart:it.start]; isWhitespace(lead) {
+			it.lead = lead
+		}
 		if k := strings.LastIndexByte(it.text, '\n'); k >= 0 {
 			lineStart = it.start + k + 1 // a comment, template or JSX text of more lines
 		}
