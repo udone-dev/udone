@@ -275,6 +275,7 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 		want     string // warned of
 	}{
 		"absent":             {},
+		"null, as absent":    {settings: map[string]any{"prerender": json.RawMessage("null")}},
 		"a list":             {settings: map[string]any{"prerender": []string{"/alone"}}, want: prerenderWarning},
 		"the old experiment": {settings: map[string]any{"experiments": []string{"prerender"}}, want: experimentWarning},
 	}

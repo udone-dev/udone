@@ -721,7 +721,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	for _, w := range experiment.Warnings(declared.Udone.Experiments) {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 	}
-	if declared.Udone.Prerender != nil {
+	if p := declared.Udone.Prerender; p != nil && string(p) != "null" { // null, as absent
 		fmt.Fprintf(os.Stderr, "warning: %s\n", prerenderWarning)
 	}
 	for _, w := range importmap.PluginWarnings(declared.Udone.Plugins) {
