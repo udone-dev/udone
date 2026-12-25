@@ -402,76 +402,21 @@ var rangeForm = regexp.MustCompile(`^([\^~]?)(0|[1-9][0-9]{0,8})(?:\.(0|[1-9][0-
 // normalizeRange writes an npm range as the lock has it, "^1.0.0" as "1", for
 // the forms rangeForm takes, or ok false for another.
 func normalizeRange(text string) (string, bool) {
-	start, end, ok := rangeBounds(text)
-	switch {
-	case !ok:
-		return "", false
-	case end == anyVersion:
-		return "*", true
-	case end == version{}:
-		return start.String(), true // exactly this version
-	}
-	return printRange(start, end), true
-}
-
-// anyVersion is the end of the range "*", which every version is below.
-var anyVersion = version{^uint64(0), ^uint64(0), ^uint64(0)}
-
-// rangeBounds is the range text takes, for the forms rangeForm takes: the
-// versions from start up to end, not included; end is anyVersion for "*",
-// and zero for exactly start. ok is false for another form.
-func rangeBounds(text string) (start, end version, ok bool) {
 	if text == "" || text == "*" || text == "x" || text == "X" {
-		return version{}, anyVersion, true
-	}
-	m := rangeForm.FindStringSubmatch(text)
-	if m == nil {
-		return version{}, version{}, false
-	}
-	op := m[1]
-	var parts []uint64
-	for _, p := range m[2:] {
-		if p == "" || p == "x" || p == "X" || p == "*" {
-			break
-		}
-		n, err := strconv.ParseUint(p, 10, 64)
-		if err != nil {
-			return version{}, version{}, false
-		}
-		parts = append(parts, n)
+		return "*", true
 	}
 	// "1.x.3", which npm takes after a ^ or ~ only: see parseRange.
-	for _, p := range m[2+len(parts):] {
-		if p != "" && p != "x" && p != "X" && p != "*" {
-			return version{}, version{}, false
-		}
+	if !rangeForm.MatchString(text) || numberAfterX.MatchString(text) {
+		return "", false
 	}
-	switch len(parts) {
-	case 1:
-		start, end = version{parts[0], 0, 0}, version{parts[0] + 1, 0, 0}
-	case 2:
-		start = version{parts[0], parts[1], 0}
-		if op == "^" && parts[0] > 0 {
-			end = version{parts[0] + 1, 0, 0}
-		} else {
-			end = version{parts[0], parts[1] + 1, 0}
-		}
-	case 3:
-		start = version{parts[0], parts[1], parts[2]}
-		switch {
-		case op == "":
-			// exactly this version
-		case op == "~":
-			end = version{parts[0], parts[1] + 1, 0}
-		case parts[0] > 0:
-			end = version{parts[0] + 1, 0, 0}
-		case parts[1] > 0:
-			end = version{0, parts[1] + 1, 0}
-		default:
-			end = version{0, 0, parts[2] + 1}
-		}
+	bounds, ok := parseComparator(text)
+	if !ok {
+		return "", false
 	}
-	return start, end, true
+	if len(bounds) == 1 {
+		return bounds[0].at.String(), true // exactly this version
+	}
+	return printRange(bounds[0].at.version, bounds[1].at.version), true
 }
 
 // less reports whether v comes before w.

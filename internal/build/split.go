@@ -92,9 +92,9 @@ type splitPlan struct {
 	// stubs are the modules that a module of another file imports, sorted:
 	// the k-th, its own file, the page's or a shared chunk, exports as Sk.
 	stubs []string
-	// started are, sorted, the lazy modules of the page's file that a stub
-	// may run: the stubs and what they reach, but for what the page runs
-	// itself. A stub runs them at once, so none may await at its top (see
+	// started are, sorted, the lazy modules of the page's file and of the
+	// shared chunks that a stub may run: the stubs and what they reach, but
+	// for what the page runs itself. A stub runs them at once, so none may await at its top (see
 	// startsAwait).
 	started []string
 }

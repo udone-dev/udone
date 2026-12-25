@@ -18,6 +18,9 @@ func FuzzFormat(f *testing.F) {
 		"const a = `\n  ${b}\n`;\nconst r = / +/g;\n",
 		"switch (a) {\ncase 1:\nf();\ndefault:\n}\n",
 		"/** doc\n * more\n */\nclass A { *m() {} }\n",
+		"(<??0>0)\n",
+		"let a: ??string = null;\n",
+		"(A):*=>0\n",
 	} {
 		f.Add("a.ts", seed)
 	}

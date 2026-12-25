@@ -161,7 +161,7 @@ func rule(a, b *item) (space, decided bool) {
 func jsxRule(a, b *item) (space, decided bool) {
 	ak, bk := a.kind, b.kind
 	switch {
-	case (ak == ast.KindLessThanToken || ak == ast.KindLessThanSlashToken) && a.leaf == nil && isJSXTag(a.owner):
+	case (ak == ast.KindLessThanToken || ak == ast.KindLessThanSlashToken) && isJSXTagToken(a):
 		return false, true // <a, </
 	case ak == ast.KindSlashToken && a.leaf == nil && isJSXTag(a.owner):
 		return false, true // </a, />
@@ -169,7 +169,7 @@ func jsxRule(a, b *item) (space, decided bool) {
 		return true, true // <br />
 	case bk == ast.KindSlashToken && b.leaf == nil && isJSXTag(b.owner):
 		return false, true // </
-	case bk == ast.KindGreaterThanToken && b.leaf == nil && isJSXTag(b.owner):
+	case bk == ast.KindGreaterThanToken && isJSXTagToken(b):
 		return false, true
 	case ak == ast.KindColonToken && a.owner.Kind == ast.KindJsxNamespacedName,
 		bk == ast.KindColonToken && b.owner.Kind == ast.KindJsxNamespacedName:
@@ -195,7 +195,7 @@ func isAngle(it *item) bool {
 	if it.leaf != nil || (it.kind != ast.KindLessThanToken && it.kind != ast.KindGreaterThanToken) {
 		return false
 	}
-	return !isJSXTag(it.owner)
+	return !isJSXTagToken(it)
 }
 
 func isPrefixOperator(it *item) bool {

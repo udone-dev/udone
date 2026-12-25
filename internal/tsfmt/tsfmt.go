@@ -33,17 +33,18 @@ func Format(name string, src string) (string, error) {
 	src = Normalize(src)
 	file, err := parse(name, src)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	items, err := tokenize(file)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, err)
 	}
 	out := layout(items)
-	// The guard: what is written reads as the same tokens.
+	// The guard: what is written reads as the same tokens. A syntax error
+	// here is the formatter's, not the file's, so it is not errSyntax.
 	again, err := parse(name, out)
 	if err != nil {
-		return "", fmt.Errorf("%s: udone's formatter broke the file: %w", name, err)
+		return "", fmt.Errorf("%s: udone's formatter broke the file: %v", name, err)
 	}
 	outItems, err := tokenize(again)
 	if err != nil {
@@ -65,6 +66,8 @@ func Normalize(src string) string {
 	return strings.ReplaceAll(src, "\r", "\n")
 }
 
+// parse parses src, the file at name, failing with errSyntax if it does not
+// parse.
 func parse(name, src string) (*ast.SourceFile, error) {
 	abs, err := filepath.Abs(name)
 	if err != nil {
@@ -73,11 +76,11 @@ func parse(name, src string) (*ast.SourceFile, error) {
 	fileName := filepath.ToSlash(abs)
 	kind := core.GetScriptKindFromFileName(fileName)
 	if kind == core.ScriptKindUnknown || kind == core.ScriptKindJSON {
-		return nil, fmt.Errorf("%s: not TypeScript or JavaScript", name)
+		return nil, errors.New("not TypeScript or JavaScript")
 	}
 	file := parser.ParseSourceFile(ast.SourceFileParseOptions{FileName: fileName}, src, kind)
 	if diags := file.Diagnostics(); len(diags) > 0 {
-		return nil, fmt.Errorf("%s: %w", name, errSyntax)
+		return nil, errSyntax
 	}
 	return file, nil
 }
