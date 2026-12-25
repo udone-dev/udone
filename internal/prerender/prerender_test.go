@@ -764,26 +764,24 @@ func TestWrite_HeadAddedTo(t *testing.T) {
 
 // TestLeftOutWarnings warns once of a head element with the address the pages
 // were rendered at, as a canonical link made from location.href, with the
-// first page that had it, and leaves it out of each.
+// first page that had it.
 func TestLeftOutWarnings(t *testing.T) {
-	page := func(p string, added ...string) crawled {
-		return crawled{path: p, result: pageResult{rendered: rendered{Added: added}}}
+	canonical := func(p string) found {
+		return found{page: p, text: `<link rel="canonical" href="` + testOrigin + p + `">`}
 	}
-	canonical := func(p string) string { return `<link rel="canonical" href="` + testOrigin + p + `">` }
-	results := []crawled{
-		page("/", canonical("/")),
-		page("/a", canonical("/a"), `<meta property="og:url" content="`+testOrigin+`/a">`),
-		page("/b", canonical("/b"), `<link rel="icon" href="https://example.com/i.svg">`),
+	leftOut := []found{
+		canonical("/"),
+		canonical("/a"),
+		{page: "/a", text: `<meta property="og:url" content="` + testOrigin + `/a">`},
+		canonical("/b"),
 	}
 
-	got := leftOutWarnings(results, localAddress("127.0.0.1:5000"))
+	got := leftOutWarnings(leftOut, localAddress("127.0.0.1:5000"))
 
 	assert.Equal(t, []string{
 		`prerender: / (and 2 more): left out <link rel="canonical" href="http://127.0.0.1:5000/">, which has the address the page was rendered at: write your site's there`,
 		`prerender: /a: left out <meta property="og:url" content="http://127.0.0.1:5000/a">, which has the address the page was rendered at: write your site's there`,
 	}, got)
-	assert.Empty(t, results[0].result.rendered.Added)
-	assert.Equal(t, []string{`<link rel="icon" href="https://example.com/i.svg">`}, results[2].result.rendered.Added)
 }
 
 // TestShell_UndoneElsewhere_Head loads the page at /, as write has it, at

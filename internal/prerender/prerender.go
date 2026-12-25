@@ -231,6 +231,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	}
 	rep.Warnings = append(rep.Warnings, crawlWarnings...)
 	address := localAddress(ln.Addr().String())
+	var leftOut []found // the head elements that have address, by page
 	for i := range results {
 		c := &results[i]
 		if _, depth, err := outputFile(c.path); err == nil {
@@ -238,8 +239,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			// preloads have it from this page.
 			c.result.rendered.toSite(at, strings.TrimSuffix(fromPage(depth, o.Base), "/"))
 		}
+		for _, element := range c.result.rendered.dropLocal(address) {
+			leftOut = append(leftOut, found{page: c.path, text: element})
+		}
 	}
-	rep.Warnings = append(rep.Warnings, leftOutWarnings(results, address)...)
+	rep.Warnings = append(rep.Warnings, leftOutWarnings(leftOut, address)...)
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
@@ -247,93 +251,91 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	return rep, write(o, s, results, at, &rep)
 }
 
-// loggedWarnings warns of what the pages gave console.error, each once, with
-// the first page that did.
-func loggedWarnings(results []crawled) []string {
-	pages := map[string][]string{} // by what they logged
-	var order []string
-	for _, c := range results {
-		for _, text := range c.result.logged {
-			text, _, _ = strings.Cut(strings.TrimSpace(text), "\n") // without the stack
-			if len(pages[text]) == 0 {
-				order = append(order, text)
-			}
-			if !slices.Contains(pages[text], c.path) {
-				pages[text] = append(pages[text], c.path)
-			}
+// found is what a page had, as a warning tells of it.
+type found struct{ page, text string }
+
+// onceEach is warning of each text of all once, with the first page that had
+// it, in the order they were first found: texts of one key are one. at is
+// that page and how many others had the text (see firstPage).
+func onceEach(all []found, key func(text string) string, warning func(text, at string) string) []string {
+	type seen struct {
+		text  string   // as the first page had it
+		pages []string // that had it, the first first
+	}
+	var order []*seen
+	byKey := map[string]*seen{}
+	for _, f := range all {
+		k := key(f.text)
+		e, ok := byKey[k]
+		if !ok {
+			e = &seen{text: f.text}
+			byKey[k] = e
+			order = append(order, e)
+		}
+		if !slices.Contains(e.pages, f.page) {
+			e.pages = append(e.pages, f.page)
 		}
 	}
 	var warnings []string
-	for _, text := range order {
-		at := pages[text][0]
-		if more := len(pages[text]) - 1; more > 0 {
-			at += fmt.Sprintf(" (and %d more)", more)
-		}
-		warnings = append(warnings, fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text)))
+	for _, e := range order {
+		warnings = append(warnings, warning(e.text, firstPage(e.pages)))
 	}
 	return warnings
 }
 
-// leftOutWarnings leaves out the head elements of the results that have
-// address, where they were rendered (see dropLocal), and warns of each once,
-// with the first page that had it: a canonical link made from location.href
-// is one, though its URL differs from page to page.
-func leftOutWarnings(results []crawled, address *regexp.Regexp) []string {
+// firstPage is the first of pages, with how many more there are, as
+// "/ (and 2 more)".
+func firstPage(pages []string) string {
+	if more := len(pages) - 1; more > 0 {
+		return fmt.Sprintf("%s (and %d more)", pages[0], more)
+	}
+	return pages[0]
+}
+
+// loggedWarnings warns of what the pages gave console.error, each once, with
+// the first page that did.
+func loggedWarnings(results []crawled) []string {
+	var logged []found
+	for _, c := range results {
+		for _, text := range c.result.logged {
+			text, _, _ = strings.Cut(strings.TrimSpace(text), "\n") // without the stack
+			logged = append(logged, found{page: c.path, text: text})
+		}
+	}
+	return onceEach(logged, func(text string) string { return text }, func(text, at string) string {
+		return fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text))
+	})
+}
+
+// leftOutWarnings warns of each head element left out of a page as it has
+// address, where it was rendered (see dropLocal), once, with the first page
+// that had it: a canonical link made from location.href is one, though its
+// URL differs from page to page.
+func leftOutWarnings(leftOut []found, address *regexp.Regexp) []string {
 	url := regexp.MustCompile(`(?:` + address.String() + `)[^"'\s>]*`) // the address and the rest of its URL
-	type leftOut struct {
-		element string   // as the first page had it
-		pages   []string // that had it, the first first
-	}
-	var all []*leftOut
-	byKey := map[string]*leftOut{} // by the element without the rest of the URL
-	for i := range results {
-		c := &results[i]
-		for _, element := range c.result.rendered.dropLocal(address) {
-			key := url.ReplaceAllString(element, "")
-			e, ok := byKey[key]
-			if !ok {
-				e = &leftOut{element: element}
-				byKey[key] = e
-				all = append(all, e)
-			}
-			if !slices.Contains(e.pages, c.path) {
-				e.pages = append(e.pages, c.path)
-			}
-		}
-	}
-	var warnings []string
-	for _, e := range all {
-		at := e.pages[0]
-		if more := len(e.pages) - 1; more > 0 {
-			at += fmt.Sprintf(" (and %d more)", more)
-		}
-		warnings = append(warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", at, e.element))
-	}
-	return warnings
+	return onceEach(leftOut, func(element string) string { return url.ReplaceAllString(element, "") }, func(element, at string) string {
+		return fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", at, element)
+	})
 }
 
 // localWarning warns of the pages that have address, where they were rendered,
 // in their title or content, with the place in the first of them. It is "" if
 // none has.
 func localWarning(results []crawled, address *regexp.Regexp) string {
-	var pages, place string
-	more := 0 // other pages
+	var pages []string
+	var place string
 	for _, c := range results {
-		switch found := c.result.rendered.local(address); {
-		case found == "":
-		case place == "":
-			pages, place = c.path, found
-		default:
-			more++
+		if found := c.result.rendered.local(address); found != "" {
+			if len(pages) == 0 {
+				place = found
+			}
+			pages = append(pages, c.path)
 		}
 	}
-	if place == "" {
+	if len(pages) == 0 {
 		return ""
 	}
-	if more > 0 {
-		pages += fmt.Sprintf(" (and %d more)", more)
-	}
-	return fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", pages, place)
+	return fmt.Sprintf("prerender: %s: has the address the page was rendered at, in %s: write your site's there, or work it out when the visitor acts, as in the click handler", firstPage(pages), place)
 }
 
 // crawled is a page and how rendering it went.
