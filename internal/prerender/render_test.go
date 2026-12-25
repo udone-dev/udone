@@ -68,6 +68,12 @@ func TestRender(t *testing.T) {
 			held:   "/open",
 			want:   "<p>Tea</p>",
 		},
+		"a synchronous request held": {
+			root:   `<p>Loading</p>`,
+			script: `setTimeout(() => { const x = new XMLHttpRequest(); x.open("GET", "/missing", false); try { x.send(); } catch {} document.querySelector("p").textContent = "Answered " + x.status; }, 10);`,
+			held:   "/missing",
+			want:   "<p>Answered 404</p>",
+		},
 		"thrown after drawing": {
 			root:      `<p>Loading</p>`,
 			script:    `setTimeout(() => { document.querySelector("p").textContent = "Drawn"; throw new Error("broken"); }, 50);`,
@@ -87,6 +93,9 @@ func TestRender(t *testing.T) {
 				case "/data":
 					_, err := io.WriteString(w, "Tea")
 					assert.NoError(t, err)
+					return
+				case "/missing":
+					http.NotFound(w, r)
 					return
 				}
 				w.Header().Set("Content-Type", "text/html")

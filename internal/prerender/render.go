@@ -101,7 +101,8 @@ type pageResult struct {
 }
 
 // network keeps a page's requests that have not ended, by id, with their
-// URLs; those of them held, which are not waited for; when one last started
+// URLs; those of them held, which are not waited for, until they are
+// released, after which none is held; when one last started
 // or ended; those that failed, as "url: net::ERR_…", but those the page
 // canceled; the URLs of the scripts it loaded; and what it gave
 // console.error. The failures say why a module did not load when the server
@@ -109,19 +110,37 @@ type pageResult struct {
 type network struct {
 	mu       sync.Mutex
 	inFlight map[string]string
-	script   map[string]bool // of the requests in flight, those for a script
-	held     map[string]bool
+	script   map[string]bool   // of the requests in flight, those for a script
+	held     map[string]paused // by the request's id in the Network domain
+	released bool
 	changed  time.Time
 	failed   []string
 	scripts  []string
 	logged   []string
 }
 
-// hold notes that the request id is held: it never ends.
-func (n *network) hold(id string) {
+// hold notes that the paused request p is held: it does not end until it is
+// released. It reports false, holding nothing, once the held requests were
+// released.
+func (n *network) hold(p paused) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.held[id] = true
+	if n.released {
+		return false
+	}
+	n.held[p.NetworkID] = p
+	return true
+}
+
+// release gives the requests held, which are then waited for as any other,
+// and holds no more.
+func (n *network) release() []paused {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.released = true
+	held := slices.Collect(maps.Values(n.held))
+	clear(n.held)
+	return held
 }
 
 // fail notes a request that failed.
@@ -179,7 +198,10 @@ func (n *network) busy(quiet time.Duration) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	waited := maps.Clone(n.inFlight)
-	maps.DeleteFunc(waited, func(id, _ string) bool { return n.held[id] })
+	maps.DeleteFunc(waited, func(id, _ string) bool {
+		_, held := n.held[id]
+		return held
+	})
 	if len(waited) > 0 {
 		return "requests to end: " + strings.Join(slices.Sorted(maps.Values(waited)), ", ")
 	}
@@ -217,11 +239,19 @@ type paused struct {
 	} `json:"request"`
 }
 
+// stateTimeout is how long the page has to say how it is (stateScript): one
+// that does not answer in time is blocked, as by a synchronous
+// XMLHttpRequest held, which the DevTools protocol does not tell from others.
+const stateTimeout = time.Second
+
 // render opens url in a page of b and waits until it is rendered: loaded,
 // with no request in flight and its DOM unchanged for quiet, or limit has
 // passed. A request of the page for data (see heldKinds) to the server at
-// url's origin that holds says to hold, by its URL, is never answered, nor waited for, so that the page shows what it shows
-// while it waits. render then takes what the elements of mounts hold, the
+// url's origin that holds says to hold, by its URL, is not answered, nor
+// waited for, so that the page shows what it shows while it waits; but if the
+// page stops answering, as a synchronous request blocks it, the requests held
+// are sent to the server after all, as any other, and no more are held.
+// render then takes what the elements of mounts hold, the
 // page's links, and the scripts it loaded, with the first error thrown that
 // nothing caught, and what it still waited for if limit passed. It fails
 // only if the browser does.
@@ -229,9 +259,17 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	// Time to take what the page shows once limit has passed.
 	ctx, cancel := context.WithTimeout(ctx, limit+5*time.Second)
 	defer cancel()
-	n := &network{inFlight: map[string]string{}, script: map[string]bool{}, held: map[string]bool{}, changed: time.Now()}
+	n := &network{inFlight: map[string]string{}, script: map[string]bool{}, held: map[string]paused{}, changed: time.Now()}
 	var page *browser.Page
 	var continued sync.WaitGroup
+	// Not in listen, where the browser's events wait for the reply.
+	send := func(p paused) {
+		continued.Go(func() {
+			if err := page.Call(ctx, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil); err != nil && ctx.Err() == nil {
+				n.fail(p.Request.URL + ": " + err.Error())
+			}
+		})
+	}
 	listen := func(method string, params json.RawMessage) {
 		if method != "Fetch.requestPaused" {
 			n.listen(method, params)
@@ -241,16 +279,9 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		if json.Unmarshal(params, &p) != nil {
 			return
 		}
-		if holds(p.Request.URL) {
-			n.hold(p.NetworkID)
-			return
+		if !holds(p.Request.URL) || !n.hold(p) {
+			send(p)
 		}
-		// Not here, where the browser's events wait for the reply.
-		continued.Go(func() {
-			if err := page.Call(ctx, "Fetch.continueRequest", map[string]any{"requestId": p.RequestID}, nil); err != nil && ctx.Err() == nil {
-				n.fail(p.Request.URL + ": " + err.Error())
-			}
-		})
 	}
 	page, err = b.Open(ctx, "about:blank", watchScript, listen)
 	if err != nil {
@@ -282,7 +313,15 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 			Errors   []string `json:"errors"`
 		}
 		// A page that is navigating fails to evaluate for a moment: not yet.
-		if err := page.Eval(ctx, stateScript, &state); err == nil {
+		asking, cancelAsking := context.WithTimeout(ctx, stateTimeout)
+		err := page.Eval(asking, stateScript, &state)
+		cancelAsking()
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			for _, p := range n.release() {
+				send(p)
+			}
+		}
+		if err == nil {
 			if len(state.Errors) > 0 {
 				threw = state.Errors[0]
 			}
