@@ -22,15 +22,22 @@ import (
 // query and fragment are left out, so a link to a part of a page is a link
 // to the page.
 func pageLink(href, at string) (string, bool) {
-	u, err := url.Parse(href)
-	if err != nil {
-		return "", false
-	}
-	p, ok := within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+	p, ok := appPath(href, at)
 	if !ok {
 		return "", false
 	}
 	return pagePath(p)
+}
+
+// appPath is the path, escaped, of the URL s below at, an origin and the path
+// the app is served at, without its query and fragment; a URL elsewhere has
+// none.
+func appPath(s, at string) (string, bool) {
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	return within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
 }
 
 // within is the path of the URL or path s below root, from "/": "/a" of
@@ -277,15 +284,11 @@ func (s shell) preloads(base string, paths []string) []preload {
 func scriptPaths(urls []string, at string) []string {
 	var paths []string
 	for _, s := range urls {
-		u, err := url.Parse(s)
-		if err != nil {
-			continue
-		}
-		p, ok := within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+		p, ok := appPath(s, at)
 		if !ok {
 			continue
 		}
-		if p, err = url.PathUnescape(p); err == nil {
+		if p, err := url.PathUnescape(p); err == nil {
 			paths = append(paths, p)
 		}
 	}
