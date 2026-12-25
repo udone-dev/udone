@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `prerender` experiment renders a page that the app links to only as `/en/`, or as `/en/index.html`, at `/en/`, the address many hosts serve it at. It rendered it at `/en`, so the written page could differ from what the app shows there, in its relative links for one. This changes nothing for a page linked as `/en`, or both ways, which is rendered at `/en` as before. If the app shows nothing at `/en/`, as when its router knows only `/en`, a page linked only as `/en/` or `/en/index.html` now fails the build: link to `/en`, or have the router match both. A link relative to the page, as `about/`, now leads from `/about/` to `/about/about/`, as it does for a visitor there, and so on up to the limit of 500 pages, whose warning names such a page: write it from the root, as `/about/`. `udone.prerender` follows the same rule, and a page with several addresses counts once towards the limit.
 - When npm has no package by a name the app imports, `udone tidy` says which file and line import it and what the name may be, not only `404 Not Found`: an alias of `deno.json`, `import_map.json` or `tsconfig.json`, with what to write instead, a package `deno.json` takes from JSR, with the line to declare it by, or, in an app that has a `vite.config.*`, perhaps an alias of that.
 - `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
 

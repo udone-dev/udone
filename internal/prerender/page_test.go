@@ -18,10 +18,10 @@ func TestPageLink(t *testing.T) {
 	}{
 		"the root":             {href: testOrigin + "/", want: "/", ok: true},
 		"a page":               {href: testOrigin + "/about", want: "/about", ok: true},
-		"a trailing slash":     {href: testOrigin + "/about/", want: "/about", ok: true},
+		"a trailing slash":     {href: testOrigin + "/about/", want: "/about/", ok: true},
 		"a fragment":           {href: testOrigin + "/about#team", want: "/about", ok: true},
 		"a query":              {href: testOrigin + "/search?q=a", want: "/search", ok: true},
-		"index.html":           {href: testOrigin + "/docs/index.html", want: "/docs", ok: true},
+		"index.html":           {href: testOrigin + "/docs/index.html", want: "/docs/", ok: true},
 		"an .html page":        {href: testOrigin + "/legal.html", want: "/legal.html", ok: true},
 		"escaped":              {href: testOrigin + "/caf%C3%A9", want: "/caf%C3%A9", ok: true},
 		"dots":                 {href: testOrigin + "/a/../b", want: "/b", ok: true},
@@ -76,7 +76,10 @@ func TestPagePath(t *testing.T) {
 	}{
 		"the root":    {path: "/", want: "/", ok: true},
 		"a page":      {path: "/404", want: "/404", ok: true},
-		"nested":      {path: "/a/b/", want: "/a/b", ok: true},
+		"a slash":     {path: "/a/b/", want: "/a/b/", ok: true},
+		"slashes":     {path: "/a//b//", want: "/a/b/", ok: true},
+		"404, slash":  {path: "/404/", want: "/404", ok: true},
+		"html, slash": {path: "/a.html/", want: "/a.html", ok: true},
 		"relative":    {path: "about"},
 		"empty":       {path: ""},
 		"a file":      {path: "/robots.txt"},
@@ -105,6 +108,7 @@ func TestOutputFile(t *testing.T) {
 	}{
 		"the root":      {path: "/", file: "index.html"},
 		"a page":        {path: "/about", file: "about/index.html", depth: 1},
+		"a slash":       {path: "/about/", file: "about/index.html", depth: 1},
 		"nested":        {path: "/docs/start", file: "docs/start/index.html", depth: 2},
 		"an .html page": {path: "/legal.html", file: "legal.html"},
 		"not found":     {path: "/404", file: "404.html"},

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -59,7 +60,7 @@ func TestCrawl(t *testing.T) {
 	f := &fakeSite{links: map[string][]string{
 		"/":          {testOrigin + "/about", testOrigin + "/about#team", "https://example.com/", testOrigin + "/logo.svg", testOrigin + "/notes.html", "mailto:a@example.com"},
 		"/about":     {testOrigin + "/", testOrigin + "/team/", testOrigin + "/broken"},
-		"/team":      {testOrigin + "/team/ann"},
+		"/team/":     {testOrigin + "/team/ann"},
 		"/team/ann":  nil,
 		"/404":       nil,
 		"/unlinked":  nil,
@@ -68,7 +69,7 @@ func TestCrawl(t *testing.T) {
 
 	results, warnings := crawl(t.Context(), []string{"/", "/404"}, 10, f.render, testOrigin, os.DirFS(dir), dir)
 
-	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
+	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team/", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
 	assert.Empty(t, warnings)
 	assert.Len(t, f.rendered, 6, "each page once")
 	for _, c := range results {
@@ -80,6 +81,89 @@ func TestCrawl(t *testing.T) {
 	}
 }
 
+// TestCrawl_OneFile links to a page by several paths of one file: the result
+// is that of the path that overrides the others, whatever was found first, with
+// only the pages its links lead to.
+func TestCrawl_OneFile(t *testing.T) {
+	tests := map[string]struct {
+		seeds  []string
+		links  map[string][]string
+		want   []string
+		failed []string
+	}{
+		"without the slash first": {
+			links: map[string][]string{"/": {"/en", "/a"}, "/a": {"/en/"}, "/en": {"/b"}, "/en/": {"/en/b"}, "/b": nil, "/en/b": nil},
+			want:  []string{"/", "/a", "/b", "/en"},
+		},
+		"with the slash first": {
+			links: map[string][]string{"/": {"/en/", "/a"}, "/a": {"/en"}, "/en": {"/b"}, "/en/": {"/en/b"}, "/b": nil, "/en/b": nil},
+			want:  []string{"/", "/a", "/b", "/en"},
+		},
+		"linked only from the other": {
+			links: map[string][]string{"/": {"/en/"}, "/en/": {"/en"}, "/en": nil},
+			want:  []string{"/", "/en"},
+		},
+		"the slash alone": {
+			links: map[string][]string{"/": {"/en/"}, "/en/": nil},
+			want:  []string{"/", "/en/"},
+		},
+		"fails with the slash": {
+			links: map[string][]string{"/": {"/en", "/en/"}, "/en": nil},
+			want:  []string{"/", "/en"},
+		},
+		"fails without the slash": {
+			links:  map[string][]string{"/": {"/en", "/en/"}, "/en/": {"/b"}, "/b": nil},
+			want:   []string{"/", "/en"},
+			failed: []string{"/en"},
+		},
+		"listed unescaped": {
+			seeds: []string{"/会社"},
+			links: map[string][]string{"/": {"/%E4%BC%9A%E7%A4%BE/", "/%E4%BC%9A%E7%A4%BE"}, "/会社": nil, "/%E4%BC%9A%E7%A4%BE": nil, "/%E4%BC%9A%E7%A4%BE/": nil},
+			want:  []string{"/", "/会社"},
+		},
+		"cannot be a file": {
+			links: map[string][]string{"/": {"/a:b", "/a:b/"}, "/a:b": nil, "/a:b/": nil},
+			want:  []string{"/", "/a:b"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSite{links: map[string][]string{}}
+			for p, links := range tt.links {
+				f.links[p] = nil
+				for _, link := range links {
+					f.links[p] = append(f.links[p], testOrigin+link)
+				}
+			}
+
+			results, warnings := crawl(t.Context(), append([]string{"/"}, tt.seeds...), 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+			assert.Equal(t, tt.want, paths(results))
+			assert.Empty(t, warnings)
+			var failed []string
+			for _, c := range results {
+				if c.err != nil {
+					failed = append(failed, c.path)
+				}
+			}
+			assert.Equal(t, tt.failed, failed)
+		})
+	}
+}
+
+// TestCrawl_MaxOneFile counts a page once, however many paths lead to it.
+func TestCrawl_MaxOneFile(t *testing.T) {
+	f := &fakeSite{links: map[string][]string{
+		"/":  {testOrigin + "/a", testOrigin + "/a/", testOrigin + "/b", testOrigin + "/b/"},
+		"/a": nil, "/a/": nil, "/b": nil, "/b/": nil,
+	}}
+
+	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Equal(t, []string{"/", "/a", "/b"}, paths(results))
+	assert.Empty(t, warnings)
+}
+
 func TestCrawl_Max(t *testing.T) {
 	f := &fakeSite{links: map[string][]string{
 		"/":  {testOrigin + "/a", testOrigin + "/b", testOrigin + "/c"},
@@ -89,7 +173,23 @@ func TestCrawl_Max(t *testing.T) {
 	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Len(t, results, 3)
-	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered"}, warnings)
+	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered. If yours has no page /a, a relative link, as about/, leads there: write it from the root, as /about/"}, warnings)
+}
+
+// TestCrawl_MaxRelativeLink stops at the limit where a relative link of every
+// page leads from /about/ to /about/about/ and on, and names such a page.
+func TestCrawl_MaxRelativeLink(t *testing.T) {
+	links := map[string][]string{}
+	for p := "/"; len(p) < 200; p += "about/" {
+		links[p] = []string{testOrigin + p + "about/"}
+	}
+	f := &fakeSite{links: links}
+
+	results, warnings := crawl(t.Context(), []string{"/"}, 20, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Len(t, results, 20)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], "If yours has no page /"+strings.Repeat("about/", 9)+"about…, a relative link")
 }
 
 func TestCrawl_SlowPage(t *testing.T) {
@@ -154,6 +254,7 @@ func TestSite(t *testing.T) {
 		"the root":              {path: "/", document: true, status: 200, body: shell, contentType: "text/html; charset=utf-8"},
 		"index.html":            {path: "/index.html", document: true, status: 200, body: shell},
 		"a page":                {path: "/about", document: true, status: 200, body: `<script type="module" src="../src/main.1a2b3c4d.js"></script>`},
+		"a page, with a slash":  {path: "/about/", document: true, status: 200, body: `<script type="module" src="../src/main.1a2b3c4d.js"></script>`},
 		"a nested page":         {path: "/docs/start", document: true, status: 200, body: `<script type="module" src="../../src/main.1a2b3c4d.js"></script>`},
 		"a script":              {path: "/src/main.1a2b3c4d.js", status: 200, body: "console.log(1)", contentType: "text/javascript; charset=utf-8"},
 		"a style sheet":         {path: "/src/style.css", status: 200, body: "a{}", contentType: "text/css; charset=utf-8"},
