@@ -24,13 +24,13 @@ export function mix(a: Float32Array, b: Float32Array): Float32Array {
 
 // src/mixer.worker.ts
 import { exposeWorker } from "github.com/udone-dev/worker";
-import * as mixer from "@/mixer.ts";
+import * as mixer from "#/mixer.ts";
 
 exposeWorker(mixer);
 
 // src/main.ts
 import { importWorker } from "github.com/udone-dev/worker";
-import type * as Mixer from "@/mixer.ts";
+import type * as Mixer from "#/mixer.ts";
 
 const mixer = importWorker<typeof Mixer>(
   new Worker(new URL("./mixer.worker.ts", import.meta.url), { type: "module" }),
