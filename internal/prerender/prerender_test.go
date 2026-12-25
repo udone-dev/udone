@@ -766,3 +766,52 @@ func TestLeftOutWarnings(t *testing.T) {
 	assert.Empty(t, results[0].result.rendered.Added)
 	assert.Equal(t, []string{`<link rel="icon" href="https://example.com/i.svg">`}, results[2].result.rendered.Added)
 }
+
+// TestShell_UndoneElsewhere_Head loads the page at /, as write has it, at
+// another path, as a host that answers any path with index.html does, and
+// finds index.html's head as it was built: the elements the app changed and
+// removed at / are put back, and those it added are gone.
+func TestShell_UndoneElsewhere_Head(t *testing.T) {
+	const shellPage = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>Shop</title><meta name="description" content="built"><link rel="canonical" href="https://example.com/"><meta name="robots" content="noindex"></head><body><div id="root"></div></body></html>`
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	s, err := newShell(shellPage)
+	require.NoError(t, err)
+	r := rendered{
+		Title: "Home", Mounts: map[string]string{"root": "<p>home</p>"}, Tags: 4,
+		Changed: map[int]string{1: `<meta name="description" content="home">`, 3: ""},
+		Added:   []string{`<meta property="og:title" content="Home">`},
+	}
+	page, err := s.undoneElsewhere(s.write(0, r, "/udone/prerender.js", nil), r.Changed, []string{"/"})
+	require.NoError(t, err)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, err := io.WriteString(w, page)
+		assert.NoError(t, err)
+	}))
+	defer host.Close()
+	tests := map[string]struct {
+		path string
+		head []string
+	}{
+		"at /": {path: "/", head: []string{
+			`<meta charset="utf-8">`, `<meta name="description" content="home">`, `<link rel="canonical" href="https://example.com/">`, `<meta data-udone-prerendered="" property="og:title" content="Home">`,
+		}},
+		"elsewhere": {path: "/users/42", head: []string{
+			`<meta charset="utf-8">`, `<meta name="description" content="built">`, `<link rel="canonical" href="https://example.com/">`, `<meta name="robots" content="noindex">`,
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, err := b.Open(t.Context(), host.URL+tt.path, "", nil)
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, p.Close()) }()
+			var head []string
+			require.Eventually(t, func() bool {
+				return p.Eval(t.Context(), `document.readyState === "complete" ? [...document.head.querySelectorAll("meta, link")].map((el) => el.outerHTML) : null`, &head) == nil && head != nil
+			}, 5*time.Second, 20*time.Millisecond)
+
+			assert.Equal(t, tt.head, head)
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package prerender
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -524,12 +525,12 @@ func TestShell_UndoneElsewhere(t *testing.T) {
 			s, err := newShell(tt.page)
 			require.NoError(t, err)
 
-			got, err := s.undoneElsewhere(tt.page, []string{"/app/"})
+			got, err := s.undoneElsewhere(tt.page, nil, []string{"/app/"})
 
 			require.NoError(t, err)
 			script, ok := strings.CutPrefix(got, tt.start+"<script>")
 			require.True(t, ok, got)
-			assert.Contains(t, script, `({"paths":["/app/"],"mounts":["root"],`+tt.knows+`});</script>`+tt.page[len(tt.start):])
+			assert.Contains(t, script, `({"paths":["/app/"],"mounts":["root"],"head":[],`+tt.knows+`});</script>`+tt.page[len(tt.start):])
 		})
 	}
 }
@@ -667,4 +668,28 @@ func TestShell_Write_SVGTitle(t *testing.T) {
 			assert.Contains(t, got, `<div id="root" data-udone-prerendered>`+content+`</div>`)
 		})
 	}
+}
+
+// TestShell_UndoneElsewhere_HeadData gives the script that undoes the page at /
+// elsewhere index.html's head elements that the app changed or removed there,
+// with where each goes back among the page's.
+func TestShell_UndoneElsewhere_HeadData(t *testing.T) {
+	const page = `<html><head><meta name="a" content="1"><meta name="b"><link rel="c" href="/c"><meta name="d"></head><body><div id="root"></div></body></html>`
+	s, err := newShell(page)
+	require.NoError(t, err)
+
+	got, err := s.undoneElsewhere(page, map[int]string{0: `<meta name="a" content="2">`, 1: "", 3: ""}, []string{"/"})
+
+	require.NoError(t, err)
+	_, arg, ok := strings.Cut(got, "})(")
+	require.True(t, ok, got)
+	arg, _, ok = strings.Cut(arg, ");</script>")
+	require.True(t, ok, got)
+	var w elsewhere
+	require.NoError(t, json.Unmarshal([]byte(arg), &w))
+	assert.Equal(t, []builtElement{
+		{At: 0, HTML: `<meta name="a" content="1">`, Replace: true},
+		{At: 1, HTML: `<meta name="b">`},
+		{At: 2, HTML: `<meta name="d">`},
+	}, w.Head)
 }

@@ -124,8 +124,8 @@ if (written.size > 0) {
 // elsewhereScript undoes, at another path than those of the page at /, what was
 // written into index.html, as a host may answer any path that has no file with
 // it: the content is not shown, and is gone, with the head's elements, before
-// the app's own scripts run. The title, language and direction are those of
-// the build again. %s is an elsewhere.
+// the app's own scripts run. The head, title, language and direction are those
+// of the build again. %s is an elsewhere.
 const elsewhereScript = `((w) => {
   if (w.paths.includes(location.pathname)) return;
   const hidden = new CSSStyleSheet();
@@ -133,6 +133,12 @@ const elsewhereScript = `((w) => {
   document.adoptedStyleSheets.push(hidden);
   document.addEventListener("readystatechange", () => {
     for (const id of w.mounts) document.getElementById(id)?.replaceChildren();
+    const els = [...document.head.querySelectorAll("meta, link")];
+    for (const b of w.head) {
+      if (els[b.at]) els[b.at].insertAdjacentHTML("beforebegin", b.html);
+      else document.head.insertAdjacentHTML("beforeend", b.html);
+      if (b.replace) els[b.at]?.remove();
+    }
     for (const el of document.head.querySelectorAll("[data-udone-prerendered]")) el.remove();
     document.title = w.title;
     document.documentElement.lang = w.lang;
@@ -145,10 +151,23 @@ const elsewhereScript = `((w) => {
 type elsewhere struct {
 	Paths  []string `json:"paths"`  // where index.html is the page at /
 	Mounts []string `json:"mounts"` // the ids of the elements written into
+	// The head elements of index.html that the app changed or removed,
+	// to put back.
+	Head []builtElement `json:"head"`
 	// Of index.html as it was built.
 	Title string `json:"title"`
 	Lang  string `json:"lang"`
 	Dir   string `json:"dir"`
+}
+
+// builtElement is an element of index.html's head, as it was built, that the
+// page at / does not have: HTML is put before the element At, by its index
+// among the meta and link elements of that page's head, or at the end of the
+// head if there is none such, and Replace says that it takes its place.
+type builtElement struct {
+	At      int    `json:"at"`
+	HTML    string `json:"html"`
+	Replace bool   `json:"replace"`
 }
 
 // Run renders the pages of the app built into o.OutDir and writes each into
@@ -546,7 +565,7 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 		// With URLs relative to the page, the app has no other path.
 		if c.path == "/" && strings.HasPrefix(o.Base, "/") {
 			root := (&url.URL{Path: o.root()}).EscapedPath()
-			page, err = s.undoneElsewhere(page, []string{root + "/", root + "/index.html", root})
+			page, err = s.undoneElsewhere(page, r.Changed, []string{root + "/", root + "/index.html", root})
 			if err != nil {
 				return err
 			}

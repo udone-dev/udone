@@ -504,11 +504,25 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 }
 
 // undoneElsewhere is page, the page at / as write has it, with the script that
-// undoes what was written into it at a path that is none of paths. It is at the
-// start of the head, so that it runs before the content is there to show, but
-// after the page's encoding, which a browser looks for in the first 1024 bytes.
-func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
-	built := elsewhere{Paths: paths, Mounts: s.mounts}
+// undoes what was written into it at a path that is none of paths: changed
+// are the head elements of index.html the app changed there, by their index,
+// as write was given them. It is at the start of the head, so that it runs
+// before the content is there to show, but after the page's encoding, which a
+// browser looks for in the first 1024 bytes.
+func (s shell) undoneElsewhere(page string, changed map[int]string, paths []string) (string, error) {
+	built := elsewhere{Paths: paths, Mounts: s.mounts, Head: []builtElement{}}
+	at := 0 // where the element is among those of the page's head
+	for i, m := range headElements(s.page) {
+		element, ok := changed[i]
+		if !ok {
+			at++
+			continue
+		}
+		built.Head = append(built.Head, builtElement{At: at, HTML: s.page[m[0]:m[1]], Replace: element != ""})
+		if element != "" {
+			at++
+		}
+	}
 	if t := headTitle(s.page); t != nil {
 		m := s.page[t[0]:t[1]]
 		built.Title = html.UnescapeString(m[strings.Index(m, ">")+1 : strings.LastIndex(m, "</")])
@@ -518,16 +532,16 @@ func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var at []int
-	for _, start := range []*regexp.Regexp{charset, headTag, htmlTag} {
-		if at = start.FindStringIndex(page); at != nil {
+	var start []int
+	for _, tag := range []*regexp.Regexp{charset, headTag, htmlTag} {
+		if start = tag.FindStringIndex(page); start != nil {
 			break
 		}
 	}
-	if at == nil {
+	if start == nil {
 		return page, nil
 	}
-	return page[:at[1]] + "<script>" + fmt.Sprintf(elsewhereScript, arg) + "</script>" + page[at[1]:], nil
+	return page[:start[1]] + "<script>" + fmt.Sprintf(elsewhereScript, arg) + "</script>" + page[start[1]:], nil
 }
 
 // headTitle is where the <title> of page's head is, if it has one alone: one
