@@ -525,12 +525,51 @@ func TestRelocate(t *testing.T) {
 		"mismatched":      {in: `<img src="a.png'>`, want: `<img src="a.png'>`},
 		"in a script":     {in: `<script>let src = "a.png";</script>`, want: `<script>let src = "a.png";</script>`},
 		"other attribute": {in: `<p data-src="a.png" title="a.png">a.png</p>`, want: `<p data-src="a.png" title="a.png">a.png</p>`},
+		"a style in a script": {in: `<script>el.innerHTML = '<style>.a{}</style><img src="logo.png">';</script>`, want: `<script>el.innerHTML = '<style>.a{}</style><img src="logo.png">';</script>`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tt.want, relocate(tt.in, 2))
 		})
 	}
+}
+
+// TestRelocate_Elements points the URLs of an attribute only on the elements
+// where it holds one, and reads the tag's attributes one by one: the text of
+// one is not another.
+func TestRelocate_Elements(t *testing.T) {
+	tests := map[string]struct {
+		in   string
+		want string
+	}{
+		"data, not on an object":     {in: `<my-chart data="1,2,3"></my-chart>`, want: `<my-chart data="1,2,3"></my-chart>`},
+		"action, not on a form":      {in: `<my-button action="save">Save</my-button>`, want: `<my-button action="save">Save</my-button>`},
+		"formaction, not on a input": {in: `<div formaction="find"></div>`, want: `<div formaction="find"></div>`},
+		"poster, not on a video":     {in: `<img poster="p.png" src="a.png">`, want: `<img poster="p.png" src="../../a.png">`},
+		"src, not on an image":       {in: `<my-avatar src="me.png"></my-avatar>`, want: `<my-avatar src="me.png"></my-avatar>`},
+		"href, not on a link":        {in: `<my-tab href="a">A</my-tab>`, want: `<my-tab href="a">A</my-tab>`},
+		"svg":                        {in: `<svg><image href="i.png"/><feImage href="f.png"/></svg>`, want: `<svg><image href="../../i.png"/><feImage href="../../f.png"/></svg>`},
+		"in another attribute":       {in: `<img alt="see src=logo.png" src="./a.png">`, want: `<img alt="see src=logo.png" src="../../a.png">`},
+		"in another, unquoted":       {in: `<img alt='x src=logo.png' src=a.png>`, want: `<img alt='x src=logo.png' src=../../a.png>`},
+		"a srcdoc":                   {in: `<iframe srcdoc="<img src=&quot;x.png&quot;>"></iframe>`, want: `<iframe srcdoc="&lt;img src=&#34;../../x.png&#34;&gt;"></iframe>`},
+		"a srcdoc with no URL":       {in: `<iframe srcdoc="<p>&quot;hi&quot;</p>"></iframe>`, want: `<iframe srcdoc="<p>&quot;hi&quot;</p>"></iframe>`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, relocate(tt.in, 2))
+		})
+	}
+}
+
+// TestHeadElements finds the meta and link elements of a head, not those in
+// the text of a script, which ends only at </script>.
+func TestHeadElements(t *testing.T) {
+	page := `<html><head><script>s.innerHTML = "<style>a{}</style><link rel=preload href=x>";</script><meta name="description" content="d"><title>t</title></head><body><div id="root"></div></body></html>`
+
+	got := headElements(page)
+
+	require.Len(t, got, 1)
+	assert.Equal(t, `<meta name="description" content="d">`, page[got[0][0]:got[0][1]])
 }
 
 func TestRelocate_Base(t *testing.T) {
