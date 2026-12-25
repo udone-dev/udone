@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- With the `prerender` experiment, data that a React app fetches at once under `Suspense` is in the HTML. `build` took a page 200 ms after its last change, but React holds back the content that takes a fallback's place until 300 ms after the fallback showed, so the HTML had the fallback. It now waits 400 ms.
+- With the `prerender` experiment, data that a React app fetches at once under `Suspense` is in the HTML. `build` took a page 200 ms after its last change, but React holds back the content that takes a fallback's place until 300 ms after the fallback showed, so the HTML had the fallback. It now waits 400 ms in an app with the `react` plugin, whose build takes longer for it, about 0.2 s for one page. A page of such an app that keeps changing with less than that between, as a text typed out by a timer every 300 ms, now fails the build: start it when the page is seen, by `prerenderingchange`, or animate with CSS.
 - When npm has no package by a name the app imports, `udone tidy` says which file and line import it and what the name may be, not only `404 Not Found`: an alias of `deno.json`, `import_map.json` or `tsconfig.json`, with what to write instead, a package `deno.json` takes from JSR, with the line to declare it by, or, in an app that has a `vite.config.*`, perhaps an alias of that.
 - `udone test`, `shot` and `prerender` no longer fail on a slow Windows machine when the browser is just closing as udone gives up waiting for it (`TerminateProcess: Access is denied`).
 

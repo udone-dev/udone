@@ -1,6 +1,7 @@
 package prerender
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"net/http"
@@ -15,15 +16,27 @@ import (
 )
 
 // TestRender renders pages whose placeholder moves, and one whose request
-// stays open: only CSS lets the page settle, and what does not says why.
+// stays open: a page settles if its DOM is still for long enough, as with CSS,
+// and what does not says why.
 func TestRender(t *testing.T) {
 	tests := map[string]struct {
 		root    string // what #root holds
 		script  string
+		quiet   time.Duration
 		wantErr string
 	}{
 		"animated with CSS": {
 			root: `<style>@keyframes spin { to { rotate: 1turn } }</style><p style="animation: spin 100ms linear infinite">Loading</p>`,
+		},
+		"changing every 300 ms": {
+			root:   `<p>Loading</p>`,
+			script: `setInterval(() => { document.querySelector("p").textContent += "."; }, 300);`,
+		},
+		"changing every 300 ms, in React": {
+			root:    `<p>Loading</p>`,
+			script:  `setInterval(() => { document.querySelector("p").textContent += "."; }, 300);`,
+			quiet:   reactQuiet,
+			wantErr: "not rendered within 15s, waiting for its DOM to stop changing",
 		},
 		"animated by changing the DOM": {
 			root:    `<p>Loading</p>`,
@@ -54,7 +67,7 @@ func TestRender(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 			defer cancel()
 
-			got, err := render(ctx, b, host.URL+"/", []string{"root"})
+			got, err := render(ctx, b, host.URL+"/", []string{"root"}, cmp.Or(tt.quiet, pageQuiet))
 
 			if tt.wantErr != "" {
 				require.EqualError(t, err, strings.ReplaceAll(tt.wantErr, "%s", host.Listener.Addr().String()))

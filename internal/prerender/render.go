@@ -158,11 +158,11 @@ func (n *network) explain(err error) error {
 }
 
 // render opens url in a page of b and waits until it is rendered: loaded,
-// with no request in flight and its DOM unchanged for pageQuiet. It then
+// with no request in flight and its DOM unchanged for quiet. It then
 // takes what the elements of mounts hold, and the page's links. An error
 // thrown that nothing caught fails the page; one that is not rendered in time
 // says what it was waited for.
-func render(ctx context.Context, b *browser.Browser, url string, mounts []string) (_ pageResult, err error) {
+func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet time.Duration) (_ pageResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
 	n := &network{inFlight: map[string]string{}, changed: time.Now()}
@@ -171,7 +171,7 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		return pageResult{}, err
 	}
 	defer func() { err = errors.Join(err, page.Close()) }()
-	tick := time.NewTicker(pageQuiet / 8)
+	tick := time.NewTicker(pageQuiet / 4)
 	defer tick.Stop()
 	waiting := "it to load"
 	for {
@@ -188,10 +188,10 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 			var reasons []string
 			if !state.Complete {
 				reasons = append(reasons, "it to load")
-			} else if time.Duration(state.Quiet*float64(time.Millisecond)) < pageQuiet {
+			} else if time.Duration(state.Quiet*float64(time.Millisecond)) < quiet {
 				reasons = append(reasons, "its DOM to stop changing")
 			}
-			if busy := n.busy(pageQuiet); busy != "" {
+			if busy := n.busy(quiet); busy != "" {
 				reasons = append(reasons, busy)
 			}
 			if len(reasons) == 0 {
