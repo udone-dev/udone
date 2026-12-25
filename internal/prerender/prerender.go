@@ -53,7 +53,11 @@ type Options struct {
 	// with a warning, and every page if there is no browser: without it,
 	// either is an error.
 	AllowUnrendered bool
-	Browser         browser.Options
+	// Default says that the app does not ask to be prerendered: then an
+	// index.html with nowhere to render, as of a site with no app, is not
+	// worth a warning.
+	Default bool
+	Browser browser.Options
 }
 
 // shellFile is the file of the output that has index.html as it was built, for
@@ -158,13 +162,16 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if err != nil {
 		return rep, err
 	}
+	s, err := newShell(string(content))
+	if err != nil && o.Default {
+		return rep, nil
+	}
 	// Whether or not the pages render, as the host is set to answer with it.
 	if !isFile(o.App, o.OutDir, "/"+shellFile) {
 		if err := os.WriteFile(filepath.Join(o.OutDir, shellFile), content, 0o644); err != nil {
 			return rep, err
 		}
 	}
-	s, err := newShell(string(content))
 	if err != nil {
 		rep.Warnings = append(rep.Warnings, "prerender: "+err.Error())
 		return rep, nil

@@ -54,7 +54,7 @@ func TestWithPrerender(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.tsx"), []byte("x"), 0o644))
 	dir := filepath.Join(t.TempDir(), "prerender")
 
-	got, err := withPrerender(app, dir)
+	got, err := withPrerender(app, dir, true)
 
 	require.NoError(t, err)
 	assert.Equal(t, dir, got)

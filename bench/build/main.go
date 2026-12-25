@@ -125,7 +125,12 @@ func run(ctx context.Context, cfg config) (report, error) {
 		return rep, err
 	}
 	rep.Modules = cfg.modules
-	prerenderApp, err := withPrerender(udoneApp, filepath.Join(work, "udone-prerender-app"))
+	prerenderApp, err := withPrerender(udoneApp, filepath.Join(work, "udone-prerender-app"), true)
+	if err != nil {
+		return rep, err
+	}
+	// Vite does not prerender, which udone does by default.
+	udoneApp, err = withPrerender(udoneApp, filepath.Join(work, "udone-app-plain"), false)
 	if err != nil {
 		return rep, err
 	}
@@ -259,8 +264,8 @@ func run(ctx context.Context, cfg config) (report, error) {
 }
 
 // withPrerender copies the udone app into dir with prerendering
-// turned on in its package.json, and returns dir.
-func withPrerender(udoneApp, dir string) (string, error) {
+// turned on or off in its package.json, and returns dir.
+func withPrerender(udoneApp, dir string, on bool) (string, error) {
 	if err := os.CopyFS(dir, os.DirFS(udoneApp)); err != nil {
 		return "", err
 	}
@@ -278,7 +283,7 @@ func withPrerender(udoneApp, dir string) (string, error) {
 		settings = map[string]any{}
 		m["udone"] = settings
 	}
-	settings["prerender"] = true
+	settings["prerender"] = on
 	content, err = json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return "", err
