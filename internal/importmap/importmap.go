@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -372,9 +373,6 @@ func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages 
 			tests = slices.DeleteFunc(tests, func(t string) bool { return t == at.File })
 			continue
 		}
-		if errors.As(err, &at) {
-			return nil, nil, fmt.Errorf("%s: %w", at.File, err)
-		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -383,16 +381,35 @@ func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages 
 	}
 }
 
-// FileError is an error of a walk in a file of the app.
+// FileError is an error of a walk in a file of the app or of a local package.
 type FileError struct {
-	File string // relative to the app, slash-separated
+	File string // as compat.Name names it
+	Line int    // of the import that failed; 0 if unknown
 	Text string
 }
 
-func (e *FileError) Error() string { return e.Text }
+func (e *FileError) Error() string {
+	if e.Line == 0 {
+		return e.File + ": " + e.Text
+	}
+	return fmt.Sprintf("%s:%d: %s", e.File, e.Line, e.Text)
+}
+
+// ImportLine is the line of the first import of specifier in source, a
+// module or a style sheet, or 0 if none looks like one.
+func ImportLine(source []byte, specifier string) int {
+	quoted := regexp.QuoteMeta(specifier)
+	statement := regexp.MustCompile(`\b(?:from|import(?:\s*\(|\s+url\()?)\s*(?:"` + quoted + `"|'` + quoted + `')`)
+	at := statement.FindIndex(source)
+	if at == nil {
+		return 0
+	}
+	return bytes.Count(source[:at[1]], []byte("\n")) + 1
+}
 
 // buildError is what esbuild says in msg, of a build in dir, as a
-// FileError when it is in a file of the app at appDir.
+// FileError when it is in a file of the app at appDir or of its local
+// packages.
 func buildError(appDir, dir string, msg api.Message) error {
 	if msg.Location == nil || msg.Location.File == "" {
 		return errors.New(msg.Text)
@@ -401,11 +418,25 @@ func buildError(appDir, dir string, msg api.Message) error {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(dir, filepath.FromSlash(file))
 	}
-	rel, err := filepath.Rel(appDir, file)
-	if err != nil || !filepath.IsLocal(rel) {
+	locals, err := localpkg.Read(appDir)
+	if err != nil {
+		return err
+	}
+	name, ok := compat.Name(appDir, locals, file)
+	if !ok {
 		return errors.New(msg.Text)
 	}
-	return &FileError{File: filepath.ToSlash(rel), Text: msg.Text}
+	failed := &FileError{File: name, Text: strings.TrimPrefix(msg.Text, name+" ")}
+	// The location is in the module as compiled, whose lines are not the
+	// file's: the import it holds is looked for in the file.
+	at := msg.Location
+	if end := at.Column + at.Length; end <= len(at.LineText) {
+		specifier := strings.Trim(at.LineText[at.Column:end], `"'`)
+		if source, err := os.ReadFile(file); err == nil && specifier != "" { // else only the line is lost
+			failed.Line = ImportLine(source, specifier)
+		}
+	}
+	return failed
 }
 
 // makeMap walks the app once for the development or the production build:
@@ -1085,6 +1116,15 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 				if strings.HasPrefix(args.Path, ".") || strings.HasPrefix(args.Path, "/") {
 					return api.OnResolveResult{}, nil // esbuild says what is wrong
 				}
+				if strings.HasPrefix(args.Path, "@/") {
+					if _, _, fromLocal := localpkg.Holding(locals, args.ResolveDir); fromLocal {
+						return api.OnResolveResult{}, compat.RootOfApp(args.Path)
+					}
+					return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
+				}
+				if strings.HasPrefix(args.Path, "#/") {
+					return api.OnResolveResult{}, fmt.Errorf(`imports %q, which names no file: write its extension, and have "imports" in package.json map it, as "#/*": "./src/*"`, args.Path)
+				}
 				mu.Lock()
 				defer mu.Unlock()
 				found[args.Path] = true
@@ -1387,7 +1427,11 @@ func loader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadRes
 			return api.OnLoadResult{}, err
 		}
 		code, err := c.Compile(ctx, filepath.Base(args.Path), source)
-		return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, err
+		if err != nil {
+			// With the file it is in: esbuild would say the one that imports it.
+			return api.OnLoadResult{Errors: []api.Message{{Text: err.Error(), Location: &api.Location{File: args.Path}}}}, nil
+		}
+		return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, nil
 	}
 }
 

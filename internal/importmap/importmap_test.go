@@ -1212,3 +1212,74 @@ func TestReadModule_LocalPackage(t *testing.T) {
 	assert.Equal(t, []string{"@udone/local/@acme/api/mod.ts", "@udone/local/@acme/client/n.ts"}, got.Files)
 	assert.Equal(t, map[string][]string{"greet": {"hello"}}, got.Names)
 }
+
+// What fails is named where it is: the module that does not compile, not the
+// one that imports it, and a local package's module, which is not the app's.
+func TestWalkApp_ErrorIn(t *testing.T) {
+	tests := map[string]struct {
+		broken string // src/broken.tsx
+		local  string // the local package's module
+		want   string
+	}{
+		"a module that does not compile":           {broken: "export const = ;", want: "src/broken.tsx: "},
+		"a local package's import from the app":    {local: `import "@/util";`, want: `mod.ts:1: imports "@/util", which starts at the app's root`},
+		"a local package's import of no file":      {local: `import "#/util.ts";`, want: `mod.ts:1: imports "#/util.ts", which names no file`},
+		"a local package's import, as an app's is": {local: `import "#/Util.ts";`, want: `mod.ts:1: imports "#/Util.ts", which names no file`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			app := filepath.Join(root, "app")
+			for file, content := range map[string]string{
+				"app/package.json":   `{"dependencies": {"@acme/ui": "file:../ui"}, "imports": {"#/*": "./src/*"}}`,
+				"app/src/util.ts":    "export {};",
+				"app/src/broken.tsx": tt.broken,
+				"app/src/main.ts":    `import "./broken.tsx"; import "@acme/ui";`,
+				"ui/package.json":    `{"name": "@acme/ui", "exports": "./mod.ts", "imports": {"#/*": "./*"}}`,
+				"ui/mod.ts":          tt.local,
+			} {
+				path := filepath.Join(root, filepath.FromSlash(file))
+				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+				require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+			}
+
+			_, err := importmap.WalkApp(t.Context(), wasmtest.Helper(t), compat.NewResolver(app), []string{filepath.Join(app, "src", "main.ts")})
+
+			require.ErrorContains(t, err, tt.want)
+			assert.NotContains(t, err.Error(), "main.ts", "the importer is not where it fails")
+		})
+	}
+}
+
+func TestWalkApp_NoSuchFile(t *testing.T) {
+	const imports = `{"imports": {"#/*": "./src/*"}}`
+	tests := map[string]struct {
+		specifier string
+		manifest  string
+		want      string
+	}{
+		"relative":             {specifier: "./utli.ts", manifest: imports, want: `src/main.ts:2: Could not resolve "./utli.ts"`},
+		"by @/":                {specifier: "@/utli", manifest: imports, want: `src/main.ts:2: imports "@/utli", which is not a file of the app`},
+		"by #/":                {specifier: "#/utli.ts", manifest: imports, want: `src/main.ts:2: imports "#/utli.ts", which names no file: write its extension`},
+		"by #/, no extension":  {specifier: "#/util", manifest: imports, want: `src/main.ts:2: imports "#/util", which names no file: write its extension`},
+		"by #/, not declared":  {specifier: "#/util.ts", manifest: `{}`, want: `have "imports" in package.json map it, as "#/*": "./src/*"`},
+		"by #/, in other case": {specifier: "#/Util.ts", manifest: imports, want: `src/main.ts:2: imports "#/Util.ts", but the file is util.ts: write it in the same case`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(app, "src"), 0o755))
+			for file, content := range map[string]string{
+				"package.json": tt.manifest,
+				"src/util.ts":  "export const a = 1;",
+				"src/main.ts":  "// the app\nimport { a } from \"" + tt.specifier + "\"; console.log(a);",
+			} {
+				require.NoError(t, os.WriteFile(filepath.Join(app, file), []byte(content), 0o644))
+			}
+
+			_, err := importmap.WalkApp(t.Context(), wasmtest.Helper(t), compat.NewResolver(app), []string{filepath.Join(app, "src", "main.ts")})
+
+			assert.ErrorContains(t, err, tt.want)
+		})
+	}
+}

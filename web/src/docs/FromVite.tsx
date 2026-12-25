@@ -114,9 +114,10 @@ export default function FromVite() {
         <a href="/scope">What udone does</a>.
       </p>
       <p>
-        <code>@/</code> means <code>src/</code> with nothing to declare. Other aliases and{" "}
-        <code>tsconfig.json</code>'s <code>paths</code> are not read: <code>tidy</code> names each
-        import to rewrite with <code>@/</code>.
+        <code>@/</code> means <code>src/</code> with nothing to declare, so imports that use it stay
+        as they are. Other aliases and <code>tsconfig.json</code>'s <code>paths</code> are not
+        read: <code>tidy</code> names each import to rewrite, with <code>#/</code> (see{" "}
+        <a href="/getting-started">Getting started</a>).
       </p>
       <p data-since="0.6.0">
         Decorators are TC39's; <code>experimentalDecorators</code> is ignored with a warning. In

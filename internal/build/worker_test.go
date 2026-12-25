@@ -73,7 +73,7 @@ func TestBuild_Worker(t *testing.T) {
 				"src/main.ts":   start,
 				"src/deep/w.ts": `import "nowhere";`,
 			},
-			wantErr: `worker src/deep/w.ts: Could not resolve "nowhere"`,
+			wantErr: `worker src/deep/w.ts: src/deep/w.ts:1: Could not resolve "nowhere"`,
 		},
 	}
 	for name, tt := range tests {

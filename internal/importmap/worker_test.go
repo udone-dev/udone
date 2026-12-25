@@ -55,8 +55,8 @@ func TestWorkerBundler_Bundle(t *testing.T) {
 			wantNot:   []string{`"development "`, `from"`, "sourceMappingURL", "license"},
 			wantLegal: "greet's license",
 		},
-		"a style sheet":                {file: "src/styled.ts", wantErr: `src/styled.ts imports "./a.css.js": a worker has no page to style`},
-		"a path out of the app":        {file: "src/out.ts", wantErr: `src/out.ts imports "../../out.ts", which is not a file of the app`},
+		"a style sheet":                {file: "src/styled.ts", wantErr: `src/styled.ts:1: imports "./a.css.js": a worker has no page to style`},
+		"a path out of the app":        {file: "src/out.ts", wantErr: `src/out.ts:1: imports "../../out.ts", which is not a file of the app`},
 		"a script that does not parse": {file: "src/bad.ts", wantErr: `Expected identifier but found "="`},
 		"a package not locked":         {file: "src/lost.ts", wantErr: `Could not resolve "nowhere"`},
 	}

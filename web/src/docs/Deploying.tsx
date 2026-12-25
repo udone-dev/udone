@@ -42,7 +42,7 @@ const cspHeaders = `/*
 const subdomains = `index.html          example.com        -> dist/
 docs.index.html     docs.example.com   -> docs.dist/
 favicon.ico         both
-src/brand/logo.svg  import logo from "@/brand/logo.svg"`;
+src/brand/logo.svg  import logo from "#/brand/logo.svg"`;
 
 const dockerMultiStage = `FROM ghcr.io/udone-dev/udone:0.8 AS frontend
 WORKDIR /app

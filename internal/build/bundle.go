@@ -707,7 +707,7 @@ func (cc *cachedCompiler) keep() {
 
 // outsideApp is the error of an import by path, of args, that names no file
 // of the app: one that leaves the app names the fix, the package's name for
-// a file of a local package, and @/ for one below src.
+// a file of a local package, and #/ for one below src.
 func outsideApp(appDir string, locals []localpkg.Package, args api.OnResolveArgs) error {
 	target := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
 	if rel, err := filepath.Rel(appDir, target); err == nil && filepath.IsLocal(rel) {
@@ -716,5 +716,5 @@ func outsideApp(appDir string, locals []localpkg.Package, args api.OnResolveArgs
 	if p, _, ok := localpkg.Holding(locals, target); ok {
 		return fmt.Errorf("imports %q, which is outside the app: import the local package %s by its name, as %q", args.Path, p.Name, p.Name)
 	}
-	return fmt.Errorf(`imports %q, which is outside the app: import a local package by its name, declared in package.json as "file:", and a file of the app below src as "@/..."`, args.Path)
+	return fmt.Errorf(`imports %q, which is outside the app: import a local package by its name, declared in package.json as "file:", and a file of the app below src as "#/...", with "imports": { "#/*": "./src/*" } in package.json`, args.Path)
 }

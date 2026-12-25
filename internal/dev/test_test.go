@@ -116,7 +116,7 @@ func TestServe_Tests(t *testing.T) {
 	assert.Equal(t, 404, status, "only a test has a page")
 
 	assert.Equal(t, []testapi.Event{
-		{Type: "load", Error: &testapi.Error{Message: `Could not resolve "missing"`}},
+		{Type: "load", Error: &testapi.Error{Message: `src/broken_test.ts:1: Could not resolve "missing"`}},
 		{Type: "done"},
 	}, got.of("src/broken_test.ts"), "a test the walk fails on is reported, and the others run")
 
@@ -159,7 +159,7 @@ func TestServe_Tests_BrokenHelper(t *testing.T) {
 		Tests: &Tests{Files: []string{"src/a_test.ts"}, Report: func(string, testapi.Event) {}, Ready: func() {}},
 	})
 
-	assert.EqualError(t, err, `src/fake.ts: Could not resolve "missing"`, "a helper that fails the walk fails it all, and is named")
+	assert.EqualError(t, err, `src/fake.ts:1: Could not resolve "missing"`, "a helper that fails the walk fails it all, and is named")
 }
 
 // TestServe_Tests_DevToolsProbe asks for what DevTools asks every page's

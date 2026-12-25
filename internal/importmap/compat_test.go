@@ -280,7 +280,7 @@ func TestMake_SheetImportsPackageSheet_Unlocked(t *testing.T) {
 
 	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, nil, []string{tailwind.Plugin})
 
-	assert.EqualError(t, err, `src/style.css imports "other/style.css", which is neither a file beside it nor a sheet of a locked package`)
+	assert.EqualError(t, err, `src/style.css:1: imports "other/style.css", which is neither a file beside it nor a sheet of a locked package`)
 }
 
 // sheetApp is an app of files, besides index.html, and a package, greet,
