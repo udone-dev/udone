@@ -453,6 +453,9 @@ func startsAwait(appDir string, keys []string) (bool, error) {
 	return false, nil
 }
 
+// stubExt ends the path of a stub, which is CommonJS.
+const stubExt = ".cjs"
+
 // placer gives, for a module of the app by its name in the metafile, how a
 // build of one file of a split bundle resolves an import of it, if another
 // file holds it.
@@ -468,7 +471,8 @@ func (p *splitPlan) place(file int) placer {
 		case dynamic:
 			return api.OnResolveResult{Path: loadMark + key, External: true}, true
 		}
-		return api.OnResolveResult{Path: key, Namespace: stubNamespace}, true
+		// Not as key ends: esbuild reads no CommonJS in a .mjs.
+		return api.OnResolveResult{Path: key + stubExt, Namespace: stubNamespace}, true
 	}
 }
 
@@ -495,7 +499,7 @@ func splitModules(p *splitPlan, appDir string) api.Plugin {
 			return api.OnLoadResult{Contents: &code, ResolveDir: appDir, Loader: api.LoaderJS}, nil
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: stubNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
-			k, _ := slices.BinarySearch(p.stubs, args.Path)
+			k, _ := slices.BinarySearch(p.stubs, strings.TrimSuffix(args.Path, stubExt))
 			// CommonJS, for the names it exports are the module's, which the
 			// page's file gives only once it has run the module.
 			code := `module.exports=require(` + jsString(strconv.Itoa(k)) + `).default;`
@@ -622,19 +626,21 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		code = loadCall.ReplaceAllStringFunc(code, func(found string) string {
 			key := loadCall.FindStringSubmatch(found)[1]
 			home := plan.home[key]
-			var early strings.Builder
+			preload := ""
 			if home > 0 {
-				if len(packages[home]) > 0 {
-					preloads = true
-					early.WriteString("$udonePreload(" + strings.Join(packages[home], ",") + "),")
-				}
+				// Asked for now, not once the chunk has arrived, but not run:
+				// import() would run each as it comes, with the packages it
+				// imports, not in the order the chunk imports them.
+				early := slices.Clone(packages[home])
 				for _, need := range plan.needs[home] {
-					// Asked for now, not once the chunk has run; its own
-					// import reports a failure.
-					early.WriteString("import(" + jsString(plan.specifier(need)) + ").catch(()=>{}),")
+					early = append(early, jsString(plan.specifier(need)))
+				}
+				if len(early) > 0 {
+					preloads = true
+					preload = "$udonePreload(" + strings.Join(early, ",") + "),"
 				}
 			}
-			return "(" + early.String() + "import(" + jsString(plan.specifier(home)) + ")).then(m=>m." + plan.loaders[key] + "())"
+			return "(" + preload + "import(" + jsString(plan.specifier(home)) + ")).then(m=>m." + plan.loaders[key] + "())"
 		})
 		if preloads {
 			code += preloadPackages
