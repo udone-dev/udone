@@ -515,7 +515,7 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(page), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(s.comments.Replace(page)), 0o644); err != nil {
 			return err
 		}
 	}
