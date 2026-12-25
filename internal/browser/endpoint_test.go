@@ -2,6 +2,7 @@ package browser_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -148,4 +149,29 @@ func TestPage_DevToolsURL(t *testing.T) {
 	got := page.DevToolsURL()
 
 	assert.Equal(t, "devtools://devtools/bundled/inspector.html?ws="+u.Host+"/devtools/page/T1", got)
+}
+
+// A call whose time runs out as it is sent ends alone: the browser stays for
+// the others, as the pages rendered beside one that is slow.
+func TestBrowser_CallCanceled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	fake := newFakeBrowser(t)
+	endpoint, err := url.Parse("ws" + strings.TrimPrefix(fake.server.URL, "http") + "/devtools/browser/1")
+	require.NoError(t, err)
+	b, err := browser.Launch(ctx, browser.Options{Endpoint: endpoint})
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	page, err := b.Open(ctx, "about:blank", "", func(string, json.RawMessage) {})
+	require.NoError(t, err)
+
+	for i := range 300 {
+		short, stop := context.WithTimeout(ctx, time.Duration(i)*time.Microsecond)
+		if err := page.Call(short, "Runtime.enable", nil, nil); err != nil {
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		}
+		stop()
+	}
+
+	assert.NoError(t, page.Call(ctx, "Runtime.enable", nil, nil))
 }
