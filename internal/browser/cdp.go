@@ -132,21 +132,32 @@ func (c *cdp) callIn(ctx context.Context, session, method string, params, result
 	if session != "" {
 		message["sessionId"] = session
 	}
-	// Not ended with ctx: a write cut short closes the connection, and with it
-	// every other page.
-	sending, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
-	defer cancel()
-	if err := wsjson.Write(sending, c.conn, message); err != nil {
+	// The write is not ended with ctx, only no longer waited for: one cut short
+	// closes the connection, and with it every other page.
+	sent := make(chan error, 1)
+	go func() {
+		sending, cancel := context.WithTimeout(context.WithoutCancel(ctx), sendTimeout)
+		defer cancel()
+		sent <- wsjson.Write(sending, c.conn, message)
+	}()
+	forget := func() {
 		c.mu.Lock()
+		defer c.mu.Unlock()
 		delete(c.waiting, id)
-		c.mu.Unlock()
-		return fmt.Errorf("%s: %w", method, err)
 	}
 	select {
 	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.waiting, id)
-		c.mu.Unlock()
+		forget()
+		return fmt.Errorf("%s: %w", method, ctx.Err())
+	case err := <-sent:
+		if err != nil {
+			forget()
+			return fmt.Errorf("%s: %w", method, err)
+		}
+	}
+	select {
+	case <-ctx.Done():
+		forget()
 		return fmt.Errorf("%s: %w", method, ctx.Err())
 	case r, ok := <-ch:
 		if !ok {
