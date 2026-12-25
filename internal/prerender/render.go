@@ -297,6 +297,11 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	if err := page.Call(ctx, "Fetch.enable", map[string]any{"patterns": heldPatterns(url)}, nil); err != nil {
 		return pageResult{}, err
 	}
+	// A service worker that took over the page would fetch for it, out of
+	// its sight: its requests would be answered, not held.
+	if err := page.Call(ctx, "Network.setBypassServiceWorker", map[string]any{"bypass": true}, nil); err != nil {
+		return pageResult{}, err
+	}
 	if err := page.Navigate(ctx, url); err != nil {
 		return pageResult{}, err
 	}

@@ -82,12 +82,23 @@ func TestRender(t *testing.T) {
 			held:   "/missing",
 			want:   "<p>Loading</p>",
 		},
+		"a request held, by a service worker's page": {
+			root:   `<p>Loading</p>`,
+			script: `fetch("/slow"); navigator.serviceWorker.register("/sw.js"); navigator.serviceWorker.addEventListener("controllerchange", () => { document.querySelector("p").textContent = "Claimed"; fetch("/missing").then((r) => { document.querySelector("p").textContent = "Answered " + r.status; }); });`,
+			held:   "/missing",
+			want:   "<p>Claimed</p>",
+		},
 		"thrown after drawing": {
 			root:      `<p>Loading</p>`,
 			script:    `setTimeout(() => { document.querySelector("p").textContent = "Drawn"; throw new Error("broken"); }, 50);`,
 			want:      "<p>Drawn</p>",
 			wantThrew: "Error: broken",
 		},
+	}
+	scripts := map[string]string{
+		// A service worker that takes over the page at once, and answers its
+		// requests from the network.
+		"/sw.js":     `addEventListener("install", () => skipWaiting()); addEventListener("activate", (e) => e.waitUntil(clients.claim())); addEventListener("fetch", (e) => e.respondWith(fetch(e.request)));`,
 	}
 	b := browsertest.Launch(t)
 	defer func() { assert.NoError(t, b.Stop()) }()
@@ -104,6 +115,14 @@ func TestRender(t *testing.T) {
 					return
 				case "/missing":
 					http.NotFound(w, r)
+					return
+				case "/slow":
+					time.Sleep(700 * time.Millisecond)
+					return
+				case "/sw.js", "/worker.js":
+					w.Header().Set("Content-Type", "text/javascript")
+					_, err := io.WriteString(w, scripts[r.URL.Path])
+					assert.NoError(t, err)
 					return
 				}
 				w.Header().Set("Content-Type", "text/html")
