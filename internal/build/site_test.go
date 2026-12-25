@@ -81,7 +81,7 @@ func TestBuild_Sites(t *testing.T) {
 	for _, name := range []string{"", "docs"} {
 		out := filepath.Join(app, map[string]string{"": "dist", "docs": "docs.dist"}[name])
 
-		warnings, leftOut, err := build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, name, out, tree, "", "lock-1", nil, "/", false, packages, nil)
+		warnings, leftOut, err := build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, name, out, tree, "", "lock-1", nil, "/", packages, nil)
 
 		require.NoError(t, err)
 		assert.Empty(t, warnings)
@@ -154,7 +154,7 @@ func TestBuild_SitesTailwind(t *testing.T) {
 			outs := map[string]map[string]string{}
 			for _, site := range []string{"", "docs"} {
 				out := filepath.Join(t.TempDir(), "out")
-				_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, fakeTailwind{}, app, site, out, tree, "", "lock-1", plugins, "/", false, packages, nil)
+				_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, fakeTailwind{}, app, site, out, tree, "", "lock-1", plugins, "/", packages, nil)
 				require.NoError(t, err)
 				outs[site] = built(t, out)
 			}
@@ -191,7 +191,7 @@ func TestBuild_SitesSheets(t *testing.T) {
 			}
 			out := filepath.Join(app, "dist")
 
-			_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, "", out, tree, "", "lock-1", nil, "/", false, packages, nil)
+			_, _, err := build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, "", out, tree, "", "lock-1", nil, "/", packages, nil)
 
 			require.NoError(t, err)
 			assert.Contains(t, built(t, out)["src/print.css"], ".editor")
@@ -209,7 +209,7 @@ func TestBuild_SitesStaleRecord(t *testing.T) {
 	_, err = importmap.Write(record, &made)
 	require.NoError(t, err)
 
-	_, _, err = build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, "docs", filepath.Join(app, "docs.dist"), tree, "", "lock-1", nil, "/", false, packages, nil)
+	_, _, err = build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, "docs", filepath.Join(app, "docs.dist"), tree, "", "lock-1", nil, "/", packages, nil)
 
 	assert.ErrorContains(t, err, "js.importmap.json does not cover editor@1.0.0/index.js; run udone tidy")
 	assert.NoDirExists(t, filepath.Join(app, "docs.dist"))

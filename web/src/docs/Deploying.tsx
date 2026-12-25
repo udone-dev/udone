@@ -245,9 +245,9 @@ export default function Deploying() {
       </p>
       <p data-since="0.6.0">
         A style sheet is written with the sheets it <code>@import</code>s joined into it, so the
-        page loads its style in one request. On a page that shows something before its scripts
-        run, <code>@font-face</code> rules with <code>font-display: swap</code> move to a sheet linked
-        at the end of the body, so they do not hold up the first paint.
+        page loads its style in one request. <code>@font-face</code> rules with
+        <code>font-display: swap</code> move to a sheet linked at the end of the body, so they do not
+        hold up the first paint of the prerendered page.
       </p>
 
       <section data-since="0.7.0">

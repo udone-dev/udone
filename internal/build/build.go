@@ -74,7 +74,7 @@ type styleCompiler interface {
 //
 // It returns what the user should know of the build that did not stop it,
 // and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, prerender bool, locked []npm.Package, jsr map[string]string) (warnings, leftOut []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string) (warnings, leftOut []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -241,7 +241,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 		}
 		return minifiedSheet(name, css)
 	}
-	leftOut, rooted, err := copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base, prerender)
+	leftOut, rooted, err := copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -492,8 +492,8 @@ func ownPath(path string) string {
 // minified, with the sheets it @imports joined in where that keeps their
 // order.
 //
-// On a page that shows something before its scripts run (staticContent), as
-// every page does that prerender writes its first render into, the
+// As every page shows something before its scripts run, since prerender
+// writes its first render into it, the
 // @font-face rules of a plain sheet the page loads are taken out of the file
 // its hashed name holds into one of their own (splitFaces), which the head
 // preloads and the end of the body links (faceLinks); not for a sheet the
@@ -504,7 +504,7 @@ func ownPath(path string) string {
 // It returns what it left out at the top of the app, a directory with a
 // trailing /, but for what udone and the tools before it read
 // (compat.HiddenAppPath): the user may have meant the page to have it.
-func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, app fs.FS, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string, prerender bool) (leftOut, warnings []string, err error) {
+func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *compat.Resolver, app fs.FS, appDir, outDir, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), sheetImports, joinSheet func(name string, css []byte) ([]byte, error), joiner sheetJoiner, base string) (leftOut, warnings []string, err error) {
 	c := &copier{
 		ctx: ctx, styles: styles, env: env, files: files, sheetImports: sheetImports, joinSheet: joinSheet, joiner: joiner, appDir: appDir, outDir: outDir, app: app, base: base,
 		written: map[string]string{}, reserved: map[string]string{}, done: map[string]copied{},
@@ -524,7 +524,7 @@ func copyApp(ctx context.Context, styles styleCompiler, env rewriter, files *com
 	}
 	var seeds []string
 	if page != nil {
-		if seeds, err = c.page(string(page), head, scripts, sheetOf, prerender); err != nil {
+		if seeds, err = c.page(string(page), head, scripts, sheetOf); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -590,10 +590,9 @@ func (made copied) file() reach.File {
 // page writes index.html, with head and the links to the style sheets, and
 // the sheets it links under the names that carry their hashes. It returns
 // the files it wrote, for reach.Walk to read.
-func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool), prerender bool) ([]string, error) {
+func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifier string) (href, integrity string, ok bool)) ([]string, error) {
 	hashed := maps.Clone(scripts.entries) // app file -> the file index.html links to
 	linked, conditioned := linkedSheets(page)
-	splits := prerender || staticContent(page)
 	var sheets []string                // under src, linked or imported, in the order they apply
 	faces := map[string]writtenSheet{} // sheet, as in scripts.styles -> the @font-face rules taken out of it
 	wrote := []string{"index.html"}
@@ -619,7 +618,7 @@ func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifie
 		// the @font-face rules are taken out; reach.Walk still reads all of
 		// the sheet for it, from c.done, and the rules' file is beside it.
 		linkedContent := made.content
-		if splits && !slices.Contains(conditioned, sheet) && importmap.PlainSheet(c.app, sheet) {
+		if !slices.Contains(conditioned, sheet) && importmap.PlainSheet(c.app, sheet) {
 			if rest, faceRules := splitFaces(string(made.content)); faceRules != "" {
 				file := contentName(strings.TrimSuffix(sheet, ".css")+".fonts.css", faceRules)
 				if err := c.write(file, "", copied{content: []byte(faceRules)}); err != nil {
@@ -641,15 +640,13 @@ func (c *copier) page(page, head string, scripts *bundled, sheetOf func(specifie
 			if !ok {
 				return nil, fmt.Errorf("the app imports %q, which js.importmap.json does not list as a style sheet; run udone tidy", specifier)
 			}
-			if splits {
-				rest, moved, err := c.splitPackageSheet(specifier)
-				if err != nil {
-					return nil, err
-				}
-				if moved.file != "" {
-					faces[sheet] = moved
-					href, integrity = rest.href(c.base), rest.integrity
-				}
+			rest, moved, err := c.splitPackageSheet(specifier)
+			if err != nil {
+				return nil, err
+			}
+			if moved.file != "" {
+				faces[sheet] = moved
+				href, integrity = rest.href(c.base), rest.integrity
 			}
 			if href != "" {
 				head += `<link rel="stylesheet" href="` + html.EscapeString(href) + `" integrity="` + html.EscapeString(integrity) + `" crossorigin="anonymous">`
@@ -1046,38 +1043,6 @@ func linkedSheets(page string) (linked, conditioned []string) {
 		}
 	}
 	return linked, conditioned
-}
-
-var (
-	headEnd = regexp.MustCompile(`(?i)</head\s*>`)
-	// unseen matches what a page has that shows nothing: an element whose
-	// content is not shown, or a tag that holds the document's parts or
-	// describes it.
-	unseen = regexp.MustCompile(`(?is)<(script|style|template|title|noscript)\b.*?</(script|style|template|title|noscript)\s*>|</?(html|head|body|link|meta|base)\b[^>]*>`)
-	// emptyElement matches an element with nothing in it, as the
-	// <div id="root"></div> a script draws the app into.
-	emptyElement = regexp.MustCompile(`(?is)<[a-z][a-z0-9-]*\b[^>]*>\s*</[a-z][a-z0-9-]*\s*>`)
-)
-
-// staticContent reports whether the page shows something of its own before
-// its scripts have run, as a splash or a heading: text, or an element other
-// than its scripts and the empty element they draw into, in its body. Then
-// its first paint is worth having sooner, without waiting for the fonts'
-// rules; a page that its scripts draw has nothing to show before them.
-func staticContent(page string) bool {
-	page = htmlComments.ReplaceAllString(page, "")
-	if end := headEnd.FindStringIndex(page); end != nil {
-		page = page[end[1]:]
-	}
-	page = unseen.ReplaceAllString(page, "")
-	for {
-		emptied := emptyElement.ReplaceAllString(page, "")
-		if emptied == page {
-			break
-		}
-		page = emptied
-	}
-	return strings.TrimSpace(page) != ""
 }
 
 // writtenSheet is a sheet build writes and the page links: the @font-face
