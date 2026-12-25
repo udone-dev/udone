@@ -191,11 +191,3 @@ jobs:
             "$RUNNER_TEMP/udone" tidy -cache "$RUNNER_TEMP/cache" "$app"
           done
           git diff --exit-code -- examples
-  try-image: # temporary
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          mkdir img && CGO_ENABLED=0 GOTOOLCHAIN=auto go build -o img/udone-linux-amd64 ./cmd/udone
-          docker build -f docker/Dockerfile -t udone-check img
-          docker run --rm --entrypoint sh udone-check -c 'udone new -template solid /app && udone build /app && test -f /app/dist/index.html'
