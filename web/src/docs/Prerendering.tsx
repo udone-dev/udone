@@ -166,15 +166,24 @@ export default function Prerendering() {
         link of your app's to a URL of your server's, as <code>/api/logout</code>, is written as
         without prerendering.
       </p>
+      <p data-since="0.8.0">
+        Any change to the DOM counts, an attribute or a style set by a script too. A loading state
+        that animates by changing the DOM, as a spinner or a progress bar that a timer moves, keeps
+        each page where it shows from being done until the 15 s are up, so the build takes that long
+        for each such page. Animate it with CSS, as <code>@keyframes</code>, which changes no DOM.
+      </p>
 
       <section data-since="0.8.0">
         <h2>Data in the HTML</h2>
         <p>
           What a page fetches from a file of the app, and from other hosts, is answered and waited
           for, and is in the HTML. Any other request to the app's own server, by{" "}
-          <code>fetch</code>, <code>XMLHttpRequest</code> or <code>EventSource</code>, as for{" "}
-          <code>/api/posts</code>, is held: never answered, and not waited for. udone asks no
-          backend while it builds. The page then shows its placeholder, the fallback of Solid's{" "}
+          <code>fetch</code>, <code>XMLHttpRequest</code>, <code>EventSource</code> or{" "}
+          <code>&lt;link rel="preload" as="fetch"&gt;</code>, as for <code>/api/posts</code>, is
+          held: never answered, and not waited for, even from a worker or under a service worker.
+          udone asks no backend while it builds. A synchronous <code>XMLHttpRequest</code> would
+          stop the page while it is held: once the page stops answering, about a second, the
+          requests held are answered as a server with no such file answers, with 404. The page then shows its placeholder, the fallback of Solid's{" "}
           <code>Loading</code>, React's <code>Suspense</code> or the app's own loading state, and
           that is what is written; the visitor's browser fetches the data.
         </p>
