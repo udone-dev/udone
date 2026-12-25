@@ -345,6 +345,9 @@ func TestRun_NoBrowser(t *testing.T) {
 			page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 			require.NoError(t, err)
 			assert.Equal(t, testPage, string(page))
+			shell, err := os.ReadFile(filepath.Join(dir, "200.html"))
+			require.NoError(t, err)
+			assert.Equal(t, testPage, string(shell), "the host may be set to answer with it")
 		})
 	}
 }
@@ -392,7 +395,7 @@ func TestRun_BadPath(t *testing.T) {
 // TestRun_OwnFile keeps a file of the app's where a listed page would be
 // written, and says so.
 func TestRun_OwnFile(t *testing.T) {
-	dir := apptest.App(t, map[string]string{"index.html": testPage, "404.html": "the app's own"})
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "404.html": "the app's own", "200.html": "its own too"})
 	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
 	require.NoError(t, err)
 
@@ -400,6 +403,9 @@ func TestRun_OwnFile(t *testing.T) {
 
 	require.ErrorContains(t, err, "no browser")
 	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file of the app's own, which is kept, so the page is not rendered`}, rep.Warnings)
+	shell, err := os.ReadFile(filepath.Join(dir, "200.html"))
+	require.NoError(t, err)
+	assert.Equal(t, "its own too", string(shell))
 }
 
 // TestRun_Address renders two pages in a browser with a share link of each and

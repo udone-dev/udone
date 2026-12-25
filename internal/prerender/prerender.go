@@ -56,6 +56,11 @@ type Options struct {
 	Browser         browser.Options
 }
 
+// shellFile is the file of the output that has index.html as it was built, for
+// a host to answer a path that has no page with: index.html has the page at /
+// written into it, which is not what the app shows elsewhere.
+const shellFile = "200.html"
+
 // maxPages is how many pages Run renders at most.
 const maxPages = 500
 
@@ -122,6 +127,12 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	content, err := os.ReadFile(indexFile)
 	if err != nil {
 		return rep, err
+	}
+	// Whether or not the pages render, as the host is set to answer with it.
+	if !isFile(o.App, o.OutDir, "/"+shellFile) {
+		if err := os.WriteFile(filepath.Join(o.OutDir, shellFile), content, 0o644); err != nil {
+			return rep, err
+		}
 	}
 	s, err := newShell(string(content))
 	if err != nil {

@@ -117,6 +117,15 @@ export default function Prerendering() {
         <code>/en/404.html</code>. A <code>404.html</code> of your own beside{" "}
         <code>index.html</code> is kept, with a warning if you list <code>/404</code>.
       </p>
+      <p data-since="0.8.0">
+        <code>dist/200.html</code> is <code>index.html</code> as it is without prerendering, with
+        nothing rendered in it. If your app has routes that no page is written for, as{" "}
+        <code>/users/123</code>, have your host answer those with <code>200.html</code>:{" "}
+        <code>index.html</code> would show the visitor the page at <code>/</code> until the app has
+        started. In nginx that is <code>try_files $uri $uri/ /200.html;</code>, and on Netlify{" "}
+        <code>/* /200.html 200</code> in <code>_redirects</code>. A <code>200.html</code> of your own
+        beside <code>index.html</code> is kept.
+      </p>
       <p data-since="0.7.0">
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.
