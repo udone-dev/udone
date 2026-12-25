@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/png"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/dev"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
@@ -330,6 +332,52 @@ addEventListener("scroll", () => { throw new Error("scrolled"); });
 
 	require.Error(t, err)
 	assert.Contains(t, log.String(), "the page threw: Error: scrolled")
+}
+
+// A module that throws as it is updated is told of too: the page catches it,
+// to show it.
+func TestDev_TellsUpdateErrors(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	b, err := browser.Launch(ctx, testBrowser(t))
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	app := apptest.App(t, map[string]string{
+		"index.html":  `<!doctype html><html><head><!-- importmap --><script type="module" src="/src/main.ts"></script></head><body></body></html>`,
+		"src/main.ts": "import.meta.hot.accept(); console.error(\"loaded\");",
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	told, tell := io.Pipe()
+	cache := t.TempDir()
+	serving, stop := context.WithCancel(ctx)
+	served := make(chan error, 1)
+	go func() {
+		served <- dev.Serve(serving, ln, dev.Options{
+			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Out: tell, Log: slog.New(slog.DiscardHandler),
+		})
+	}()
+	defer func() {
+		assert.NoError(t, told.Close())
+		stop()
+		assert.NoError(t, <-served)
+	}()
+	defer context.AfterFunc(ctx, func() { assert.NoError(t, told.CloseWithError(ctx.Err())) })()
+	page, err := b.Open(ctx, "http://"+ln.Addr().String()+"/", "", func(string, json.RawMessage) {})
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, page.Close()) }()
+	lines := bufio.NewScanner(told)
+	require.True(t, lines.Scan(), lines.Err())
+	require.Equal(t, "/ logged an error: loaded", lines.Text())
+
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte("import.meta.hot.accept(); throw new Error(\"broke\");"), 0o644))
+
+	require.True(t, lines.Scan(), lines.Err())
+	for strings.HasPrefix(lines.Text(), "  ") { // the stack of the first
+		require.True(t, lines.Scan(), lines.Err())
+	}
+	assert.Equal(t, "/ threw: Error: broke", lines.Text())
 }
 
 // Under dev, the page's own errors reach the terminal it runs in, by the
