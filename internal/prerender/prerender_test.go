@@ -655,3 +655,18 @@ func TestWrite_RootNotRendered(t *testing.T) {
 	assert.Equal(t, testPage, string(page), "as it was built")
 	assert.NoDirExists(t, filepath.Join(dir, "udone"))
 }
+
+// TestRun_SVGLink renders a page in a browser whose link is an SVG <a>, whose
+// href is not a string, and follows it.
+func TestRun_SVGLink(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const main = `document.getElementById("root").innerHTML = '<svg><a href="/drawing"><text>x</text></a></svg>';`
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
+
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, rep.Rendered, "/, /about of index.html and /drawing")
+	assert.Empty(t, rep.Warnings)
+	assert.FileExists(t, filepath.Join(dir, "drawing", "index.html"))
+}

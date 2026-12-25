@@ -67,7 +67,9 @@ const collectScript = `((ids) => {
     const el = document.getElementById(id);
     if (el && el.childNodes.length > 0) mounts[id] = el.innerHTML;
   }
-  const links = [...document.querySelectorAll("a[href]")].filter((a) => !a.hasAttribute("download")).map((a) => a.href);
+  // An SVG <a>'s href is no string: its attribute, read against the page.
+  const resolve = (a) => { try { return new URL(a.getAttribute("href"), document.baseURI).href; } catch { return ""; } };
+  const links = [...document.querySelectorAll("a[href]")].filter((a) => !a.hasAttribute("download")).map(resolve).filter((href) => href !== "");
   const { built } = window.__udonePrerender;
   const { lang, dir } = document.documentElement;
   const changed = {};
