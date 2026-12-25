@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -372,9 +373,6 @@ func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages 
 			tests = slices.DeleteFunc(tests, func(t string) bool { return t == at.File })
 			continue
 		}
-		if errors.As(err, &at) {
-			return nil, nil, fmt.Errorf("%s: %w", at.File, err)
-		}
 		if err != nil {
 			return nil, nil, err
 		}
@@ -386,10 +384,28 @@ func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages 
 // FileError is an error of a walk in a file of the app.
 type FileError struct {
 	File string // relative to the app, slash-separated
+	Line int    // of the import that failed; 0 if unknown
 	Text string
 }
 
-func (e *FileError) Error() string { return e.Text }
+func (e *FileError) Error() string {
+	if e.Line == 0 {
+		return e.File + ": " + e.Text
+	}
+	return fmt.Sprintf("%s:%d: %s", e.File, e.Line, e.Text)
+}
+
+// ImportLine is the line of the first import of specifier in source, a
+// module or a style sheet, or 0 if none looks like one.
+func ImportLine(source []byte, specifier string) int {
+	quoted := regexp.QuoteMeta(specifier)
+	statement := regexp.MustCompile(`\b(?:from|import(?:\s*\(|\s+url\()?)\s*(?:"` + quoted + `"|'` + quoted + `')`)
+	at := statement.FindIndex(source)
+	if at == nil {
+		return 0
+	}
+	return bytes.Count(source[:at[1]], []byte("\n")) + 1
+}
 
 // buildError is what esbuild says in msg, of a build in dir, as a
 // FileError when it is in a file of the app at appDir.
@@ -405,7 +421,18 @@ func buildError(appDir, dir string, msg api.Message) error {
 	if err != nil || !filepath.IsLocal(rel) {
 		return errors.New(msg.Text)
 	}
-	return &FileError{File: filepath.ToSlash(rel), Text: msg.Text}
+	name := filepath.ToSlash(rel)
+	failed := &FileError{File: name, Text: strings.TrimPrefix(msg.Text, name+" ")}
+	// The location is in the module as compiled, whose lines are not the
+	// file's: the import it holds is looked for in the file.
+	at := msg.Location
+	if end := at.Column + at.Length; end <= len(at.LineText) {
+		specifier := strings.Trim(at.LineText[at.Column:end], `"'`)
+		if source, err := os.ReadFile(file); err == nil && specifier != "" { // else only the line is lost
+			failed.Line = ImportLine(source, specifier)
+		}
+	}
+	return failed
 }
 
 // makeMap walks the app once for the development or the production build:
@@ -1084,6 +1111,12 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 				}
 				if strings.HasPrefix(args.Path, ".") || strings.HasPrefix(args.Path, "/") {
 					return api.OnResolveResult{}, nil // esbuild says what is wrong
+				}
+				if strings.HasPrefix(args.Path, "@/") {
+					return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
+				}
+				if strings.HasPrefix(args.Path, "#/") {
+					return api.OnResolveResult{}, fmt.Errorf(`imports %q, which names no file: it needs the file's extension, and "imports": { "#/*": "./src/*" } in package.json`, args.Path)
 				}
 				mu.Lock()
 				defer mu.Unlock()

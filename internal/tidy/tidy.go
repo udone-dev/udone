@@ -92,7 +92,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	}
 	if len(aliased) > 0 {
 		slices.Sort(aliased)
-		return Result{}, fmt.Errorf(`the app imports "%s", an alias: udone has none; import from src as "@/...", or from the app's root as "/src/..."`, strings.Join(aliased, `", "`))
+		return Result{}, fmt.Errorf(`the app imports "%s", an alias: udone has none; import what is in src as "#/...", with "imports": { "#/*": "./src/*" } in package.json`, strings.Join(aliased, `", "`))
 	}
 	locals, err := localpkg.Read(appDir)
 	if err != nil {

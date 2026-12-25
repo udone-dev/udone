@@ -2392,7 +2392,7 @@ func TestBuild_LocalPackage_Refused(t *testing.T) {
 		"a file named by URL":                {mod: `console.log(new URL("./logo.svg", import.meta.url));`, want: "an asset inside a local package"},
 		"a path out of the package":          {mod: `import "../other/x.ts";`, want: "outside its package"},
 		"the app's path into the package":    {main: `import "../../ui/mod.ts";`, want: `import the local package @acme/ui by its name, as "@acme/ui"`},
-		"the app's path out of it elsewhere": {main: `import "../../other/x.ts";`, want: `import a local package by its name, declared in package.json as "file:", and a file of the app below src as "@/..."`},
+		"the app's path out of it elsewhere": {main: `import "../../other/x.ts";`, want: `import a local package by its name, declared in package.json as "file:", and a file of the app below src as "#/..."`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

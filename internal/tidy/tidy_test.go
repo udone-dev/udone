@@ -221,7 +221,7 @@ func TestTidy_UnknownPackage(t *testing.T) {
 		},
 		"may be an alias of Vite": {
 			files: map[string]string{"src/main.tsx": `import "@lib/a";`, "vite.config.ts": ""},
-			want:  []string{`src/main.tsx:1 imports "@lib/a": npm has no package @lib/a: `, `if it is an alias of vite.config.ts, which udone does not read, import what is in src as "@/..."`},
+			want:  []string{`src/main.tsx:1 imports "@lib/a": npm has no package @lib/a: `, `if it is an alias of vite.config.ts, which udone does not read, import what is in src as "#/..."`},
 		},
 		"alias": {
 			files: map[string]string{
@@ -231,7 +231,7 @@ func TestTidy_UnknownPackage(t *testing.T) {
 			},
 			want: []string{
 				`src/main.tsx:1 imports "@brand/catalog/catalog.json"`, `src/other.ts:1 imports "@brand/logo"`,
-				`deno.json maps "@brand/" to "../", which udone does not read; import what is in src as "@/..."`,
+				`deno.json maps "@brand/" to "../", which udone does not read; import what is in src as "#/..."`,
 			},
 		},
 		"of JSR": {
@@ -293,7 +293,7 @@ func TestTidy_Alias(t *testing.T) {
 
 	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil)
 
-	assert.ErrorContains(t, err, `the app imports "~/x", an alias: udone has none; import from src as "@/...", or from the app's root as "/src/..."`)
+	assert.ErrorContains(t, err, `the app imports "~/x", an alias: udone has none; import what is in src as "#/...", with "imports": { "#/*": "./src/*" } in package.json`)
 }
 
 // An import from src through @/ is the app's own file, not a package.

@@ -1212,3 +1212,36 @@ func TestReadModule_LocalPackage(t *testing.T) {
 	assert.Equal(t, []string{"@udone/local/@acme/api/mod.ts", "@udone/local/@acme/client/n.ts"}, got.Files)
 	assert.Equal(t, map[string][]string{"greet": {"hello"}}, got.Names)
 }
+
+func TestWalkApp_NoSuchFile(t *testing.T) {
+	const imports = `{"imports": {"#/*": "./src/*"}}`
+	tests := map[string]struct {
+		specifier string
+		manifest  string
+		want      string
+	}{
+		"relative":             {specifier: "./utli.ts", manifest: imports, want: `src/main.ts:2: Could not resolve "./utli.ts"`},
+		"by @/":                {specifier: "@/utli", manifest: imports, want: `src/main.ts:2: imports "@/utli", which is not a file of the app`},
+		"by #/":                {specifier: "#/utli.ts", manifest: imports, want: `src/main.ts:2: imports "#/utli.ts", which names no file: it needs`},
+		"by #/, no extension":  {specifier: "#/util", manifest: imports, want: `src/main.ts:2: imports "#/util", which names no file: it needs the file's extension`},
+		"by #/, not declared":  {specifier: "#/util.ts", manifest: `{}`, want: `and "imports": { "#/*": "./src/*" } in package.json`},
+		"by #/, in other case": {specifier: "#/Util.ts", manifest: imports, want: `src/main.ts:2: imports "#/Util.ts", but the file is util.ts: write it in the same case`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := t.TempDir()
+			require.NoError(t, os.Mkdir(filepath.Join(app, "src"), 0o755))
+			for file, content := range map[string]string{
+				"package.json": tt.manifest,
+				"src/util.ts":  "export const a = 1;",
+				"src/main.ts":  "// the app\nimport { a } from \"" + tt.specifier + "\"; console.log(a);",
+			} {
+				require.NoError(t, os.WriteFile(filepath.Join(app, file), []byte(content), 0o644))
+			}
+
+			_, err := importmap.WalkApp(t.Context(), wasmtest.Helper(t), compat.NewResolver(app), []string{filepath.Join(app, "src", "main.ts")})
+
+			assert.ErrorContains(t, err, tt.want)
+		})
+	}
+}

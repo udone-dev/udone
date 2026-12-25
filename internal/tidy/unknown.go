@@ -1,7 +1,6 @@
 package tidy
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,7 +17,7 @@ import (
 )
 
 // insteadOfAlias is how to import what an alias leads to.
-const insteadOfAlias = `import what is in src as "@/...", and declare a package outside it in package.json by its directory, as "file:../dir"`
+const insteadOfAlias = `import what is in src as "#/...", with "imports": { "#/*": "./src/*" } in package.json, and declare a package outside it in package.json by its directory, as "file:../dir"`
 
 // explainUnknown says, if err is that npm has no package by a name the app
 // imports, where the app imports it and what the name may be instead.
@@ -91,15 +90,13 @@ func insteadOf(alias compat.Alias) string {
 // importOf names the import of specifier and the first line that looks like
 // it, in the files walked.
 func importOf(appDir string, locals []localpkg.Package, walked *importmap.App, specifier string) string {
-	quoted := regexp.QuoteMeta(specifier)
-	statement := regexp.MustCompile(`\b(?:from|import(?:\s*\(|\s+url\()?)\s*(?:"` + quoted + `"|'` + quoted + `')`)
 	for _, name := range slices.Sorted(maps.Keys(walked.Files)) {
 		content, err := os.ReadFile(compat.File(appDir, locals, name))
 		if err != nil {
 			continue // only the place is lost
 		}
-		if at := statement.FindIndex(content); at != nil {
-			return fmt.Sprintf(`%s:%d imports "%s"`, name, bytes.Count(content[:at[1]], []byte("\n"))+1, specifier)
+		if line := importmap.ImportLine(content, specifier); line > 0 {
+			return fmt.Sprintf(`%s:%d imports "%s"`, name, line, specifier)
 		}
 	}
 	return fmt.Sprintf(`the app imports "%s"`, specifier)

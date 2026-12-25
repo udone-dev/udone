@@ -424,7 +424,7 @@ export default function PackageManagement() {
         <li>
           The app imports a local package by its name only, never by a path: an import such as{" "}
           <code>../packages/client/mod.ts</code> is an error that names the package (within the
-          app, import from <code>src</code> as <code>@/</code>).
+          app, import from <code>src</code> as <code>#/</code>).
         </li>
         <li>
           A local package imports its own files, and other packages by their names: an import of

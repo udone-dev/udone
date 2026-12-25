@@ -290,17 +290,24 @@ func (r *Resolver) isFile(dir, name string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// CaseMismatch is the error of a relative import of args that r found no
-// file for, but that names one in another case, as ./app does App.tsx, or
-// nil. Windows and macOS find such a file, and Linux, where a host builds,
-// does not; r finds it nowhere, so that the app does not build on one only.
+// CaseMismatch is the error of an import of args, relative or from src as
+// #/ and @/ are, that r found no file for, but that names one in another
+// case, as ./app does App.tsx, or nil. Windows and macOS find such a file,
+// and Linux, where a host builds, does not; r finds it nowhere, so that the
+// app does not build on one only.
 func (r *Resolver) CaseMismatch(args api.OnResolveArgs) error {
 	p := args.Path
-	relative := p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../")
-	if args.ResolveDir == "" || !relative {
+	var base string
+	switch {
+	case args.ResolveDir == "":
+		return nil
+	case p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../"):
+		base = filepath.Join(args.ResolveDir, filepath.FromSlash(p))
+	case strings.HasPrefix(p, "#/") || strings.HasPrefix(p, "@/"):
+		base = filepath.Join(r.appDir, "src", filepath.FromSlash(p[2:]))
+	default:
 		return nil
 	}
-	base := filepath.Join(args.ResolveDir, filepath.FromSlash(p))
 	dir, name := filepath.Dir(base), filepath.Base(base)
 	entries := r.list(dir)
 	tries := append([]string{""}, extensionOrder...)
@@ -482,7 +489,12 @@ func (r *Resolver) esbuild(b *api.PluginBuild, args api.OnResolveArgs) (file str
 		Kind: args.Kind, Importer: args.Importer, Namespace: args.Namespace, ResolveDir: args.ResolveDir, PluginData: probe{},
 	})
 	if len(found.Errors) == 0 && !found.External {
-		f.file, f.ok = r.own(args, found.Path)
+		// Windows and macOS find a #name in another case too, as they would a
+		// relative import: see CaseMismatch.
+		_, sameCase := r.list(filepath.Dir(found.Path))[filepath.Base(found.Path)]
+		if sameCase || !strings.HasPrefix(args.Path, "#") {
+			f.file, f.ok = r.own(args, found.Path)
+		}
 	}
 	r.mu.Lock()
 	r.asked[k] = f

@@ -283,6 +283,8 @@ func TestResolver_CaseMismatch(t *testing.T) {
 	}{
 		"another case":             {path: "./app", wantErr: `imports "./app", but the file is App.tsx: write it in the same case`},
 		"another case, with ext":   {path: "./APP.tsx", wantErr: `imports "./APP.tsx", but the file is App.tsx: write it in the same case`},
+		"another case, by #/":      {path: "#/app.tsx", wantErr: `imports "#/app.tsx", but the file is App.tsx: write it in the same case`},
+		"another case, by @/":      {path: "@/app", wantErr: `imports "@/app", but the file is App.tsx: write it in the same case`},
 		"the same case":            {path: "./App"},
 		"no such file in any case": {path: "./nothing"},
 		"a package":                {path: "react"},
