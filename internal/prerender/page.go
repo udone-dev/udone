@@ -1,6 +1,7 @@
 package prerender
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -129,6 +130,12 @@ type shell struct {
 	// inPlace says that the app draws in place of what those elements hold
 	// (see Options.RendersInPlace).
 	inPlace bool
+	// modules are the URLs that its import map maps to, with the hash it
+	// gives each, if any: the modules of the build, whose names have their
+	// hash in them.
+	modules map[string]string
+	// loads are the URLs of its src and href attributes.
+	loads map[string]bool
 }
 
 // tagAttrs matches the rest of a tag, whose quoted attributes may have a ">".
@@ -173,7 +180,84 @@ func newShell(page string) (shell, error) {
 	if len(s.mounts) == 0 {
 		return shell{}, errNoMount
 	}
+	s.modules = importMapModules(page)
+	s.loads = map[string]bool{}
+	for _, m := range urlAttr.FindAllStringSubmatch(page, -1) {
+		s.loads[html.UnescapeString(m[3])] = true
+	}
 	return s, nil
+}
+
+// importMapModules are the URLs the import maps of page map to, with the
+// hash each gives them, if any. An import map that is not JSON maps none.
+func importMapModules(page string) map[string]string {
+	modules := map[string]string{}
+	for _, m := range importMap.FindAllStringSubmatch(page, -1) {
+		var im struct {
+			Imports   map[string]string            `json:"imports"`
+			Scopes    map[string]map[string]string `json:"scopes"`
+			Integrity map[string]string            `json:"integrity"`
+		}
+		if json.Unmarshal([]byte(m[2]), &im) != nil {
+			continue
+		}
+		for _, u := range im.Imports {
+			modules[u] = im.Integrity[u]
+		}
+		for _, scope := range im.Scopes {
+			for _, u := range scope {
+				modules[u] = im.Integrity[u]
+			}
+		}
+	}
+	return modules
+}
+
+// preload is a module a page declares up front, as the build writes its URL.
+type preload struct {
+	href      string
+	integrity string
+}
+
+// preloads are the modules of the build, those the import map maps to, at
+// the paths, from the path the app is served at, that the page does not load
+// already, sorted, with the hash the import map gives each. base is the
+// build's, which their URLs start with. These are the lazy chunks and the
+// packages that a page loaded as it rendered: without them, the browser finds
+// a page's chunk only once the page's file has run, and its packages only once
+// that chunk has.
+func (s shell) preloads(base string, paths []string) []preload {
+	var ps []preload
+	for _, p := range slices.Sorted(slices.Values(paths)) {
+		href := base + strings.TrimPrefix(p, "/")
+		integrity, ok := s.modules[href]
+		if !ok || s.loads[href] || (len(ps) > 0 && ps[len(ps)-1].href == href) {
+			continue
+		}
+		ps = append(ps, preload{href: href, integrity: integrity})
+	}
+	return ps
+}
+
+// scriptPaths are the paths, from the path the app is served at and
+// unescaped, of the scripts at the URLs below at, the origin and path it is
+// served at; those elsewhere are left out.
+func scriptPaths(urls []string, at string) []string {
+	var paths []string
+	for _, s := range urls {
+		u, err := url.Parse(s)
+		if err != nil {
+			continue
+		}
+		p, ok := within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+		if !ok {
+			continue
+		}
+		if p, err = url.PathUnescape(p); err == nil {
+			paths = append(paths, p)
+		}
+	}
+	return paths
 }
 
 // rendered is what a page showed once it was rendered.
@@ -264,7 +348,8 @@ func oneLine(s string) string {
 // URL of the script, from the output or from the root of the host, that
 // removes what was written once the app adds its own: the content, for
 // frameworks that add to what an element holds, and the head's elements.
-func (s shell) write(depth int, r rendered, takeOver string) string {
+// The preloads are linked at the end of the head.
+func (s shell) write(depth int, r rendered, takeOver string, preloads []preload) string {
 	page := relocate(s.page, depth)
 	marked := takeOver != "" && !s.inPlace && len(r.Mounts) > 0
 	for _, id := range s.mounts {
@@ -286,8 +371,23 @@ func (s shell) write(depth int, r rendered, takeOver string) string {
 	}
 	page = changeHead(page, r.Tags, r.Changed)
 	page = addToHead(page, r.Added, takeOver != "")
+	page = addToHead(page, preloadLinks(depth, preloads), false)
 	page = setRootAttr(page, "lang", r.Lang)
 	return setRootAttr(page, "dir", r.Dir)
+}
+
+// preloadLinks are the modulepreload links of the preloads, from depth
+// directories below the output.
+func preloadLinks(depth int, preloads []preload) []string {
+	links := make([]string, 0, len(preloads))
+	for _, p := range preloads {
+		link := `<link rel="modulepreload" href="` + html.EscapeString(fromPage(depth, p.href)) + `"`
+		if p.integrity != "" {
+			link += ` integrity="` + html.EscapeString(p.integrity) + `"`
+		}
+		links = append(links, link+">")
+	}
+	return links
 }
 
 // headElements are where the meta and link elements of page's head are.
