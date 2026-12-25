@@ -147,12 +147,15 @@ type shell struct {
 	// gives each, if any: the modules of the build, whose names have their
 	// hash in them.
 	modules map[string]string
-	// loads are the URLs of its src and href attributes.
+	// loads are the URLs of its attributes that hold URLs (see eachURL).
 	loads map[string]bool
 }
 
 // tagAttrs matches the rest of a tag, whose quoted attributes may have a ">".
 const tagAttrs = `(?:"[^"]*"|'[^']*'|[^"'>])*`
+
+// attrValue matches the value of an attribute, quoted or not, as a group.
+const attrValue = `("[^"]*"|'[^']*'|[^\s"'>]+)`
 
 var (
 	// An element of the body with an id and nothing in it, as
@@ -171,7 +174,6 @@ var (
 	headElement  = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style|noscript|template)\b.*?</(?:script|style|noscript|template)\s*>|<(?:meta|link)\b` + tagAttrs + `>`)
 	baseTag      = regexp.MustCompile(`(?i)<base\b`)
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
-	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
 	// A URL with a scheme, or one that a page anywhere resolves alike.
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
@@ -207,9 +209,10 @@ func newShell(page string) (shell, error) {
 	}
 	s.modules = importMapModules(page)
 	s.loads = map[string]bool{}
-	for _, m := range urlAttr.FindAllStringSubmatch(page, -1) {
-		s.loads[html.UnescapeString(m[3])] = true
-	}
+	eachURL(page, func(u string) string {
+		s.loads[html.UnescapeString(u)] = true
+		return u
+	}, nil)
 	return s, nil
 }
 
@@ -321,13 +324,14 @@ func localAddress(host string) *regexp.Regexp {
 var (
 	// A tag, and before it what may hold text that only looks like one.
 	anyTag = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style)\b.*?</(?:script|style)\s*>|<[a-z][^\s/>]*` + tagAttrs + `>`)
+	// The opening tag of an element.
+	openTag = regexp.MustCompile(`(?i)^<[a-z][^\s/>]*` + tagAttrs + `>`)
 	// An attribute whose value is a URL, or URLs.
-	siteAttr = regexp.MustCompile(`(?i)(\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data|action|formaction)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)`)
+	urlAttr  = regexp.MustCompile(`(?i)(\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data|action|formaction)\s*=\s*)` + attrValue)
 	srcset   = regexp.MustCompile(`(?i)^\s(?:image)?srcset\b`)
 	linkTag  = regexp.MustCompile(`(?i)^<link\b`)
-	// What only the site's own address can be in: a canonical link or a
-	// page's other languages.
-	canonical = regexp.MustCompile(`(?i)\srel\s*=\s*["']?[^"'>]*\bcanonical\b|\shreflang\s*=`)
+	relAttr  = attrOf("rel")
+	hreflang = attrOf("hreflang")
 )
 
 // toSite puts site, the URL of the app on the site as a page of its has it,
@@ -350,33 +354,57 @@ func (r *rendered) toSite(at, site string) {
 }
 
 // siteURLs is s, HTML, with site in place of at where a URL attribute's
-// value starts with at and the path it is served at (see toSite).
+// value starts with at and the path it is served at (see toSite). What the
+// app's scripts and style sheets hold is left as it is, and so are the
+// links that only the site's own address can be in.
 func siteURLs(s, at, site string) string {
-	return anyTag.ReplaceAllStringFunc(s, func(tag string) string {
+	return eachURL(s, func(u string) string {
+		if p, ok := within(u, at); ok {
+			return site + p
+		}
+		return u
+	}, func(tag string) bool {
 		lower := strings.ToLower(tag)
-		if strings.HasPrefix(lower, "<!--") || strings.HasPrefix(lower, "<script") || strings.HasPrefix(lower, "<style") || (linkTag.MatchString(tag) && canonical.MatchString(tag)) {
+		return strings.HasPrefix(lower, "<script") || strings.HasPrefix(lower, "<style") || ownAddress(tag)
+	})
+}
+
+// ownAddress reports whether only the site's own address can be in the tag: a
+// canonical link, or a link to a page in another language.
+func ownAddress(tag string) bool {
+	if !linkTag.MatchString(tag) {
+		return false
+	}
+	if hreflang.MatchString(tag) {
+		return true
+	}
+	m := relAttr.FindStringSubmatch(tag)
+	return m != nil && slices.Contains(strings.Fields(strings.ToLower(unquote(m[1]))), "canonical")
+}
+
+// eachURL is s, HTML, with f of each URL in its tags' attributes that hold
+// URLs: src, href, srcset and the like. A comment is left as it is, and so is
+// an element keep says to keep, if keep is not nil; of a script or a style
+// sheet, only the opening tag is read.
+func eachURL(s string, f func(string) string, keep func(tag string) bool) string {
+	return anyTag.ReplaceAllStringFunc(s, func(tag string) string {
+		if strings.HasPrefix(tag, "<!--") || (keep != nil && keep(tag)) {
 			return tag
 		}
-		return siteAttr.ReplaceAllStringFunc(tag, func(attr string) string {
-			m := siteAttr.FindStringSubmatch(attr)
-			one := func(u string) string {
-				if p, ok := within(u, at); ok {
-					return site + p
-				}
-				return u
-			}
-			value := m[2]
-			quote := ""
-			if value[0] == '"' || value[0] == '\'' {
-				quote, value = value[:1], value[1:len(value)-1]
+		open := openTag.FindString(tag)
+		return urlAttr.ReplaceAllStringFunc(open, func(attr string) string {
+			m := urlAttr.FindStringSubmatch(attr)
+			value, quote := unquote(m[2]), ""
+			if value != m[2] {
+				quote = m[2][:1]
 			}
 			if srcset.MatchString(m[1]) {
-				value = eachCandidate(value, one)
+				value = eachCandidate(value, f)
 			} else if u := strings.TrimSpace(value); u != "" {
-				value = strings.Replace(value, u, one(u), 1)
+				value = strings.Replace(value, u, f(u), 1)
 			}
 			return m[1] + quote + value + quote
-		})
+		}) + tag[len(open):]
 	})
 }
 
@@ -617,7 +645,16 @@ func addToHead(page string, elements []string, marked bool) string {
 
 // attrOf matches the attribute name of a tag, with its value.
 func attrOf(name string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)\s` + name + `\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+	return regexp.MustCompile(`(?i)\s` + name + `\s*=\s*` + attrValue)
+}
+
+// unquote is v, an attribute's value as attrValue matches it, without its
+// quotes.
+func unquote(v string) string {
+	if v[0] == '"' || v[0] == '\'' {
+		return v[1 : len(v)-1]
+	}
+	return v
 }
 
 // rootAttr is the value of the attribute name of page's <html>, or "".
@@ -626,7 +663,7 @@ func rootAttr(page, name string) string {
 	if m == nil {
 		return ""
 	}
-	return html.UnescapeString(m[1] + m[2] + m[3])
+	return html.UnescapeString(unquote(m[1]))
 }
 
 // setRootAttr gives page's <html> the attribute name with the value, or takes
@@ -663,8 +700,8 @@ func fill(page, id, content string, marked bool) string {
 	return page
 }
 
-// relocate points the relative URLs of page, those of its src and href
-// attributes and of its import map, at the same files from depth
+// relocate points the relative URLs of page, those of its attributes that
+// hold URLs (see eachURL) and of its import map, at the same files from depth
 // directories below: ./src/main.js becomes ../src/main.js one directory
 // down, as build writes them with -base ./. A page with a <base> keeps its
 // URLs, which resolve against that, and a URL from the root of the host, as
@@ -677,13 +714,12 @@ func relocate(page string, depth int) string {
 		m := importMap.FindStringSubmatch(script)
 		return m[1] + strings.ReplaceAll(m[2], `"./`, `"`+strings.Repeat("../", depth)) + m[3]
 	})
-	return urlAttr.ReplaceAllStringFunc(page, func(attr string) string {
-		m := urlAttr.FindStringSubmatch(attr)
-		if absoluteURL.MatchString(m[3]) {
-			return attr
+	return eachURL(page, func(u string) string {
+		if absoluteURL.MatchString(u) {
+			return u
 		}
-		return m[1] + m[2] + relativeTo(depth, m[3]) + m[4]
-	})
+		return relativeTo(depth, u)
+	}, nil)
 }
 
 // fromPage is the URL, from depth directories below the output, of the file

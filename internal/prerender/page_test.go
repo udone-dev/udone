@@ -503,6 +503,36 @@ func TestRendered_Local(t *testing.T) {
 	}
 }
 
+// TestRelocate points the relative URLs of index.html's attributes that hold
+// URLs at the same files from two directories down, however the value is
+// quoted.
+func TestRelocate(t *testing.T) {
+	tests := map[string]struct {
+		in   string
+		want string
+	}{
+		"double quotes":   {in: `<link rel="icon" href="favicon.svg">`, want: `<link rel="icon" href="../../favicon.svg">`},
+		"single quotes":   {in: `<script type="module" src='./src/main.js'></script>`, want: `<script type="module" src='../../src/main.js'></script>`},
+		"no quotes":       {in: `<link rel=icon href=favicon.svg>`, want: `<link rel=icon href=../../favicon.svg>`},
+		"spaces":          {in: `<img src = " a.png ">`, want: `<img src = " ../../a.png ">`},
+		"srcset":          {in: `<img srcset="a.png 1x, ./b.png 2x,/c.png 3x" src=a.png>`, want: `<img srcset="../../a.png 1x, ../../b.png 2x,/c.png 3x" src=../../a.png>`},
+		"imagesrcset":     {in: `<link rel="preload" as="image" imagesrcset="a.png 480w, b.png 960w">`, want: `<link rel="preload" as="image" imagesrcset="../../a.png 480w, ../../b.png 960w">`},
+		"poster":          {in: `<video poster="p.png"></video>`, want: `<video poster="../../p.png"></video>`},
+		"xlink:href":      {in: `<svg><use xlink:href="i.svg#x"></use></svg>`, want: `<svg><use xlink:href="../../i.svg#x"></use></svg>`},
+		"data":            {in: `<object data="a.pdf"></object>`, want: `<object data="../../a.pdf"></object>`},
+		"action":          {in: `<form action="search"><button formaction="find">Go</button></form>`, want: `<form action="../../search"><button formaction="../../find">Go</button></form>`},
+		"absolute":        {in: `<img src="/a.png" srcset="https://example.com/b.png 2x, data:image/png,x 3x"><a href="#top">top</a><a href="?q">q</a>`, want: `<img src="/a.png" srcset="https://example.com/b.png 2x, data:image/png,x 3x"><a href="#top">top</a><a href="?q">q</a>`},
+		"mismatched":      {in: `<img src="a.png'>`, want: `<img src="a.png'>`},
+		"in a script":     {in: `<script>let src = "a.png";</script>`, want: `<script>let src = "a.png";</script>`},
+		"other attribute": {in: `<p data-src="a.png" title="a.png">a.png</p>`, want: `<p data-src="a.png" title="a.png">a.png</p>`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, relocate(tt.in, 2))
+		})
+	}
+}
+
 func TestRelocate_Base(t *testing.T) {
 	page := `<head><base href="/app/"><link rel="stylesheet" href="./a.css"></head>`
 
