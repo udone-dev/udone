@@ -36,6 +36,12 @@ func TestShotName(t *testing.T) {
 		"a nested route":     {route: "/docs/testing", want: "docs/testing.png"},
 		"a trailing slash":   {route: "/docs/", want: "docs.png"},
 		"with a query":       {route: "/search?q=a", want: "search.png"},
+		"with a fragment":    {route: "/docs#install", want: "docs.install.png"},
+		"at the top":         {route: "/#", want: "index.top.png"},
+		"an escaped id":      {route: "/a#b%2Fc", want: "a.b-c.png"},
+		"a hash route":       {route: "/#/settings", want: "index.png"},
+		"a hashbang route":   {route: "/#!/settings", want: "index.png"},
+		"a colon in the id":  {route: "/docs#step:1", want: "docs.step-1.png"},
 		"out of the app":     {route: "/../a", want: "a.png"},
 		"no leading slash":   {route: "milestones", wantErr: "not a route of the app"},
 		"another host":       {route: "//example.com/a", wantErr: "not a route of the app"},
@@ -66,6 +72,7 @@ func TestShotFiles(t *testing.T) {
 		"into a file":      {routes: []string{"/a"}, out: "a-dark.PNG", want: []string{"a-dark.PNG"}},
 		"two into a file":  {routes: []string{"/", "/a"}, out: "a.png", wantErr: "name a directory for 2 routes"},
 		"into one file":    {routes: []string{"/a", "/a/"}, out: "shots", wantErr: "/a and /a/ would both be written to"},
+		"two screens of a": {routes: []string{"/a", "/a#b"}, out: "shots", want: []string{filepath.Join("shots", "a.png"), filepath.Join("shots", "a.b.png")}},
 		"a bad route":      {routes: []string{"a"}, out: "a.png", wantErr: "not a route of the app"},
 		"no route":         {out: "shots", wantErr: "no route"},
 	}
@@ -81,6 +88,11 @@ func TestShotFiles(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestScreenFile(t *testing.T) {
+	assert.Equal(t, filepath.Join("shots", "a.2.png"), screenFile(filepath.Join("shots", "a.png"), 2))
+	assert.Equal(t, "a-dark.3.PNG", screenFile("a-dark.PNG", 3))
 }
 
 func TestBuiltHandler(t *testing.T) {
@@ -292,4 +304,120 @@ func TestShot_ServerFails(t *testing.T) {
 	})
 
 	assert.ErrorContains(t, err, "run udone build first", "the server's error, not the page's")
+}
+
+// bandsPage is 750 pixels tall: white to 300, black to 600, then white.
+const bandsPage = `<!doctype html><html><head><!-- importmap -->
+<style>
+html, body { margin: 0; background: #fff; }
+div { height: 300px; }
+.black { background: #000; }
+.end { height: 150px; }
+</style></head><body><div></div><div class="black"></div><div class="end"></div></body></html>`
+
+// TestShot_Screens takes each screen a reader scrolls through, the last
+// one ending at the bottom of the page.
+func TestShot_Screens(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": bandsPage})
+	out := t.TempDir()
+	var log bytes.Buffer
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: out, Width: 200, Height: 300, Scale: 1, Screens: true, Browser: b, Log: &log,
+	})
+
+	require.NoError(t, err)
+	first, second, last := decodePNG(t, filepath.Join(out, "index.1.png")), decodePNG(t, filepath.Join(out, "index.2.png")), decodePNG(t, filepath.Join(out, "index.3.png"))
+	assert.Equal(t, image.Rect(0, 0, 200, 300), first.Bounds(), "the viewport, not the full page")
+	assert.False(t, isDark(first, 100, 290), "the top of the page")
+	assert.True(t, isDark(second, 100, 10), "scrolled by a screen")
+	assert.True(t, isDark(second, 100, 290))
+	assert.True(t, isDark(last, 100, 140), "the last screen ends at the bottom")
+	assert.False(t, isDark(last, 100, 160))
+	assert.NoFileExists(t, filepath.Join(out, "index.4.png"))
+	assert.NotContains(t, log.String(), "the first")
+}
+
+// TestShot_Fragment takes the screen a route's fragment scrolls to, with
+// no scrollbar, and fails for an element the page does not have.
+func TestShot_Fragment(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; } #here { height: 50px; margin: 0; background: #000; }</style></head>
+<body><div style="height: 1000px"></div><h2 id="here"></h2><div style="height: 1000px"></div></body></html>`})
+	out := t.TempDir()
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/#here", "/#top", "/#/settings"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	here := decodePNG(t, filepath.Join(out, "index.here.png"))
+	assert.Equal(t, image.Rect(0, 0, 200, 100), here.Bounds())
+	assert.True(t, isDark(here, 100, 1), "the element at the top")
+	assert.False(t, isDark(here, 100, 60), "the page below it")
+	assert.True(t, isDark(here, 198, 1), "no scrollbar over the page")
+	assert.False(t, isDark(decodePNG(t, filepath.Join(out, "index.top.png")), 100, 50), "#top is the top of the page")
+	assert.Equal(t, 2050, decodePNG(t, filepath.Join(out, "index.png")).Bounds().Dy(), "a hash route is the full page")
+
+	err = Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/#gone"}, Out: out, Width: 200, Height: 100, Scale: 1, Browser: b,
+	})
+
+	assert.ErrorContains(t, err, "/#gone: the page has no element #gone")
+}
+
+// TestShot_ReducedMotion takes a page as it shows to a reader who prefers
+// reduced motion: how it ends, not how far it got.
+func TestShot_ReducedMotion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; }
+@media (prefers-reduced-motion: reduce) { html, body { background: #000; } }</style></head><body></body></html>`})
+	file := filepath.Join(t.TempDir(), "index.png")
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: file, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, isDark(decodePNG(t, file), 100, 50))
+}
+
+// TestShot_ScreensLazyImage waits for a lazy image that has not loaded by
+// the time it is scrolled to.
+func TestShot_ScreensLazyImage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	var black bytes.Buffer
+	img := image.NewGray(image.Rect(0, 0, 10, 10)) // all black
+	require.NoError(t, png.Encode(&black, img))
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * time.Second)
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(black.Bytes())
+	}))
+	defer slow.Close()
+	// Far below the first screen, and slower to come than the screens
+	// before it take, though the browser starts loading it a few screens
+	// early: screen 14 starts at 3900.
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; } img { display: block; width: 200px; height: 100px; }</style></head>
+<body><div style="height: 4000px"></div><img loading="lazy" src="` + slow.URL + `/a.png"><div style="height: 1000px"></div></body></html>`})
+	out := t.TempDir()
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: out, Width: 200, Height: 300, Scale: 1, Screens: true, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, isDark(decodePNG(t, filepath.Join(out, "index.14.png")), 100, 150), "the image, loaded")
 }

@@ -305,6 +305,10 @@ export default function Deploying() {
         <code>try_files $uri $uri/ /index.html;</code> in nginx, for example. Apps whose routes are
         pages of their own need no such rule.
       </p>
+      <p data-since="0.8.0">
+        With <a href="/prerendering">prerendering</a>, answer such a path with <code>200.html</code>{" "}
+        instead: <code>index.html</code> then has the page at <code>/</code> in it.
+      </p>
       <CodeBlock code={rsync} label="Shell" />
 
       <section data-since="0.8.0">

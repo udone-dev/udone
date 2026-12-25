@@ -53,8 +53,17 @@ type Options struct {
 	// with a warning, and every page if there is no browser: without it,
 	// either is an error.
 	AllowUnrendered bool
-	Browser         browser.Options
+	// Default says that the app does not ask to be prerendered: then an
+	// index.html with nowhere to render, as of a site with no app, is not
+	// worth a warning.
+	Default bool
+	Browser browser.Options
 }
+
+// shellFile is the file of the output that has index.html as it was built, for
+// a host to answer a path that has no page with: index.html has the page at /
+// written into it, which is not what the app shows elsewhere.
+const shellFile = "200.html"
 
 // maxPages is how many pages Run renders at most.
 const maxPages = 500
@@ -112,6 +121,36 @@ if (written.size > 0) {
 }
 `
 
+// elsewhereScript undoes, at another path than those of the page at /, what was
+// written into index.html, as a host may answer any path that has no file with
+// it: the content is not shown, and is gone, with the head's elements, before
+// the app's own scripts run. The title, language and direction are those of
+// the build again. %s is an elsewhere.
+const elsewhereScript = `((w) => {
+  if (w.paths.includes(location.pathname)) return;
+  const hidden = new CSSStyleSheet();
+  hidden.replaceSync(w.mounts.map((id) => "#" + CSS.escape(id)).join() + "{visibility:hidden}");
+  document.adoptedStyleSheets.push(hidden);
+  document.addEventListener("readystatechange", () => {
+    for (const id of w.mounts) document.getElementById(id)?.replaceChildren();
+    for (const el of document.head.querySelectorAll("[data-udone-prerendered]")) el.remove();
+    document.title = w.title;
+    document.documentElement.lang = w.lang;
+    document.documentElement.dir = w.dir;
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== hidden);
+  }, { once: true });
+})(%s);`
+
+// elsewhere is what elsewhereScript has to know.
+type elsewhere struct {
+	Paths  []string `json:"paths"`  // where index.html is the page at /
+	Mounts []string `json:"mounts"` // the ids of the elements written into
+	// Of index.html as it was built.
+	Title string `json:"title"`
+	Lang  string `json:"lang"`
+	Dir   string `json:"dir"`
+}
+
 // Run renders the pages of the app built into o.OutDir and writes each into
 // its file. If a page does not render, or no browser can be had, it writes
 // none, so that the output stays as it was built, and the error names each
@@ -124,6 +163,15 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		return rep, err
 	}
 	s, err := newShell(string(content))
+	if err != nil && o.Default {
+		return rep, nil
+	}
+	// Whether or not the pages render, as the host is set to answer with it.
+	if !isFile(o.App, o.OutDir, "/"+shellFile) {
+		if err := os.WriteFile(filepath.Join(o.OutDir, shellFile), content, 0o644); err != nil {
+			return rep, err
+		}
+	}
 	if err != nil {
 		rep.Warnings = append(rep.Warnings, "prerender: "+err.Error())
 		return rep, nil
@@ -198,7 +246,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
-	return rep, write(o, s, results, &rep)
+	return rep, write(o, s, results, at, &rep)
 }
 
 // localWarning warns of the pages that have address, where they were rendered,
@@ -385,10 +433,11 @@ func unrendered(results []crawled) error {
 	return errors.Join(errs...)
 }
 
-// write writes each page that rendered into its file. One that did not is an
-// error, and then no page is written; with o.AllowUnrendered it is written as
-// it was built, with a warning.
-func write(o Options, s shell, results []crawled, rep *Report) error {
+// write writes each page that rendered into its file, which preloads the
+// modules of the build that it loaded, read against at, the URL the app was
+// served at. One that did not render is an error, and then no page is written;
+// with o.AllowUnrendered it is written as it was built, with a warning.
+func write(o Options, s shell, results []crawled, at string, rep *Report) error {
 	if err := unrendered(results); err != nil && !o.AllowUnrendered {
 		return fmt.Errorf("pages that did not render (-allow-unrendered writes them as they were built):\n%w", err)
 	}
@@ -419,7 +468,15 @@ func write(o Options, s shell, results []crawled, rep *Report) error {
 		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
 		}
-		page := s.write(depth, r, takeOverURL)
+		page := s.write(depth, r, takeOverURL, s.preloads(o.Base, scriptPaths(c.result.scripts, at)))
+		// With URLs relative to the page, the app has no other path.
+		if c.path == "/" && strings.HasPrefix(o.Base, "/") {
+			root := (&url.URL{Path: o.root()}).EscapedPath()
+			page, err = s.undoneElsewhere(page, []string{root + "/", root + "/index.html", root})
+			if err != nil {
+				return err
+			}
+		}
 		takesOver = takesOver || strings.Contains(page, takeOver)
 		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {

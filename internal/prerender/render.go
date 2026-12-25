@@ -90,17 +90,21 @@ const collectScript = `((ids) => {
 type pageResult struct {
 	rendered rendered
 	links    []string // as the browser resolved them
+	scripts  []string // the URLs of the scripts the page loaded
 }
 
 // network keeps a page's requests that have not ended, by id, with their
-// URLs; when one last started or ended; and those that failed, as
-// "url: net::ERR_…", but those the page canceled. The failures say why a
-// module did not load when the server saw nothing wrong.
+// URLs; when one last started or ended; those that failed, as
+// "url: net::ERR_…", but those the page canceled; and the URLs of the
+// scripts it loaded. The failures say why a module did not load when the
+// server saw nothing wrong.
 type network struct {
 	mu       sync.Mutex
 	inFlight map[string]string
+	script   map[string]bool // of the requests in flight, those for a script
 	changed  time.Time
 	failed   []string
+	scripts  []string
 }
 
 func (n *network) listen(method string, params json.RawMessage) {
@@ -109,6 +113,7 @@ func (n *network) listen(method string, params json.RawMessage) {
 		Request   struct {
 			URL string `json:"url"`
 		} `json:"request"`
+		Type      string `json:"type"`
 		ErrorText string `json:"errorText"`
 		Canceled  bool   `json:"canceled"`
 	}
@@ -120,13 +125,19 @@ func (n *network) listen(method string, params json.RawMessage) {
 	switch method {
 	case "Network.requestWillBeSent":
 		n.inFlight[e.RequestID] = e.Request.URL
+		n.script[e.RequestID] = e.Type == "Script"
 	case "Network.loadingFinished":
+		if n.script[e.RequestID] {
+			n.scripts = append(n.scripts, n.inFlight[e.RequestID])
+		}
 		delete(n.inFlight, e.RequestID)
+		delete(n.script, e.RequestID)
 	case "Network.loadingFailed":
 		if !e.Canceled {
 			n.failed = append(n.failed, n.inFlight[e.RequestID]+": "+e.ErrorText)
 		}
 		delete(n.inFlight, e.RequestID)
+		delete(n.script, e.RequestID)
 	default:
 		return
 	}
@@ -157,15 +168,23 @@ func (n *network) explain(err error) error {
 	return fmt.Errorf("%w; requests that failed: %s", err, strings.Join(n.failed, ", "))
 }
 
+// loaded are the URLs of the scripts the page loaded.
+func (n *network) loaded() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.scripts)
+}
+
 // render opens url in a page of b and waits until it is rendered: loaded,
 // with no request in flight and its DOM unchanged for quiet. It then
-// takes what the elements of mounts hold, and the page's links. An error
+// takes what the elements of mounts hold, the page's links, and the scripts
+// it loaded. An error
 // thrown that nothing caught fails the page; one that is not rendered in time
 // says what it was waited for.
 func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet time.Duration) (_ pageResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
-	n := &network{inFlight: map[string]string{}, changed: time.Now()}
+	n := &network{inFlight: map[string]string{}, script: map[string]bool{}, changed: time.Now()}
 	page, err := b.Open(ctx, url, watchScript, n.listen)
 	if err != nil {
 		return pageResult{}, err
@@ -219,5 +238,5 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	if len(out.Rendered.Mounts) == 0 {
 		return pageResult{}, n.explain(errors.New("the app rendered nothing into #" + strings.Join(mounts, ", #")))
 	}
-	return pageResult{rendered: out.Rendered, links: out.Links}, nil
+	return pageResult{rendered: out.Rendered, links: out.Links, scripts: n.loaded()}, nil
 }

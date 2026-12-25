@@ -19,10 +19,14 @@ const app = `my-app/
     ├── Label.tsx
     └── style.css`;
 
-const imports = `import { Counter } from "./Counter";      // no extension
-import { cn } from "@/lib/utils";          // src/lib/utils.ts
-import "./style.css";                      // adds the sheet to the page
-import styles from "./card.module.css";    // a CSS module's class names`;
+const imports = `import { Counter } from "#/Counter.tsx";   // src/Counter.tsx
+import { cn } from "#/lib/utils.ts";       // src/lib/utils.ts
+import "#/style.css";                      // adds the sheet to the page
+import styles from "#/card.module.css";    // a CSS module's class names`;
+
+const importsField = `{
+  "imports": { "#/*": "./src/*" }
+}`;
 
 const neovim = `vim.lsp.config("udonels", {
   -- udonels takes the app's directory, where js.lock is.
@@ -84,6 +88,22 @@ export default function GettingStarted() {
         extension, a folder for its index file, <code>@/</code> for <code>src/</code>, or from the
         app root as <code>/src/lib/utils</code>. No other alias is read, and no{" "}
         <code>tsconfig.json</code>.
+      </p>
+      <p>
+        Write <code>#/</code> for every file of the app, a neighbour too, as{" "}
+        <code>#/login/Button.tsx</code> rather than <code>./Button.tsx</code>: a file then has one
+        name, whichever module imports it, so one search finds its uses. It is the standard{" "}
+        <code>imports</code> field of <code>package.json</code>, which TypeScript and Node.js read
+        too, so the extension is written. Add it to an app that lacks it
+        <span data-since="0.8.0">
+          ; <code>udone new</code> writes it
+        </span>
+        :
+      </p>
+      <CodeBlock code={importsField} label="package.json" />
+      <p>
+        In a style sheet's <code>@import</code> and <code>url()</code>, and in{" "}
+        <code>import.meta.glob</code>, write <code>./</code>: <code>#/</code> does not work there.
       </p>
       <CodeBlock code={imports} label="src/App.tsx" />
       <ul data-since="0.5.0">

@@ -66,8 +66,15 @@ export default function Prerendering() {
   return (
     <>
       <p class="lead">
-        With prerendering, a page shows before its scripts have loaded. Turn it on in{" "}
-        <code>package.json</code>.
+        With prerendering, a page shows before its scripts have loaded.
+      </p>
+      <p data-since="0.8.0">
+        <code>udone build</code> prerenders by default. A page that does not render, or every page
+        if there is no browser to render in, is written as without prerendering, with a warning.
+        udone downloads a browser for it the first time, about 130 MB; it has none for Linux on ARM.
+        For a site that needs its content in the HTML, set <code>true</code> in{" "}
+        <code>package.json</code>: the build then fails instead. <code>false</code> turns
+        prerendering off.
       </p>
       <div data-since="0.8.0">
         <CodeBlock code={turnOn} label="package.json" />
@@ -97,7 +104,7 @@ export default function Prerendering() {
         <code>"experiments": ["prerender"]</code> too.
       </p>
       <p data-since="0.8.0">
-        A list turns prerendering on, as <code>true</code> does, and adds to the pages the links
+        A list does as <code>true</code>, and adds to the pages the links
         reach. In React Router's <code>prerender</code>, the list is every page.
       </p>
       <p data-since="0.8.0">
@@ -117,6 +124,22 @@ export default function Prerendering() {
         <code>/en/404.html</code>. A <code>404.html</code> of your own beside{" "}
         <code>index.html</code> is kept, with a warning if you list <code>/404</code>.
       </p>
+      <p data-since="0.8.0">
+        <code>dist/200.html</code> is <code>index.html</code> as it is without prerendering, with
+        nothing rendered in it. If your app has routes that no page is written for, as{" "}
+        <code>/users/123</code>, have your host answer those with <code>200.html</code>:{" "}
+        <code>index.html</code> would show the visitor the page at <code>/</code> until the app has
+        started. In nginx that is <code>try_files $uri $uri/ /200.html;</code>, and on Netlify{" "}
+        <code>/* /200.html 200</code> in <code>_redirects</code>. A <code>200.html</code> of your own
+        beside <code>index.html</code> is kept.
+      </p>
+      <p data-since="0.8.0">
+        Some hosts can answer only with <code>index.html</code>, as Cloudflare Workers with{" "}
+        <code>"not_found_handling": "single-page-application"</code>. There, a small script in{" "}
+        <code>index.html</code> keeps the page at <code>/</code> from showing at another path. A
+        crawler that runs no scripts still reads the page at <code>/</code>. With{" "}
+        <code>-base ./</code> there is no such script, as the app has no routes.
+      </p>
       <p data-since="0.7.0">
         In an app with a page for each subdomain, these are pages of <code>index.html</code>; of
         another site, <code>build</code> renders what its links reach.
@@ -134,12 +157,17 @@ export default function Prerendering() {
         page was rendered at is left out, with a warning: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
+        Each page preloads the modules of the build it loaded as it was rendered: the chunk of a
+        lazy route and the packages that chunk imports. Without that, the browser finds them only
+        once the page's file has run, and the app draws the page again that much later.
+      </p>
+      <p data-since="0.8.0">
         That address elsewhere in the page, as in a share link made from <code>location.href</code>,
         is written, with a warning: write your site's own address there too, or work it out when the
         visitor acts, as in the click handler.
       </p>
       <p data-since="0.8.0">
-        The build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
+        With <code>true</code> or a list, the build fails, naming each page, if a page throws, renders nothing or takes over 15 s, or
         if there is no browser to render in. A link of your app's to a URL of your server's, as{" "}
         <code>/api/logout</code>, is followed too, and fails if the app shows nothing there. To have
         the build succeed all the same, use <code>-allow-unrendered</code>:

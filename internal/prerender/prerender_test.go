@@ -345,6 +345,9 @@ func TestRun_NoBrowser(t *testing.T) {
 			page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 			require.NoError(t, err)
 			assert.Equal(t, testPage, string(page))
+			shell, err := os.ReadFile(filepath.Join(dir, "200.html"))
+			require.NoError(t, err)
+			assert.Equal(t, testPage, string(shell), "the host may be set to answer with it")
 		})
 	}
 }
@@ -374,6 +377,11 @@ func TestRun_NoMount(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"prerender: " + errNoMount.Error()}, rep.Warnings, "no browser is started for a page with nowhere to render")
+
+	rep, err = Run(t.Context(), Options{OutDir: apptest.App(t, map[string]string{"index.html": page}), Default: true})
+
+	require.NoError(t, err)
+	assert.Empty(t, rep.Warnings, "the app did not ask")
 }
 
 func TestRun_BadPath(t *testing.T) {
@@ -392,7 +400,7 @@ func TestRun_BadPath(t *testing.T) {
 // TestRun_OwnFile keeps a file of the app's where a listed page would be
 // written, and says so.
 func TestRun_OwnFile(t *testing.T) {
-	dir := apptest.App(t, map[string]string{"index.html": testPage, "404.html": "the app's own"})
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "404.html": "the app's own", "200.html": "its own too"})
 	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
 	require.NoError(t, err)
 
@@ -400,6 +408,9 @@ func TestRun_OwnFile(t *testing.T) {
 
 	require.ErrorContains(t, err, "no browser")
 	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file of the app's own, which is kept, so the page is not rendered`}, rep.Warnings)
+	shell, err := os.ReadFile(filepath.Join(dir, "200.html"))
+	require.NoError(t, err)
+	assert.Equal(t, "its own too", string(shell))
 }
 
 // TestRun_Address renders two pages in a browser with a share link of each and
@@ -426,6 +437,41 @@ document.getElementById("root").append(share, note);
 	assert.Regexp(t, `url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fabout">Share</a>`, string(about), "the content is still written")
 }
 
+// testAt is the URL the app is served at to render, in the tests of write.
+const testAt = "http://127.0.0.1:5199"
+
+// TestRun_Preloads renders a page whose content a chunk the page's file
+// imports draws, with a package of its own, and preloads both from the page.
+func TestRun_Preloads(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const page = `<!doctype html>
+<html>
+  <head>
+    <script type="importmap">{"imports":{"@udone/chunk/src/main.js":"/src/main.1a2b3c4d.js","@udone/chunk/src/about.js":"/src/about.5e6f7a8b.js","greet":"/udone/npm/1a2b3c4d/greet.js"},"integrity":{}}</script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.1a2b3c4d.js"></script>
+  </body>
+</html>`
+	dir := apptest.App(t, map[string]string{
+		"index.html":                  page,
+		"src/main.1a2b3c4d.js":        `const { about } = await import("@udone/chunk/src/about.js"); about();`,
+		"src/about.5e6f7a8b.js":       `import { greet } from "greet"; export function about() { document.getElementById("root").textContent = greet(); }`,
+		"udone/npm/1a2b3c4d/greet.js": `export const greet = () => "hello";`,
+	})
+
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, rep.Rendered)
+	home, err := os.ReadFile(filepath.Join(dir, "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(home), `<div id="root" data-udone-prerendered>hello</div>`)
+	assert.Contains(t, string(home), `<link rel="modulepreload" href="/src/about.5e6f7a8b.js"><link rel="modulepreload" href="/udone/npm/1a2b3c4d/greet.js"></head>`)
+	assert.NotContains(t, string(home), `<link rel="modulepreload" href="/src/main.1a2b3c4d.js">`, "the page's own script")
+}
+
 func TestWrite(t *testing.T) {
 	tests := map[string]struct {
 		inPlace  bool
@@ -446,7 +492,7 @@ func TestWrite(t *testing.T) {
 			}
 			var rep Report
 
-			require.NoError(t, write(Options{OutDir: dir, RendersInPlace: tt.inPlace, AllowUnrendered: true}, s, results, &rep))
+			require.NoError(t, write(Options{OutDir: dir, RendersInPlace: tt.inPlace, AllowUnrendered: true}, s, results, testAt, &rep))
 
 			assert.Equal(t, 2, rep.Rendered)
 			assert.Equal(t, []string{"prerender: /broken was not rendered, so it is written as it was built: the page threw: x"}, rep.Warnings)
@@ -493,7 +539,7 @@ func TestWrite_TakeOverBase(t *testing.T) {
 			}
 			var rep Report
 
-			require.NoError(t, write(Options{OutDir: dir, Base: tt.base}, s, results, &rep))
+			require.NoError(t, write(Options{OutDir: dir, Base: tt.base}, s, results, testAt, &rep))
 
 			home, err := os.ReadFile(filepath.Join(dir, "index.html"))
 			require.NoError(t, err)
@@ -521,7 +567,7 @@ func TestWrite_NotRendered(t *testing.T) {
 	}
 	var rep Report
 
-	err = write(Options{OutDir: dir}, s, results, &rep)
+	err = write(Options{OutDir: dir}, s, results, testAt, &rep)
 
 	require.ErrorIs(t, err, threw)
 	assert.EqualError(t, err, "pages that did not render (-allow-unrendered writes them as they were built):\n/broken: the page threw: x\n/slow: not rendered within 15s")
@@ -539,7 +585,7 @@ func TestWrite_RootNotRendered(t *testing.T) {
 	require.NoError(t, err)
 	var rep Report
 
-	require.NoError(t, write(Options{OutDir: dir, AllowUnrendered: true}, s, []crawled{{path: "/", err: errors.New("not rendered within 15s")}}, &rep))
+	require.NoError(t, write(Options{OutDir: dir, AllowUnrendered: true}, s, []crawled{{path: "/", err: errors.New("not rendered within 15s")}}, testAt, &rep))
 
 	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)

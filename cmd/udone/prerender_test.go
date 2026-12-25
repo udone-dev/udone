@@ -78,7 +78,7 @@ func TestBuild_Prerender(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(home), `<div id="root"><main><h1>The home page</h1><button type="button">count: 0</button><a href="/about">About</a></main></div>`)
 	assert.Contains(t, string(home), `<script type="importmap">{"imports":{"react":"/udone/npm/`, "the import map is the build's")
-	assert.NotContains(t, string(home), "data-udone-prerendered", "React draws in place of what an element holds")
+	assert.NotContains(t, string(home), `<div id="root" data-udone-prerendered`, "React draws in place of what an element holds")
 	about, err := os.ReadFile(filepath.Join(out, "about", "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(about), `<h1>The about page</h1>`)
@@ -180,6 +180,91 @@ createRoot(document.getElementById("root")!).render(
 	})
 }
 
+// watchText notes the texts #root shows, frame by frame, as a visitor sees
+// them.
+const watchText = `(() => {
+  const seen = [];
+  window.__seen = seen;
+  const frame = () => {
+    const root = document.getElementById("root");
+    const text = root && getComputedStyle(root).visibility === "visible" ? root.textContent : "";
+    if (text !== seen.at(-1)) seen.push(text);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+})()`
+
+// TestBuild_Prerender_Shell loads a page that build did not write from a host
+// that answers it with the shell, 200.html: it must not show the page at /
+// first.
+func TestBuild_Prerender_Shell(t *testing.T) {
+	out := buildPrerendered(t, "react", lateRoute)
+
+	assert.Equal(t, []string{"", "User 123"}, seenAt(t, out, "200.html", "/users/123"))
+}
+
+// TestBuild_Prerender_Elsewhere loads such a page from a host that answers it
+// with index.html, which has the page at / written into it: that must not show
+// either.
+func TestBuild_Prerender_Elsewhere(t *testing.T) {
+	for _, example := range []string{"react", "solid"} {
+		t.Run(example, func(t *testing.T) {
+			main := lateRoute
+			if example == "solid" {
+				main = strings.NewReplacer(`{ createRoot } from "react-dom/client"`, `{ render } from "@solidjs/web"`,
+					`createRoot(document.getElementById("root")!).render(`, `render(() =>`, `</h1>,`, `</h1>, document.getElementById("root")!`).Replace(lateRoute)
+			}
+			out := buildPrerendered(t, example, main)
+			home, err := os.ReadFile(filepath.Join(out, "index.html"))
+			require.NoError(t, err)
+			require.Contains(t, string(home), "<h1>The home page</h1>")
+
+			assert.Equal(t, []string{"", "User 123"}, seenAt(t, out, "index.html", "/users/123"))
+			assertTakesOver(t, staticHost(t, out, ""), "/", "#root > h1")
+		})
+	}
+}
+
+// lateRoute is an app that shows its page late, as on a slow network.
+const lateRoute = `import { createRoot } from "react-dom/client";
+
+await new Promise((resolve) => setTimeout(resolve, 100));
+createRoot(document.getElementById("root")!).render(
+  <h1>{location.pathname === "/" ? "The home page" : "User 123"}</h1>,
+);
+`
+
+// seenAt is what a visitor sees in turn at the path page, which has no file,
+// of a host that answers it with the file fallback of the output out.
+func seenAt(t *testing.T, out, fallback, page string) []string {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join(out, fallback))
+	require.NoError(t, err)
+	files := http.FileServer(http.Dir(out))
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == page {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, err := w.Write(content)
+			assert.NoError(t, err)
+			return
+		}
+		if path.Ext(r.URL.Path) == ".js" {
+			w.Header().Set("Content-Type", "text/javascript")
+		}
+		files.ServeHTTP(w, r)
+	}))
+	t.Cleanup(host.Close)
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	p, err := b.Open(t.Context(), host.URL+page, watchText, nil)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, p.Close()) }()
+	waitFor(t, p, `window.__seen.at(-1) === "User 123"`)
+	var seen []string
+	require.NoError(t, p.Eval(t.Context(), "window.__seen", &seen))
+	return seen
+}
+
 // TestBuild_Prerender_Setting builds an app whose / links to no page, with
 // each form of the setting in package.json.
 func TestBuild_Prerender_Setting(t *testing.T) {
@@ -195,7 +280,7 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 		listed    bool // whether /alone is
 		wantError string
 	}{
-		"absent":                         {},
+		"absent":                         {rendered: true},
 		"false":                          {settings: map[string]any{"prerender": false}},
 		"true":                           {settings: map[string]any{"prerender": true}, rendered: true},
 		"a list":                         {settings: map[string]any{"prerender": list}, rendered: true, listed: true},
@@ -581,6 +666,18 @@ createRoot(document.getElementById("root")!).render(
 		require.NoError(t, err)
 		assert.Contains(t, string(home), empty, "as it was built")
 		assert.NoDirExists(t, filepath.Join(app, "dist", "broken"))
+	})
+	t.Run("by default", func(t *testing.T) {
+		app := exampleApp(t, "react", throws, true)
+		setUdone(t, app, map[string]any{"prerender": nil})
+		require.NoError(t, buildApp(t, app))
+
+		home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(home), `<div id="root"><a href="/broken">Broken</a></div>`)
+		broken, err := os.ReadFile(filepath.Join(app, "dist", "broken", "index.html"))
+		require.NoError(t, err)
+		assert.Contains(t, string(broken), empty)
 	})
 	t.Run("allowed", func(t *testing.T) {
 		out := buildPrerendered(t, "react", throws, "-allow-unrendered")
