@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/offline"
 	"github.com/stretchr/testify/assert"
@@ -174,4 +176,47 @@ func TestBrowser_CallCanceled(t *testing.T) {
 	}
 
 	assert.NoError(t, page.Call(ctx, "Runtime.enable", nil, nil))
+}
+
+// A call to a browser that no longer reads ends with its context, as when the
+// browser is stopped.
+func TestBrowser_CallWedged(t *testing.T) {
+	release := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/devtools/browser/1", func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer func() { assert.NoError(t, conn.CloseNow()) }()
+		for range 5 { // what opening a page asks for, then no more
+			var call struct {
+				ID int64 `json:"id"`
+			}
+			if !assert.NoError(t, wsjson.Read(r.Context(), conn, &call)) {
+				return
+			}
+			if !assert.NoError(t, wsjson.Write(r.Context(), conn, map[string]any{"id": call.ID, "result": map[string]any{"targetId": "T1"}})) {
+				return
+			}
+		}
+		<-release
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	defer close(release)
+	endpoint, err := url.Parse("ws" + strings.TrimPrefix(server.URL, "http") + "/devtools/browser/1")
+	require.NoError(t, err)
+	b, err := browser.Launch(t.Context(), browser.Options{Endpoint: endpoint})
+	require.NoError(t, err)
+	page, err := b.Open(t.Context(), "about:blank", "", func(string, json.RawMessage) {})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+
+	err = page.Call(ctx, "Runtime.evaluate", map[string]string{"expression": strings.Repeat("x", 64<<20)}, nil)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }
