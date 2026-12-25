@@ -1,6 +1,7 @@
 package prerender
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -106,21 +107,30 @@ func TestOutputFile(t *testing.T) {
 		depth   int
 		wantErr bool
 	}{
-		"the root":      {path: "/", file: "index.html"},
-		"a page":        {path: "/about", file: "about/index.html", depth: 1},
-		"a slash":       {path: "/about/", file: "about/index.html", depth: 1},
-		"nested":        {path: "/docs/start", file: "docs/start/index.html", depth: 2},
-		"an .html page": {path: "/legal.html", file: "legal.html"},
-		"not found":     {path: "/404", file: "404.html"},
-		"a post 404":    {path: "/posts/404", file: "posts/404/index.html", depth: 2},
-		"nested .html":  {path: "/a/b.html", file: "a/b.html", depth: 1},
-		"escaped":       {path: "/caf%C3%A9", file: "café/index.html", depth: 1},
-		"a space":       {path: "/a%20b", file: "a b/index.html", depth: 1},
-		"a colon":       {path: "/a:b", wantErr: true},
-		"a backslash":   {path: "/a%5Cb", wantErr: true},
-		"an escaped ..": {path: "/%2E%2E/x", wantErr: true},
-		"a control":     {path: "/a%0Ab", wantErr: true},
-		"bad escape":    {path: "/a%zz", wantErr: true},
+		"the root":                     {path: "/", file: "index.html"},
+		"a page":                       {path: "/about", file: "about/index.html", depth: 1},
+		"a slash":                      {path: "/about/", file: "about/index.html", depth: 1},
+		"nested":                       {path: "/docs/start", file: "docs/start/index.html", depth: 2},
+		"an .html page":                {path: "/legal.html", file: "legal.html"},
+		"not found":                    {path: "/404", file: "404.html"},
+		"a post 404":                   {path: "/posts/404", file: "posts/404/index.html", depth: 2},
+		"nested .html":                 {path: "/a/b.html", file: "a/b.html", depth: 1},
+		"escaped":                      {path: "/caf%C3%A9", file: "café/index.html", depth: 1},
+		"a space":                      {path: "/a%20b", file: "a b/index.html", depth: 1},
+		"a colon":                      {path: "/a:b", wantErr: true},
+		"a backslash":                  {path: "/a%5Cb", wantErr: true},
+		"an escaped ..":                {path: "/%2E%2E/x", wantErr: true},
+		"a control":                    {path: "/a%0Ab", wantErr: true},
+		"bad escape":                   {path: "/a%zz", wantErr: true},
+		"a device":                     {path: "/con", wantErr: true},
+		"a device, upper case, deeper": {path: "/a/COM1/b", wantErr: true},
+		"a device with an extension":   {path: "/Lpt9.html", wantErr: true},
+		"a device with two":            {path: "/nul.tar.html", wantErr: true},
+		"a device and a space":         {path: "/aux%20.html", wantErr: true},
+		"a trailing dot":               {path: "/a./b", wantErr: true},
+		"a trailing space":             {path: "/a%20", wantErr: true},
+		"like a device":                {path: "/console/com10/lpt", file: "console/com10/lpt/index.html", depth: 3},
+		"a device in a longer name":    {path: "/con-tact.html", file: "con-tact.html"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -188,9 +198,10 @@ func TestNewShell(t *testing.T) {
 func TestShell_Write(t *testing.T) {
 	s, err := newShell(testPage)
 	require.NoError(t, err)
+	s.inPlace = true
 	r := rendered{Mounts: map[string]string{"root": `<main><h1>Shop &amp; more</h1></main>`}, Title: "Shop & more"}
 
-	got := s.write(0, r, "", nil)
+	got := s.write(0, r, "/udone/prerender.js", nil)
 
 	want := `<!doctype html>
 <html>
@@ -281,11 +292,6 @@ func TestShell_Write_Head(t *testing.T) {
 			want:     []string{`<meta name="description" content="new">`, `<link rel="icon" href="/favicon.svg">`, `<!-- <meta name="old"> -->`, `{"@type":"Organization","slogan":"<meta name='x'>"}`},
 			wantNot:  []string{`a > b`, `noindex`},
 		},
-		"elements a script had added to": {
-			rendered: rendered{Tags: 4, Changed: map[int]string{0: `<meta name="description" content="new">`}},
-			want:     []string{`content="a > b"`},
-			wantNot:  []string{`content="new"`},
-		},
 		"elements added": {
 			rendered: rendered{Tags: 3, Added: []string{canonical}},
 			want:     []string{`<link data-udone-prerendered rel="canonical" href="https://example.com/"></head>`, `<script type="module" src="/udone/prerender.js"></script>`},
@@ -336,7 +342,22 @@ func TestRendered_DropLocal(t *testing.T) {
 
 	assert.Equal(t, []string{local, data, share, image}, dropped)
 	assert.Equal(t, []string{public, other}, r.Added)
-	assert.Equal(t, map[int]string{1: ""}, r.Changed)
+	assert.Equal(t, map[int]string{0: "", 1: ""}, r.Changed, "what the app changed to one is left out, and so is the built one")
+}
+
+// TestShell_Write_DroppedChange writes a page without index.html's canonical
+// link where the app changed it to one with the address it was rendered at:
+// the built one is the page at /'s, which would be wrong anywhere else.
+func TestShell_Write_DroppedChange(t *testing.T) {
+	s, err := newShell(`<html><head><link rel="canonical" href="https://example.com/"></head><body><div id="root"></div></body></html>`)
+	require.NoError(t, err)
+	r := rendered{Tags: 1, Changed: map[int]string{0: `<link rel="canonical" href="http://127.0.0.1:5000/about">`}, Mounts: map[string]string{"root": "<p>about</p>"}}
+
+	dropped := r.dropLocal(localAddress("127.0.0.1:5000"))
+	got := s.write(1, r, "/udone/prerender.js", nil)
+
+	assert.Equal(t, []string{`<link rel="canonical" href="http://127.0.0.1:5000/about">`}, dropped)
+	assert.NotContains(t, got, "canonical")
 }
 
 func TestSiteURLs(t *testing.T) {
@@ -432,7 +453,7 @@ func TestRendered_ToSite(t *testing.T) {
 
 	assert.Equal(t, []string{canonical, image}, r.dropLocal(address))
 	assert.Equal(t, []string{`<link rel="icon" href="/src/logo.svg">`}, r.Added)
-	assert.Equal(t, map[int]string{1: `<link rel="apple-touch-icon" href="/a.png">`}, r.Changed)
+	assert.Equal(t, map[int]string{0: "", 1: `<link rel="apple-touch-icon" href="/a.png">`}, r.Changed)
 	assert.Empty(t, r.local(address))
 }
 
@@ -482,6 +503,36 @@ func TestRendered_Local(t *testing.T) {
 	}
 }
 
+// TestRelocate points the relative URLs of index.html's attributes that hold
+// URLs at the same files from two directories down, however the value is
+// quoted.
+func TestRelocate(t *testing.T) {
+	tests := map[string]struct {
+		in   string
+		want string
+	}{
+		"double quotes":   {in: `<link rel="icon" href="favicon.svg">`, want: `<link rel="icon" href="../../favicon.svg">`},
+		"single quotes":   {in: `<script type="module" src='./src/main.js'></script>`, want: `<script type="module" src='../../src/main.js'></script>`},
+		"no quotes":       {in: `<link rel=icon href=favicon.svg>`, want: `<link rel=icon href=../../favicon.svg>`},
+		"spaces":          {in: `<img src = " a.png ">`, want: `<img src = " ../../a.png ">`},
+		"srcset":          {in: `<img srcset="a.png 1x, ./b.png 2x,/c.png 3x" src=a.png>`, want: `<img srcset="../../a.png 1x, ../../b.png 2x,/c.png 3x" src=../../a.png>`},
+		"imagesrcset":     {in: `<link rel="preload" as="image" imagesrcset="a.png 480w, b.png 960w">`, want: `<link rel="preload" as="image" imagesrcset="../../a.png 480w, ../../b.png 960w">`},
+		"poster":          {in: `<video poster="p.png"></video>`, want: `<video poster="../../p.png"></video>`},
+		"xlink:href":      {in: `<svg><use xlink:href="i.svg#x"></use></svg>`, want: `<svg><use xlink:href="../../i.svg#x"></use></svg>`},
+		"data":            {in: `<object data="a.pdf"></object>`, want: `<object data="../../a.pdf"></object>`},
+		"action":          {in: `<form action="search"><button formaction="find">Go</button></form>`, want: `<form action="../../search"><button formaction="../../find">Go</button></form>`},
+		"absolute":        {in: `<img src="/a.png" srcset="https://example.com/b.png 2x, data:image/png,x 3x"><a href="#top">top</a><a href="?q">q</a>`, want: `<img src="/a.png" srcset="https://example.com/b.png 2x, data:image/png,x 3x"><a href="#top">top</a><a href="?q">q</a>`},
+		"mismatched":      {in: `<img src="a.png'>`, want: `<img src="a.png'>`},
+		"in a script":     {in: `<script>let src = "a.png";</script>`, want: `<script>let src = "a.png";</script>`},
+		"other attribute": {in: `<p data-src="a.png" title="a.png">a.png</p>`, want: `<p data-src="a.png" title="a.png">a.png</p>`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, relocate(tt.in, 2))
+		})
+	}
+}
+
 func TestRelocate_Base(t *testing.T) {
 	page := `<head><base href="/app/"><link rel="stylesheet" href="./a.css"></head>`
 
@@ -504,12 +555,12 @@ func TestShell_UndoneElsewhere(t *testing.T) {
 			s, err := newShell(tt.page)
 			require.NoError(t, err)
 
-			got, err := s.undoneElsewhere(tt.page, []string{"/app/"})
+			got, err := s.undoneElsewhere(tt.page, nil, []string{"/app/"})
 
 			require.NoError(t, err)
 			script, ok := strings.CutPrefix(got, tt.start+"<script>")
 			require.True(t, ok, got)
-			assert.Contains(t, script, `({"paths":["/app/"],"mounts":["root"],`+tt.knows+`});</script>`+tt.page[len(tt.start):])
+			assert.Contains(t, script, `({"paths":["/app/"],"mounts":["root"],"head":[],`+tt.knows+`});</script>`+tt.page[len(tt.start):])
 		})
 	}
 }
@@ -567,7 +618,7 @@ func TestShell_Write_Preloads(t *testing.T) {
 			require.NoError(t, err)
 			r := rendered{Mounts: map[string]string{"root": "<p>about</p>"}}
 
-			got := s.write(tt.depth, r, "", []preload{
+			got := s.write(tt.depth, r, "/udone/prerender.js", []preload{
 				{href: "./src/about.5e6f7a8b.js"},
 				{href: "./udone/npm/1a2b3c4d/scheduler.js", integrity: "sha384-y"},
 			})
@@ -596,8 +647,79 @@ func TestShell_Comments(t *testing.T) {
 	assert.Equal(t, []string{"root"}, s.mounts)
 	lang := "ja"
 
-	got := s.write(1, rendered{Title: "About", Lang: &lang, Added: []string{`<meta name="a">`}, Mounts: map[string]string{"root": "<!--0-->Hi"}}, "", nil)
+	got := s.write(1, rendered{Title: "About", Lang: &lang, Added: []string{`<meta name="a">`}, Mounts: map[string]string{"root": "<!--0-->Hi"}}, "/udone/prerender.js", nil)
 
-	assert.Equal(t, `<!-- <html lang="xx"> --><html lang="ja"><head><!-- <base href="/"> <title>Old</title> </head> --><title>About</title><script>const a = "<!-- -->";</script><meta name="a"></head>
-<body><!-- <div id="old"></div> --><div id="root"><!--0-->Hi</div><script type="module" src="../src/main.js"></script></body></html>`, s.comments.Replace(got))
+	assert.Equal(t, `<!-- <html lang="xx"> --><html lang="ja"><head><!-- <base href="/"> <title>Old</title> </head> --><title>About</title><script>const a = "<!-- -->";</script><meta data-udone-prerendered name="a"></head>
+<body><!-- <div id="old"></div> --><div id="root" data-udone-prerendered><!--0-->Hi</div><script type="module" src="/udone/prerender.js"></script><script type="module" src="../src/main.js"></script></body></html>`, s.comments.Replace(got))
+}
+
+// TestShell_Write_BodyInHead changes the head's elements of a page whose head
+// has "<body" in a script, a style sheet or a comment, which is not its body.
+func TestShell_Write_BodyInHead(t *testing.T) {
+	tests := map[string]string{
+		"a script":      `<script>document.documentElement.append(document.createElement("body")); const s = "<body>";</script>`,
+		"a style":       `<style>/* <body> */</style>`,
+		"a comment":     `<!-- <body> -->`,
+		"an import map": `<script type="importmap">{"imports":{"<body":"./a.js"}}</script>`,
+	}
+	for name, before := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(`<html><head>` + before + `<meta name="description" content="built"></head><body><div id="root"></div></body></html>`)
+			require.NoError(t, err)
+
+			got := s.comments.Replace(s.write(0, rendered{Tags: 1, Changed: map[int]string{0: `<meta name="description" content="new">`}, Mounts: map[string]string{"root": "<p>a</p>"}}, "/udone/prerender.js", nil))
+
+			assert.Contains(t, got, before)
+			assert.Contains(t, got, `<meta name="description" content="new"></head>`)
+			assert.Contains(t, got, `<div id="root" data-udone-prerendered><p>a</p></div>`)
+		})
+	}
+}
+
+// TestShell_Write_SVGTitle writes the page's title into the head's <title>,
+// not into an SVG's in the content, which keeps its own.
+func TestShell_Write_SVGTitle(t *testing.T) {
+	const content = `<button><svg><title>Close</title></svg></button>`
+	tests := map[string]struct {
+		head string
+		want string
+	}{
+		"a title in the head": {head: `<title>Shop</title>`, want: `<head><title>About us</title></head>`},
+		"none":                {head: ``, want: `<head></head>`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(`<html><head>` + tt.head + `</head><body><div id="root"></div></body></html>`)
+			require.NoError(t, err)
+
+			got := s.write(0, rendered{Title: "About us", Mounts: map[string]string{"root": content}}, "/udone/prerender.js", nil)
+
+			assert.Contains(t, got, tt.want)
+			assert.Contains(t, got, `<div id="root" data-udone-prerendered>`+content+`</div>`)
+		})
+	}
+}
+
+// TestShell_UndoneElsewhere_HeadData gives the script that undoes the page at /
+// elsewhere index.html's head elements that the app changed or removed there,
+// with where each goes back among the page's.
+func TestShell_UndoneElsewhere_HeadData(t *testing.T) {
+	const page = `<html><head><meta name="a" content="1"><meta name="b"><link rel="c" href="/c"><meta name="d"></head><body><div id="root"></div></body></html>`
+	s, err := newShell(page)
+	require.NoError(t, err)
+
+	got, err := s.undoneElsewhere(page, map[int]string{0: `<meta name="a" content="2">`, 1: "", 3: ""}, []string{"/"})
+
+	require.NoError(t, err)
+	_, arg, ok := strings.Cut(got, "})(")
+	require.True(t, ok, got)
+	arg, _, ok = strings.Cut(arg, ");</script>")
+	require.True(t, ok, got)
+	var w elsewhere
+	require.NoError(t, json.Unmarshal([]byte(arg), &w))
+	assert.Equal(t, []builtElement{
+		{At: 0, HTML: `<meta name="a" content="1">`, Replace: true},
+		{At: 1, HTML: `<meta name="b">`},
+		{At: 2, HTML: `<meta name="d">`},
+	}, w.Head)
 }

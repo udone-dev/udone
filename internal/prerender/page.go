@@ -22,15 +22,22 @@ import (
 // query and fragment are left out, so a link to a part of a page is a link
 // to the page.
 func pageLink(href, at string) (string, bool) {
-	u, err := url.Parse(href)
-	if err != nil {
-		return "", false
-	}
-	p, ok := within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+	p, ok := appPath(href, at)
 	if !ok {
 		return "", false
 	}
 	return pagePath(p)
+}
+
+// appPath is the path, escaped, of the URL s below at, an origin and the path
+// the app is served at, without its query and fragment; a URL elsewhere has
+// none.
+func appPath(s, at string) (string, bool) {
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	return within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
 }
 
 // within is the path of the URL or path s below root, from "/": "/a" of
@@ -93,7 +100,7 @@ func outputFile(p string) (file string, depth int, err error) {
 	}
 	segments := strings.Split(strings.TrimPrefix(decoded, "/"), "/")
 	for _, s := range segments {
-		if s == "" || s == "." || s == ".." || strings.ContainsAny(s, `<>:"\|?*`) || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' }) {
+		if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, " ") || strings.ContainsAny(s, `<>:"\|?*`) || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' }) || device.MatchString(s) {
 			return "", 0, fmt.Errorf("%s cannot be a file's path", p)
 		}
 	}
@@ -102,6 +109,11 @@ func outputFile(p string) (file string, depth int, err error) {
 	}
 	return strings.TrimPrefix(decoded, "/") + "/index.html", len(segments), nil
 }
+
+// device matches the name of a file that Windows takes for a device, as con
+// or nul.txt, which cannot be written: with an extension or without, and
+// with spaces before it.
+var device = regexp.MustCompile(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]) *(?:\.|$)`)
 
 // pageFile is what tells the page at p from others: the file it is written to,
 // or, if it cannot be one, p without a trailing slash.
@@ -135,18 +147,23 @@ type shell struct {
 	// gives each, if any: the modules of the build, whose names have their
 	// hash in them.
 	modules map[string]string
-	// loads are the URLs of its src and href attributes.
+	// loads are the URLs of its attributes that hold URLs (see eachURL).
 	loads map[string]bool
 }
 
 // tagAttrs matches the rest of a tag, whose quoted attributes may have a ">".
 const tagAttrs = `(?:"[^"]*"|'[^']*'|[^"'>])*`
 
+// attrValue matches the value of an attribute, quoted or not, as a group.
+const attrValue = `("[^"]*"|'[^']*'|[^\s"'>]+)`
+
 var (
 	// An element of the body with an id and nothing in it, as
 	// <div id="root"></div>: where an app renders.
 	emptyElement = regexp.MustCompile(`(?is)<([a-z][a-z0-9-]*)\b[^>]*?\sid\s*=\s*["']([^"']+)["'][^>]*>\s*</([a-z][a-z0-9-]*)\s*>`)
-	bodyTag      = regexp.MustCompile(`(?i)<body\b`)
+	// The body's tag, and before it what may hold text that only looks
+	// like one.
+	bodyTag      = regexp.MustCompile(`(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<body\b`)
 	titleElement = regexp.MustCompile(`(?is)<title\b[^>]*>.*?</title\s*>`)
 	htmlTag      = regexp.MustCompile(`(?i)<html\b` + tagAttrs + `>`)
 	headTag      = regexp.MustCompile(`(?i)<head\b` + tagAttrs + `>`)
@@ -157,7 +174,6 @@ var (
 	headElement  = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style|noscript|template)\b.*?</(?:script|style|noscript|template)\s*>|<(?:meta|link)\b` + tagAttrs + `>`)
 	baseTag      = regexp.MustCompile(`(?i)<base\b`)
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
-	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
 	// A URL with a scheme, or one that a page anywhere resolves alike.
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
@@ -176,7 +192,7 @@ func newShell(page string) (shell, error) {
 		comments = append(comments, commentMark(len(comments)), tag)
 		return comments[len(comments)-2]
 	})
-	body := bodyTag.FindStringIndex(page)
+	body := findBody(page)
 	if body == nil {
 		return shell{}, errNoMount
 	}
@@ -193,10 +209,22 @@ func newShell(page string) (shell, error) {
 	}
 	s.modules = importMapModules(page)
 	s.loads = map[string]bool{}
-	for _, m := range urlAttr.FindAllStringSubmatch(page, -1) {
-		s.loads[html.UnescapeString(m[3])] = true
-	}
+	eachURL(page, func(u string) string {
+		s.loads[html.UnescapeString(u)] = true
+		return u
+	}, nil)
 	return s, nil
+}
+
+// findBody is where the tag of page's body starts, as FindStringIndex gives
+// it, or nil.
+func findBody(page string) []int {
+	for _, m := range bodyTag.FindAllStringIndex(page, -1) {
+		if strings.EqualFold(page[m[0]:m[1]], "<body") {
+			return m
+		}
+	}
+	return nil
 }
 
 // commentMark is what a shell's page has in place of its nth comment.
@@ -259,15 +287,11 @@ func (s shell) preloads(base string, paths []string) []preload {
 func scriptPaths(urls []string, at string) []string {
 	var paths []string
 	for _, s := range urls {
-		u, err := url.Parse(s)
-		if err != nil {
-			continue
-		}
-		p, ok := within(u.Scheme+"://"+u.Host+u.EscapedPath(), at)
+		p, ok := appPath(s, at)
 		if !ok {
 			continue
 		}
-		if p, err = url.PathUnescape(p); err == nil {
+		if p, err := url.PathUnescape(p); err == nil {
 			paths = append(paths, p)
 		}
 	}
@@ -300,13 +324,14 @@ func localAddress(host string) *regexp.Regexp {
 var (
 	// A tag, and before it what may hold text that only looks like one.
 	anyTag = regexp.MustCompile(`(?is)<!--.*?-->|<(?:script|style)\b.*?</(?:script|style)\s*>|<[a-z][^\s/>]*` + tagAttrs + `>`)
+	// The opening tag of an element.
+	openTag = regexp.MustCompile(`(?i)^<[a-z][^\s/>]*` + tagAttrs + `>`)
 	// An attribute whose value is a URL, or URLs.
-	siteAttr = regexp.MustCompile(`(?i)(\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data|action|formaction)\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)`)
+	urlAttr  = regexp.MustCompile(`(?i)(\s(?:src|href|xlink:href|srcset|imagesrcset|poster|data|action|formaction)\s*=\s*)` + attrValue)
 	srcset   = regexp.MustCompile(`(?i)^\s(?:image)?srcset\b`)
 	linkTag  = regexp.MustCompile(`(?i)^<link\b`)
-	// What only the site's own address can be in: a canonical link or a
-	// page's other languages.
-	canonical = regexp.MustCompile(`(?i)\srel\s*=\s*["']?[^"'>]*\bcanonical\b|\shreflang\s*=`)
+	relAttr  = attrOf("rel")
+	hreflang = attrOf("hreflang")
 )
 
 // toSite puts site, the URL of the app on the site as a page of its has it,
@@ -329,33 +354,57 @@ func (r *rendered) toSite(at, site string) {
 }
 
 // siteURLs is s, HTML, with site in place of at where a URL attribute's
-// value starts with at and the path it is served at (see toSite).
+// value starts with at and the path it is served at (see toSite). What the
+// app's scripts and style sheets hold is left as it is, and so are the
+// links that only the site's own address can be in.
 func siteURLs(s, at, site string) string {
-	return anyTag.ReplaceAllStringFunc(s, func(tag string) string {
+	return eachURL(s, func(u string) string {
+		if p, ok := within(u, at); ok {
+			return site + p
+		}
+		return u
+	}, func(tag string) bool {
 		lower := strings.ToLower(tag)
-		if strings.HasPrefix(lower, "<!--") || strings.HasPrefix(lower, "<script") || strings.HasPrefix(lower, "<style") || (linkTag.MatchString(tag) && canonical.MatchString(tag)) {
+		return strings.HasPrefix(lower, "<script") || strings.HasPrefix(lower, "<style") || ownAddress(tag)
+	})
+}
+
+// ownAddress reports whether only the site's own address can be in the tag: a
+// canonical link, or a link to a page in another language.
+func ownAddress(tag string) bool {
+	if !linkTag.MatchString(tag) {
+		return false
+	}
+	if hreflang.MatchString(tag) {
+		return true
+	}
+	m := relAttr.FindStringSubmatch(tag)
+	return m != nil && slices.Contains(strings.Fields(strings.ToLower(unquote(m[1]))), "canonical")
+}
+
+// eachURL is s, HTML, with f of each URL in its tags' attributes that hold
+// URLs: src, href, srcset and the like. A comment is left as it is, and so is
+// an element keep says to keep, if keep is not nil; of a script or a style
+// sheet, only the opening tag is read.
+func eachURL(s string, f func(string) string, keep func(tag string) bool) string {
+	return anyTag.ReplaceAllStringFunc(s, func(tag string) string {
+		if strings.HasPrefix(tag, "<!--") || (keep != nil && keep(tag)) {
 			return tag
 		}
-		return siteAttr.ReplaceAllStringFunc(tag, func(attr string) string {
-			m := siteAttr.FindStringSubmatch(attr)
-			one := func(u string) string {
-				if p, ok := within(u, at); ok {
-					return site + p
-				}
-				return u
-			}
-			value := m[2]
-			quote := ""
-			if value[0] == '"' || value[0] == '\'' {
-				quote, value = value[:1], value[1:len(value)-1]
+		open := openTag.FindString(tag)
+		return urlAttr.ReplaceAllStringFunc(open, func(attr string) string {
+			m := urlAttr.FindStringSubmatch(attr)
+			value, quote := unquote(m[2]), ""
+			if value != m[2] {
+				quote = m[2][:1]
 			}
 			if srcset.MatchString(m[1]) {
-				value = eachCandidate(value, one)
+				value = eachCandidate(value, f)
 			} else if u := strings.TrimSpace(value); u != "" {
-				value = strings.Replace(value, u, one(u), 1)
+				value = strings.Replace(value, u, f(u), 1)
 			}
 			return m[1] + quote + value + quote
-		})
+		}) + tag[len(open):]
 	})
 }
 
@@ -389,8 +438,9 @@ func eachCandidate(v string, f func(string) string) string {
 
 // dropLocal leaves out the head elements that have address, where the page
 // was rendered, and returns them: published, a canonical link to it would
-// send search engines to nowhere. toSite has taken the address out of the
-// URLs it can.
+// send search engines to nowhere. One the app changed from an element of
+// index.html is removed, as the built one, the page at /'s, is wrong here too.
+// toSite has taken the address out of the URLs it can.
 func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	var dropped []string
 	local := func(element string) bool {
@@ -403,7 +453,7 @@ func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	r.Added = slices.DeleteFunc(r.Added, local)
 	for _, i := range slices.Sorted(maps.Keys(r.Changed)) {
 		if local(r.Changed[i]) {
-			delete(r.Changed, i)
+			r.Changed[i] = ""
 		}
 	}
 	return dropped
@@ -449,15 +499,19 @@ func oneLine(s string) string {
 
 // write is the HTML of the page depth directories below the output: the
 // shell, with its own URLs pointed at the same files from there, and with
-// r's content in its elements and r's head. takeOver, unless it is "", is the
-// URL of the script, from the output or from the root of the host, that
-// removes what was written once the app adds its own: the content, for
-// frameworks that add to what an element holds, and the head's elements.
+// r's content in its elements and r's head. takeOver is the URL of the
+// script, from the output or from the root of the host, that removes what was
+// written once the app adds its own: the content, for frameworks that add to
+// what an element holds, and the head's elements.
 // The preloads are linked at the end of the head. The comments are still to be
 // put back.
 func (s shell) write(depth int, r rendered, takeOver string, preloads []preload) string {
 	page := relocate(s.page, depth)
-	marked := takeOver != "" && !s.inPlace && len(r.Mounts) > 0
+	if t := headTitle(page); t != nil && r.Title != "" {
+		open := page[t[0] : t[0]+strings.Index(page[t[0]:t[1]], ">")+1]
+		page = page[:t[0]] + open + html.EscapeString(r.Title) + "</title>" + page[t[1]:]
+	}
+	marked := !s.inPlace && len(r.Mounts) > 0
 	for _, id := range s.mounts {
 		content, ok := r.Mounts[id]
 		if !ok {
@@ -465,30 +519,40 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 		}
 		page = fill(page, id, content, marked)
 	}
-	if marked || (takeOver != "" && len(r.Added) > 0) {
+	if marked || len(r.Added) > 0 {
 		if i := moduleScript.FindStringIndex(page); i != nil {
 			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
 	}
-	if titles := titleElement.FindAllStringIndex(page, -1); len(titles) == 1 && r.Title != "" {
-		t := page[titles[0][0]:titles[0][1]]
-		open := t[:strings.Index(t, ">")+1]
-		page = page[:titles[0][0]] + open + html.EscapeString(r.Title) + "</title>" + page[titles[0][1]:]
-	}
-	page = changeHead(page, r.Tags, r.Changed)
-	page = addToHead(page, r.Added, takeOver != "")
+	page = changeHead(page, r.Changed)
+	page = addToHead(page, r.Added, true)
 	page = addToHead(page, preloadLinks(depth, preloads), false)
 	page = setRootAttr(page, "lang", r.Lang)
 	return setRootAttr(page, "dir", r.Dir)
 }
 
 // undoneElsewhere is page, the page at / as write has it, with the script that
-// undoes what was written into it at a path that is none of paths. It is at the
-// start of the head, so that it runs before the content is there to show, but
-// after the page's encoding, which a browser looks for in the first 1024 bytes.
-func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
-	built := elsewhere{Paths: paths, Mounts: s.mounts}
-	if m := titleElement.FindString(s.page); m != "" {
+// undoes what was written into it at a path that is none of paths: changed
+// are the head elements of index.html the app changed there, by their index,
+// as write was given them. It is at the start of the head, so that it runs
+// before the content is there to show, but after the page's encoding, which a
+// browser looks for in the first 1024 bytes.
+func (s shell) undoneElsewhere(page string, changed map[int]string, paths []string) (string, error) {
+	built := elsewhere{Paths: paths, Mounts: s.mounts, Head: []builtElement{}}
+	at := 0 // where the element is among those of the page's head
+	for i, m := range headElements(s.page) {
+		element, ok := changed[i]
+		if !ok {
+			at++
+			continue
+		}
+		built.Head = append(built.Head, builtElement{At: at, HTML: s.page[m[0]:m[1]], Replace: element != ""})
+		if element != "" {
+			at++
+		}
+	}
+	if t := headTitle(s.page); t != nil {
+		m := s.page[t[0]:t[1]]
 		built.Title = html.UnescapeString(m[strings.Index(m, ">")+1 : strings.LastIndex(m, "</")])
 	}
 	built.Lang, built.Dir = rootAttr(s.page, "lang"), rootAttr(s.page, "dir")
@@ -496,16 +560,29 @@ func (s shell) undoneElsewhere(page string, paths []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var at []int
-	for _, start := range []*regexp.Regexp{charset, headTag, htmlTag} {
-		if at = start.FindStringIndex(page); at != nil {
+	var start []int
+	for _, tag := range []*regexp.Regexp{charset, headTag, htmlTag} {
+		if start = tag.FindStringIndex(page); start != nil {
 			break
 		}
 	}
-	if at == nil {
+	if start == nil {
 		return page, nil
 	}
-	return page[:at[1]] + "<script>" + fmt.Sprintf(elsewhereScript, arg) + "</script>" + page[at[1]:], nil
+	return page[:start[1]] + "<script>" + fmt.Sprintf(elsewhereScript, arg) + "</script>" + page[start[1]:], nil
+}
+
+// headTitle is where the <title> of page's head is, if it has one alone: one
+// in the body is an SVG's.
+func headTitle(page string) []int {
+	if body := findBody(page); body != nil {
+		page = page[:body[0]]
+	}
+	titles := titleElement.FindAllStringIndex(page, -1)
+	if len(titles) != 1 {
+		return nil
+	}
+	return titles[0]
 }
 
 // preloadLinks are the modulepreload links of the preloads, from depth
@@ -524,7 +601,7 @@ func preloadLinks(depth int, preloads []preload) []string {
 
 // headElements are where the meta and link elements of page's head are.
 func headElements(page string) [][]int {
-	if body := bodyTag.FindStringIndex(page); body != nil {
+	if body := findBody(page); body != nil {
 		page = page[:body[0]]
 	}
 	return slices.DeleteFunc(headElement.FindAllStringIndex(page, -1), func(m []int) bool {
@@ -534,13 +611,9 @@ func headElements(page string) [][]int {
 }
 
 // changeHead puts what the app made of the built head elements in their
-// places. built is how many there were when the app started: if a script had
-// added to them by then, their indexes name others, and the page keeps its own.
-func changeHead(page string, built int, changed map[int]string) string {
+// places, by their indexes.
+func changeHead(page string, changed map[int]string) string {
 	elements := headElements(page)
-	if len(elements) != built {
-		return page
-	}
 	for i, m := range slices.Backward(elements) {
 		if element, ok := changed[i]; ok {
 			page = page[:m[0]] + element + page[m[1]:]
@@ -554,7 +627,7 @@ func changeHead(page string, built int, changed map[int]string) string {
 func addToHead(page string, elements []string, marked bool) string {
 	end := headEnd.FindStringIndex(page)
 	if end == nil {
-		end = bodyTag.FindStringIndex(page)
+		end = findBody(page)
 	}
 	if end == nil || len(elements) == 0 {
 		return page
@@ -572,7 +645,16 @@ func addToHead(page string, elements []string, marked bool) string {
 
 // attrOf matches the attribute name of a tag, with its value.
 func attrOf(name string) *regexp.Regexp {
-	return regexp.MustCompile(`(?i)\s` + name + `\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+	return regexp.MustCompile(`(?i)\s` + name + `\s*=\s*` + attrValue)
+}
+
+// unquote is v, an attribute's value as attrValue matches it, without its
+// quotes.
+func unquote(v string) string {
+	if v[0] == '"' || v[0] == '\'' {
+		return v[1 : len(v)-1]
+	}
+	return v
 }
 
 // rootAttr is the value of the attribute name of page's <html>, or "".
@@ -581,7 +663,7 @@ func rootAttr(page, name string) string {
 	if m == nil {
 		return ""
 	}
-	return html.UnescapeString(m[1] + m[2] + m[3])
+	return html.UnescapeString(unquote(m[1]))
 }
 
 // setRootAttr gives page's <html> the attribute name with the value, or takes
@@ -601,7 +683,7 @@ func setRootAttr(page, name string, value *string) string {
 // fill puts content into the empty element with the id, marking it as
 // prerendered if marked.
 func fill(page, id, content string, marked bool) string {
-	body := bodyTag.FindStringIndex(page)
+	body := findBody(page)
 	for _, m := range emptyElement.FindAllStringSubmatchIndex(page[body[0]:], -1) {
 		if page[body[0]+m[4]:body[0]+m[5]] != id {
 			continue
@@ -618,8 +700,8 @@ func fill(page, id, content string, marked bool) string {
 	return page
 }
 
-// relocate points the relative URLs of page, those of its src and href
-// attributes and of its import map, at the same files from depth
+// relocate points the relative URLs of page, those of its attributes that
+// hold URLs (see eachURL) and of its import map, at the same files from depth
 // directories below: ./src/main.js becomes ../src/main.js one directory
 // down, as build writes them with -base ./. A page with a <base> keeps its
 // URLs, which resolve against that, and a URL from the root of the host, as
@@ -632,13 +714,12 @@ func relocate(page string, depth int) string {
 		m := importMap.FindStringSubmatch(script)
 		return m[1] + strings.ReplaceAll(m[2], `"./`, `"`+strings.Repeat("../", depth)) + m[3]
 	})
-	return urlAttr.ReplaceAllStringFunc(page, func(attr string) string {
-		m := urlAttr.FindStringSubmatch(attr)
-		if absoluteURL.MatchString(m[3]) {
-			return attr
+	return eachURL(page, func(u string) string {
+		if absoluteURL.MatchString(u) {
+			return u
 		}
-		return m[1] + m[2] + relativeTo(depth, m[3]) + m[4]
-	})
+		return relativeTo(depth, u)
+	}, nil)
 }
 
 // fromPage is the URL, from depth directories below the output, of the file

@@ -668,3 +668,163 @@ func TestWrite_RootNotRendered(t *testing.T) {
 	assert.Equal(t, testPage, string(page), "as it was built")
 	assert.NoDirExists(t, filepath.Join(dir, "udone"))
 }
+
+// TestRun_SVGLink renders a page in a browser whose link is an SVG <a>, whose
+// href is not a string, and follows it.
+func TestRun_SVGLink(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	const main = `document.getElementById("root").innerHTML = '<svg><a href="/drawing"><text>x</text></a></svg>';`
+	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
+
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, rep.Rendered, "/, /about of index.html and /drawing")
+	assert.Empty(t, rep.Warnings)
+	assert.FileExists(t, filepath.Join(dir, "drawing", "index.html"))
+}
+
+// TestSite_Backslash answers no path with a backslash, which Windows takes for
+// a separator, so that ..\ cannot reach out of the output.
+func TestSite_Backslash(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.txt"), []byte("secret"), 0o644))
+	dir := filepath.Join(root, "app", "dist")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	srv := httptest.NewServer(site{dir: dir, shell: testPage})
+	defer srv.Close()
+	for name, document := range map[string]bool{"a file": false, "a page": true} {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+`/..%5c..%5csecret.txt`, nil)
+			require.NoError(t, err)
+			if document {
+				req.Header.Set("Sec-Fetch-Dest", "document")
+			}
+
+			res, err := http.DefaultClient.Do(req)
+
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, res.Body.Close()) }()
+			assert.Equal(t, http.StatusNotFound, res.StatusCode)
+		})
+	}
+}
+
+// TestWrite_FailsMidway writes the script that takes over before the pages, so
+// that a page written before one that fails does not load a missing file.
+func TestWrite_FailsMidway(t *testing.T) {
+	dir := apptest.App(t, map[string]string{"index.html": testPage})
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "docs", "start", "index.html"), 0o755)) // no file can be written there
+	s, err := newShell(testPage)
+	require.NoError(t, err)
+	results := []crawled{
+		{path: "/", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>home</p>"}}}},
+		{path: "/docs/start", result: pageResult{rendered: rendered{Mounts: map[string]string{"root": "<p>start</p>"}}}},
+	}
+	var rep Report
+
+	err = write(Options{OutDir: dir}, s, results, testAt, &rep)
+
+	require.Error(t, err)
+	home, err := os.ReadFile(filepath.Join(dir, "index.html"))
+	require.NoError(t, err)
+	require.Contains(t, string(home), "<p>home</p>")
+	scripts, err := filepath.Glob(filepath.Join(dir, "udone", "prerender.*.js"))
+	require.NoError(t, err)
+	assert.Len(t, scripts, 1, "the page at / loads it")
+}
+
+// TestWrite_HeadAddedTo writes index.html's head elements as they were built
+// where a script had added to them before the app ran, so that the indexes of
+// those the app changed name others, and says so.
+func TestWrite_HeadAddedTo(t *testing.T) {
+	const page = `<html><head><meta name="description" content="built"></head><body><div id="root"></div></body></html>`
+	dir := apptest.App(t, map[string]string{"index.html": page})
+	s, err := newShell(page)
+	require.NoError(t, err)
+	results := []crawled{{path: "/about", result: pageResult{rendered: rendered{
+		Mounts: map[string]string{"root": "<p>about</p>"}, Tags: 2, Changed: map[int]string{0: `<meta name="description" content="new">`},
+	}}}}
+	var rep Report
+
+	require.NoError(t, write(Options{OutDir: dir, Base: "/"}, s, results, testAt, &rep))
+
+	assert.Equal(t, []string{"prerender: /about: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were"}, rep.Warnings)
+	about, err := os.ReadFile(filepath.Join(dir, "about", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(about), `content="built"`)
+	assert.NotContains(t, string(about), `content="new"`)
+}
+
+// TestLeftOutWarnings warns once of a head element with the address the pages
+// were rendered at, as a canonical link made from location.href, with the
+// first page that had it, and leaves it out of each.
+func TestLeftOutWarnings(t *testing.T) {
+	page := func(p string, added ...string) crawled {
+		return crawled{path: p, result: pageResult{rendered: rendered{Added: added}}}
+	}
+	canonical := func(p string) string { return `<link rel="canonical" href="` + testOrigin + p + `">` }
+	results := []crawled{
+		page("/", canonical("/")),
+		page("/a", canonical("/a"), `<meta property="og:url" content="`+testOrigin+`/a">`),
+		page("/b", canonical("/b"), `<link rel="icon" href="https://example.com/i.svg">`),
+	}
+
+	got := leftOutWarnings(results, localAddress("127.0.0.1:5000"))
+
+	assert.Equal(t, []string{
+		`prerender: / (and 2 more): left out <link rel="canonical" href="http://127.0.0.1:5000/">, which has the address the page was rendered at: write your site's there`,
+		`prerender: /a: left out <meta property="og:url" content="http://127.0.0.1:5000/a">, which has the address the page was rendered at: write your site's there`,
+	}, got)
+	assert.Empty(t, results[0].result.rendered.Added)
+	assert.Equal(t, []string{`<link rel="icon" href="https://example.com/i.svg">`}, results[2].result.rendered.Added)
+}
+
+// TestShell_UndoneElsewhere_Head loads the page at /, as write has it, at
+// another path, as a host that answers any path with index.html does, and
+// finds index.html's head as it was built: the elements the app changed and
+// removed at / are put back, and those it added are gone.
+func TestShell_UndoneElsewhere_Head(t *testing.T) {
+	const shellPage = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>Shop</title><meta name="description" content="built"><link rel="canonical" href="https://example.com/"><meta name="robots" content="noindex"></head><body><div id="root"></div></body></html>`
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
+	s, err := newShell(shellPage)
+	require.NoError(t, err)
+	r := rendered{
+		Title: "Home", Mounts: map[string]string{"root": "<p>home</p>"}, Tags: 4,
+		Changed: map[int]string{1: `<meta name="description" content="home">`, 3: ""},
+		Added:   []string{`<meta property="og:title" content="Home">`},
+	}
+	page, err := s.undoneElsewhere(s.write(0, r, "/udone/prerender.js", nil), r.Changed, []string{"/"})
+	require.NoError(t, err)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, err := io.WriteString(w, page)
+		assert.NoError(t, err)
+	}))
+	defer host.Close()
+	tests := map[string]struct {
+		path string
+		head []string
+	}{
+		"at /": {path: "/", head: []string{
+			`<meta charset="utf-8">`, `<meta name="description" content="home">`, `<link rel="canonical" href="https://example.com/">`, `<meta data-udone-prerendered="" property="og:title" content="Home">`,
+		}},
+		"elsewhere": {path: "/users/42", head: []string{
+			`<meta charset="utf-8">`, `<meta name="description" content="built">`, `<link rel="canonical" href="https://example.com/">`, `<meta name="robots" content="noindex">`,
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, err := b.Open(t.Context(), host.URL+tt.path, "", nil)
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, p.Close()) }()
+			var head []string
+			require.Eventually(t, func() bool {
+				return p.Eval(t.Context(), `document.readyState === "complete" ? [...document.head.querySelectorAll("meta, link")].map((el) => el.outerHTML) : null`, &head) == nil && head != nil
+			}, 5*time.Second, 20*time.Millisecond)
+
+			assert.Equal(t, tt.head, head)
+		})
+	}
+}

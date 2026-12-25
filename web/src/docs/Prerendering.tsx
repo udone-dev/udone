@@ -136,7 +136,8 @@ export default function Prerendering() {
       <p data-since="0.8.0">
         Some hosts can answer only with <code>index.html</code>, as Cloudflare Workers with{" "}
         <code>"not_found_handling": "single-page-application"</code>. There, a small script in{" "}
-        <code>index.html</code> keeps the page at <code>/</code> from showing at another path. A
+        <code>index.html</code> keeps the page at <code>/</code> from showing at another path, and
+        gives that path the head of <code>index.html</code> as it was built. A
         crawler that runs no scripts still reads the page at <code>/</code>. With{" "}
         <code>-base ./</code> there is no such script, as the app has no routes.
       </p>
@@ -154,7 +155,8 @@ export default function Prerendering() {
         JSX to the head, and Solid has <code>useHead</code>. Structured data in React's JSX stays
         where it is, and is written there. The language is{" "}
         <code>document.documentElement.lang</code>. An element of the head with the address the
-        page was rendered at is left out, with a warning: write your site's own address in it.
+        page was rendered at is left out, with a warning, and so is the element of{" "}
+        <code>index.html</code> that it took the place of: write your site's own address in it.
       </p>
       <p data-since="0.8.0">
         The URL of a file your app imports, as <code>import logo from "./logo.svg"</code>, is

@@ -124,8 +124,8 @@ if (written.size > 0) {
 // elsewhereScript undoes, at another path than those of the page at /, what was
 // written into index.html, as a host may answer any path that has no file with
 // it: the content is not shown, and is gone, with the head's elements, before
-// the app's own scripts run. The title, language and direction are those of
-// the build again. %s is an elsewhere.
+// the app's own scripts run. The head, title, language and direction are those
+// of the build again. %s is an elsewhere.
 const elsewhereScript = `((w) => {
   if (w.paths.includes(location.pathname)) return;
   const hidden = new CSSStyleSheet();
@@ -133,6 +133,12 @@ const elsewhereScript = `((w) => {
   document.adoptedStyleSheets.push(hidden);
   document.addEventListener("readystatechange", () => {
     for (const id of w.mounts) document.getElementById(id)?.replaceChildren();
+    const els = [...document.head.querySelectorAll("meta, link")];
+    for (const b of w.head) {
+      if (els[b.at]) els[b.at].insertAdjacentHTML("beforebegin", b.html);
+      else document.head.insertAdjacentHTML("beforeend", b.html);
+      if (b.replace) els[b.at]?.remove();
+    }
     for (const el of document.head.querySelectorAll("[data-udone-prerendered]")) el.remove();
     document.title = w.title;
     document.documentElement.lang = w.lang;
@@ -145,10 +151,23 @@ const elsewhereScript = `((w) => {
 type elsewhere struct {
 	Paths  []string `json:"paths"`  // where index.html is the page at /
 	Mounts []string `json:"mounts"` // the ids of the elements written into
+	// The head elements of index.html that the app changed or removed,
+	// to put back.
+	Head []builtElement `json:"head"`
 	// Of index.html as it was built.
 	Title string `json:"title"`
 	Lang  string `json:"lang"`
 	Dir   string `json:"dir"`
+}
+
+// builtElement is an element of index.html's head, as it was built, that the
+// page at / does not have: HTML is put before the element At, by its index
+// among the meta and link elements of that page's head, or at the end of the
+// head if there is none such, and Replace says that it takes its place.
+type builtElement struct {
+	At      int    `json:"at"`
+	HTML    string `json:"html"`
+	Replace bool   `json:"replace"`
 }
 
 // Run renders the pages of the app built into o.OutDir and writes each into
@@ -244,10 +263,8 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			// preloads have it from this page.
 			c.result.rendered.toSite(at, strings.TrimSuffix(fromPage(depth, o.Base), "/"))
 		}
-		for _, element := range c.result.rendered.dropLocal(address) {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
-		}
 	}
+	rep.Warnings = append(rep.Warnings, leftOutWarnings(results, address)...)
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
@@ -278,6 +295,44 @@ func loggedWarnings(results []crawled) []string {
 			at += fmt.Sprintf(" (and %d more)", more)
 		}
 		warnings = append(warnings, fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text)))
+	}
+	return warnings
+}
+
+// leftOutWarnings leaves out the head elements of the results that have
+// address, where they were rendered (see dropLocal), and warns of each once,
+// with the first page that had it: a canonical link made from location.href
+// is one, though its URL differs from page to page.
+func leftOutWarnings(results []crawled, address *regexp.Regexp) []string {
+	url := regexp.MustCompile(`(?:` + address.String() + `)[^"'\s>]*`) // the address and the rest of its URL
+	type leftOut struct {
+		element string   // as the first page had it
+		pages   []string // that had it, the first first
+	}
+	var all []*leftOut
+	byKey := map[string]*leftOut{} // by the element without the rest of the URL
+	for i := range results {
+		c := &results[i]
+		for _, element := range c.result.rendered.dropLocal(address) {
+			key := url.ReplaceAllString(element, "")
+			e, ok := byKey[key]
+			if !ok {
+				e = &leftOut{element: element}
+				byKey[key] = e
+				all = append(all, e)
+			}
+			if !slices.Contains(e.pages, c.path) {
+				e.pages = append(e.pages, c.path)
+			}
+		}
+	}
+	var warnings []string
+	for _, e := range all {
+		at := e.pages[0]
+		if more := len(e.pages) - 1; more > 0 {
+			at += fmt.Sprintf(" (and %d more)", more)
+		}
+		warnings = append(warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", at, e.element))
 	}
 	return warnings
 }
@@ -481,9 +536,11 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 	// answer with the page at / for a page deeper down; from ./,
 	// relative to the output (see fromPage).
 	takeOverURL := o.Base + takeOver
+	type file struct{ name, content string }
+	var files []file
 	takesOver := false // whether a page has the script
 	for _, c := range results {
-		file, depth, err := outputFile(c.path)
+		name, depth, err := outputFile(c.path)
 		if err != nil {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: %v", c.path, err))
 			continue
@@ -498,34 +555,39 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 			r = c.result.rendered
 			rep.Rendered++
 		}
+		// If a script had added to the head's elements by the time the app
+		// started, their indexes name others.
 		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
+			r.Changed = nil
 		}
 		page := s.write(depth, r, takeOverURL, s.preloads(o.Base, scriptPaths(c.result.scripts, at)))
 		// With URLs relative to the page, the app has no other path.
 		if c.path == "/" && strings.HasPrefix(o.Base, "/") {
 			root := (&url.URL{Path: o.root()}).EscapedPath()
-			page, err = s.undoneElsewhere(page, []string{root + "/", root + "/index.html", root})
+			page, err = s.undoneElsewhere(page, r.Changed, []string{root + "/", root + "/index.html", root})
 			if err != nil {
 				return err
 			}
 		}
 		takesOver = takesOver || strings.Contains(page, takeOver)
-		target := filepath.Join(o.OutDir, filepath.FromSlash(file))
+		files = append(files, file{name, s.comments.Replace(page)})
+	}
+	// The script first, so that no page written loads it missing if a
+	// later one fails.
+	if takesOver {
+		files = slices.Insert(files, 0, file{takeOver, takeOverScript})
+	}
+	for _, f := range files {
+		target := filepath.Join(o.OutDir, filepath.FromSlash(f.name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, []byte(s.comments.Replace(page)), 0o644); err != nil {
+		if err := os.WriteFile(target, []byte(f.content), 0o644); err != nil {
 			return err
 		}
 	}
-	if !takesOver {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Join(o.OutDir, "udone"), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(o.OutDir, filepath.FromSlash(takeOver)), []byte(takeOverScript), 0o644)
+	return nil
 }
 
 // site serves the built app as a static host does that serves its
@@ -537,6 +599,12 @@ type site struct {
 }
 
 func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Windows takes a backslash for a separator, as in ..\, which would lead
+	// out of the output.
+	if strings.Contains(r.URL.Path, `\`) {
+		http.NotFound(w, r)
+		return
+	}
 	p := path.Clean(r.URL.Path)
 	if page, ok := pagePath(p); ok && page == "/" {
 		p = page
