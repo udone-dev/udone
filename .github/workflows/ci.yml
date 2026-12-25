@@ -49,7 +49,11 @@ jobs:
             ~/.cache/go-build
           key: golint-${{ runner.os }}-${{ github.sha }}
 
-  go:
+  # The tests, and below what udone does with real apps: neither needs the
+  # other, so each has a runner. Their build caches share nothing, as -race
+  # builds everything its own way. The two wazero directories have the Solid
+  # compiler's machine code, which takes 20 seconds or more to make with -race.
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,17 +67,63 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
             target/wazero-test
+            ~/.cache/udone/wazero
+          key: gotest-${{ runner.os }}-${{ github.sha }}
+          restore-keys: gotest-${{ runner.os }}-
+      # Go marks what it uses of the cache, at most once an hour: aged, what this
+      # run does not use stays old, and is not saved again below.
+      - name: Age the restored build cache
+        run: if [ -d ~/.cache/go-build ]; then find ~/.cache/go-build -mindepth 2 -maxdepth 2 -exec touch -d '2 days ago' {} +; fi
+      # What udone downloads once, about 130 MB: the tests and the builds each
+      # waited most of a minute for it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/udone/chrome-headless-shell
+          key: browser-${{ runner.os }}-${{ hashFiles('internal/browser/shell.go') }}
+      - run: go test -race ./...
+      # Only main saves, so the pull requests, which read main's caches, share one.
+      - if: github.event_name == 'push'
+        name: Drop what this run did not use of the build cache
+        run: find ~/.cache/go-build -mindepth 2 -maxdepth 2 -mtime +0 -exec rm -r {} +
+      - if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            target/wazero-test
+            ~/.cache/udone/wazero
+          key: gotest-${{ runner.os }}-${{ github.sha }}
+
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # restored below, from main
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
       # Go marks what it uses of the cache, at most once an hour: aged, what this
       # run does not use stays old, and is not saved again below.
       - name: Age the restored build cache
         run: if [ -d ~/.cache/go-build ]; then find ~/.cache/go-build -mindepth 2 -maxdepth 2 -exec touch -d '2 days ago' {} +; fi
+      # What udone downloads once, about 130 MB: the tests and the builds each
+      # waited most of a minute for it.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/udone/chrome-headless-shell
+          key: browser-${{ runner.os }}-${{ hashFiles('internal/browser/shell.go') }}
       - name: Format
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: GOOS=js GOARCH=wasm go vet ./cmd/udone-wasm
-      - run: go test -race ./...
       # Built the way the release builds it, with the WASM inside.
       - name: Build udone
         run: |
@@ -90,7 +140,6 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-            target/wazero-test
           key: go-${{ runner.os }}-${{ github.sha }}
       - name: udone itself has no TypeScript compiler; udonels does
         run: |
