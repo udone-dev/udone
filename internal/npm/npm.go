@@ -103,12 +103,13 @@ type Client struct {
 	// archives are those of git hosts fetched by Resolve, by hash, for Fetch.
 	archives   map[string][]byte
 	archivesMu sync.Mutex
+	warned     map[string]bool // what Resolve has warned of
 }
 
 // NewClient returns a client for registries that ignores versions younger than
 // minAge; 0 allows any.
 func NewClient(registries Registries, minAge time.Duration, log *slog.Logger) *Client {
-	return &Client{registries: registries, minAge: minAge, http: &http.Client{Timeout: 2 * time.Minute}, log: log}
+	return &Client{registries: registries, minAge: minAge, http: &http.Client{Timeout: 2 * time.Minute}, log: log, warned: map[string]bool{}}
 }
 
 // Resolve returns the packages that satisfy reqs ("name@range") and the

@@ -7,6 +7,7 @@ import (
 	"crypto/sha1"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -54,6 +55,20 @@ func TestClient_Resolve_GitFrozen(t *testing.T) {
 	assert.Equal(t, "github.com/acme/greet@1.0.0", packages[0].ID)
 	assert.Equal(t, "h1:caOGQlPuBmA1S7QfQgUJgrWodWlyO4CHE31rIRA23Ao=", packages[0].Dist.Integrity)
 	assert.True(t, IsGit(packages[0]))
+}
+
+// A lock that an editor reformatted is read as udone wrote it.
+func TestClient_Resolve_GitReformatted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client := NewClient(Registries{}, 0, slog.New(slog.DiscardHandler))
+	var compact bytes.Buffer
+	require.NoError(t, json.Compact(&compact, []byte(gitLock)))
+
+	_, lock, err := client.Resolve(ctx, []string{"github.com/acme/greet@git:v1.0.0"}, compact.Bytes(), true)
+
+	require.NoError(t, err)
+	assert.Equal(t, gitLock, string(lock))
 }
 
 func TestClient_Resolve_GitFrozenMismatch(t *testing.T) {

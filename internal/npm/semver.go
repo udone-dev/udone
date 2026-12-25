@@ -10,7 +10,7 @@ import (
 
 // Versions and ranges as npm reads them, by the rules of its node-semver
 // (https://github.com/npm/node-semver#ranges), whose test data semver_test.go
-// runs. Its loose forms, such as "1.2.3beta" for "1.2.3-beta", are not taken.
+// runs. Its loose forms, such as "1.2.3beta" for "1.2.3-beta", readRange takes.
 
 // release is a version of a package: major.minor.patch, and the identifiers
 // of its prerelease, if it is one, as "beta" and "1" of 1.2.3-beta.1.
@@ -35,6 +35,10 @@ var (
 	// and the two of a hyphen range.
 	numberAfterX  = regexp.MustCompile(`^[<>=v]*(?:[0-9]+\.)?[xX*]\.(?:[xX*]\.)?[0-9]`)
 	operatorSpace = regexp.MustCompile(`(<=|>=|<|>|=|\^|~>|~)\s+`)
+	// looseForm is a comparator as old packages may write it: numbers with
+	// leading zeros, and a prerelease with no "-" before it.
+	looseForm    = regexp.MustCompile(`^([<>=^~v]*(?:[0-9]+|[xX*])(?:\.(?:[0-9]+|[xX*]))*?(?:\.[0-9]+)?)(?:-?([a-zA-Z][0-9a-zA-Z.-]*))?(?:\+.*)?$`)
+	leadingZeros = regexp.MustCompile(`(^|[^0-9])0+([0-9])`)
 )
 
 // maxNumber is the largest number of a version: JavaScript's largest integer.
@@ -127,6 +131,40 @@ func parseRange(text string) (r versionRange, ok bool) {
 		r = append(r, comparators)
 	}
 	return r, true
+}
+
+// readRange is parseRange of what a published package may ask for: where that
+// reads nothing, it takes npm's loose forms too, as ^1.0.0beta, and leaves
+// out what is no comparator, as the && of ">=1 && <2".
+func readRange(text string) (r versionRange, ok bool) {
+	if r, ok := parseRange(text); ok {
+		return r, true
+	}
+	for alternative := range strings.SplitSeq(text, "||") {
+		if comparators, ok := parseAlternative(strings.TrimSpace(alternative)); ok {
+			r = append(r, comparators)
+			continue
+		}
+		var all []comparator
+		read := false
+		for field := range strings.FieldsSeq(operatorSpace.ReplaceAllString(alternative, "$1")) {
+			m := looseForm.FindStringSubmatch(field)
+			if m == nil {
+				continue
+			}
+			strict := leadingZeros.ReplaceAllString(m[1], "$1$2")
+			if m[2] != "" {
+				strict += "-" + m[2]
+			}
+			if comparators, ok := parseComparator(strict); ok {
+				all, read = append(all, comparators...), true
+			}
+		}
+		if read {
+			r = append(r, all)
+		}
+	}
+	return r, len(r) > 0
 }
 
 func parseAlternative(text string) ([]comparator, bool) {
@@ -249,7 +287,7 @@ func InRange(text, v string) (in, ok bool) {
 // alternatives. A tag means itself.
 func meaning(text string) string {
 	text = strings.TrimSpace(text)
-	alternatives, ok := parseRange(text)
+	alternatives, ok := readRange(text)
 	if !ok {
 		return text
 	}

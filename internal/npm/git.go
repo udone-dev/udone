@@ -73,17 +73,26 @@ func splitLock(lock []byte) (npmLock []byte, git map[string]gitEntry, err error)
 		return nil, nil, nil
 	}
 	text := strings.ReplaceAll(string(lock), "\r\n", "\n")
-	i := strings.Index(text, gitMarker)
-	if i < 0 {
+	if !strings.Contains(text, `"git"`) {
 		return lock, nil, nil
 	}
-	var parsed struct {
-		Git map[string]gitEntry `json:"git"`
-	}
-	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+	var sections map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(text), &sections); err != nil {
 		return nil, nil, fmt.Errorf("js.lock: %w", err)
 	}
-	return []byte(text[:i] + "\n}\n"), parsed.Git, nil
+	section, ok := sections["git"]
+	if !ok {
+		return lock, nil, nil
+	}
+	if err := json.Unmarshal(section, &git); err != nil {
+		return nil, nil, fmt.Errorf("js.lock: %w", err)
+	}
+	if i := strings.Index(text, gitMarker); i >= 0 {
+		return []byte(text[:i] + "\n}\n"), git, nil
+	}
+	delete(sections, "git") // an editor reformatted it
+	npmLock, err = json.Marshal(sections)
+	return npmLock, git, err
 }
 
 // joinLock puts the git section back, last.
