@@ -537,6 +537,12 @@ type site struct {
 }
 
 func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Windows takes a backslash for a separator, as in ..\, which would lead
+	// out of the output.
+	if strings.Contains(r.URL.Path, `\`) {
+		http.NotFound(w, r)
+		return
+	}
 	p := path.Clean(r.URL.Path)
 	if page, ok := pagePath(p); ok && page == "/" {
 		p = page

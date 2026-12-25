@@ -670,3 +670,29 @@ func TestRun_SVGLink(t *testing.T) {
 	assert.Empty(t, rep.Warnings)
 	assert.FileExists(t, filepath.Join(dir, "drawing", "index.html"))
 }
+
+// TestSite_Backslash answers no path with a backslash, which Windows takes for
+// a separator, so that ..\ cannot reach out of the output.
+func TestSite_Backslash(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret.txt"), []byte("secret"), 0o644))
+	dir := filepath.Join(root, "app", "dist")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	srv := httptest.NewServer(site{dir: dir, shell: testPage})
+	defer srv.Close()
+	for name, document := range map[string]bool{"a file": false, "a page": true} {
+		t.Run(name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+`/..%5c..%5csecret.txt`, nil)
+			require.NoError(t, err)
+			if document {
+				req.Header.Set("Sec-Fetch-Dest", "document")
+			}
+
+			res, err := http.DefaultClient.Do(req)
+
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, res.Body.Close()) }()
+			assert.Equal(t, http.StatusNotFound, res.StatusCode)
+		})
+	}
+}
