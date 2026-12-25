@@ -16,9 +16,9 @@
 // Vite keeps nothing between builds but node_modules, so "udone" builds with
 // only its package trees kept, the equivalent: what it compiled, minified and
 // resolved is removed before each build. "udone-cached" keeps all of it, a
-// rebuild of an app that has not changed. "udone-prerender" is "udone" with
-// prerendering on, which writes the page's first render into its
-// HTML; Vite builds as it does by default, with no plugin that does that.
+// rebuild of an app that has not changed. udone prerenders, writing the
+// page's first render into its HTML; Vite builds as it does by default, with
+// no plugin that does that.
 //
 // Each load also times when the page answers a click on its first button
 // ("interactive"), for prerendered HTML shows content before its scripts
@@ -107,7 +107,7 @@ type report struct {
 	Machine   string       `json:"machine"`
 	Modules   int          `json:"modules"` // 0: the counter
 	Builds    []build      `json:"builds"`
-	PageLoads []lab.Report `json:"pageLoads"` // a is vite, b is udone or udone-prerender
+	PageLoads []lab.Report `json:"pageLoads"` // a is vite, b is udone
 	Versions  []string     `json:"versions"`
 }
 
@@ -125,22 +125,10 @@ func run(ctx context.Context, cfg config) (report, error) {
 		return rep, err
 	}
 	rep.Modules = cfg.modules
-	prerenderApp, err := withPrerender(udoneApp, filepath.Join(work, "udone-prerender-app"), true)
-	if err != nil {
-		return rep, err
-	}
-	// Vite does not prerender, which udone does by default.
-	udoneApp, err = withPrerender(udoneApp, filepath.Join(work, "udone-app-plain"), false)
-	if err != nil {
-		return rep, err
-	}
 	site := filepath.Join(work, "site")
-	udoneBuild := func(app string) func(out string) *exec.Cmd {
-		return func(out string) *exec.Cmd {
-			return exec.CommandContext(ctx, cfg.bin, "build", "-cache", cache, "-out", out, "-base", "./", app)
-		}
+	udone := func(out string) *exec.Cmd {
+		return exec.CommandContext(ctx, cfg.bin, "build", "-cache", cache, "-out", out, "-base", "./", udoneApp)
 	}
-	udone := udoneBuild(udoneApp)
 	tools := []struct {
 		name string
 		cold bool // the build caches are removed before each build
@@ -153,7 +141,6 @@ func run(ctx context.Context, cfg config) (report, error) {
 		}},
 		{"udone", true, udone},
 		{"udone-cached", false, udone},
-		{"udone-prerender", true, udoneBuild(prerenderApp)},
 	}
 	for _, t := range tools {
 		out := filepath.Join(site, t.name)
@@ -194,8 +181,8 @@ func run(ctx context.Context, cfg config) (report, error) {
 		}
 	}
 	for _, t := range tools {
-		if t.name == "udone-cached" || t.name == "udone-prerender" {
-			continue // the same output as udone's, or not loaded after a deploy
+		if t.name == "udone-cached" {
+			continue // the same output as udone's
 		}
 		if b, err := t.cmd(filepath.Join(next, t.name)).CombinedOutput(); err != nil {
 			return rep, fmt.Errorf("%s build after a change: %w\n%s", t.name, err, b)
@@ -222,18 +209,16 @@ func run(ctx context.Context, cfg config) (report, error) {
 		{RTT: 0, Mbps: 0, Interactive: true},
 		{RTT: 50, Mbps: 20, Repeat: true, Interactive: true},
 	}
-	// compare loads each udone output against Vite's on srv, then closes it.
-	compare := func(srv *http.Server, n lab.Network, udones ...string) error {
+	// compare loads udone's output against Vite's on srv, then closes it.
+	compare := func(srv *http.Server, n lab.Network) error {
 		defer func() {
 			_ = srv.Close() // not actionable: the next network starts its own server
 		}()
-		for _, udone := range udones {
-			r, err := lab.Compare(ctx, b, url("vite"), url(udone), cfg.loads, n)
-			if err != nil {
-				return err
-			}
-			rep.PageLoads = append(rep.PageLoads, r)
+		r, err := lab.Compare(ctx, b, url("vite"), url("udone"), cfg.loads, n)
+		if err != nil {
+			return err
 		}
+		rep.PageLoads = append(rep.PageLoads, r)
 		return nil
 	}
 	// Gzip first, then every network again with brotli.
@@ -245,7 +230,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 			if err != nil {
 				return rep, err
 			}
-			if err := compare(srv, n, "udone", "udone-prerender"); err != nil {
+			if err := compare(srv, n); err != nil {
 				return rep, err
 			}
 		}
@@ -255,40 +240,12 @@ func run(ctx context.Context, cfg config) (report, error) {
 		if err != nil {
 			return rep, err
 		}
-		if err := compare(srv, lab.Network{RTT: 50, Mbps: 20, Brotli: br, Repeat: true, Deploy: deploy, Interactive: true}, "udone"); err != nil {
+		if err := compare(srv, lab.Network{RTT: 50, Mbps: 20, Brotli: br, Repeat: true, Deploy: deploy, Interactive: true}); err != nil {
 			return rep, err
 		}
 	}
 	rep.Versions = lab.Versions(ctx, viteApp)
 	return rep, nil
-}
-
-// withPrerender copies the udone app into dir with prerendering
-// turned on or off in its package.json, and returns dir.
-func withPrerender(udoneApp, dir string, on bool) (string, error) {
-	if err := os.CopyFS(dir, os.DirFS(udoneApp)); err != nil {
-		return "", err
-	}
-	manifest := filepath.Join(dir, "package.json")
-	content, err := os.ReadFile(manifest)
-	if err != nil {
-		return "", err
-	}
-	var m map[string]any
-	if err := json.Unmarshal(content, &m); err != nil {
-		return "", err
-	}
-	settings, _ := m["udone"].(map[string]any)
-	if settings == nil {
-		settings = map[string]any{}
-		m["udone"] = settings
-	}
-	settings["prerender"] = on
-	content, err = json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return dir, os.WriteFile(manifest, append(content, '\n'), 0o644)
 }
 
 // clearBuildCaches removes from the cache what only builds keep there: the
