@@ -11,7 +11,7 @@ import Benchmarks from "./Benchmarks.tsx";
 import Plugins from "./Plugins.tsx";
 import FromVite from "./FromVite.tsx";
 import Scope from "./Scope.tsx";
-import Changelog from "./Changelog.tsx";
+import ReleaseNotes from "./ReleaseNotes.tsx";
 
 export type DocsSection = "Start here" | "Core workflow" | "Reference" | "Why udone";
 
@@ -71,7 +71,13 @@ export const docsPages: readonly DocsPage[] = [
   { slug: "supply-chain", title: "Supply chain", view: SupplyChain, section: "Reference" },
   { slug: "scope", title: "What udone does", view: Scope, section: "Why udone" },
   { slug: "benchmarks", title: "Benchmarks", view: Benchmarks, section: "Why udone", wide: true },
-  { slug: "changelog", title: "Changelog", view: Changelog, section: "Why udone" },
+  {
+    slug: "release-notes",
+    was: "changelog",
+    title: "Release notes",
+    view: ReleaseNotes,
+    section: "Why udone",
+  },
 ];
 
 // docsPage finds the page for a route; "/" opens the first one.
