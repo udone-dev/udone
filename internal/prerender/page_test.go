@@ -339,6 +339,123 @@ func TestRendered_DropLocal(t *testing.T) {
 	assert.Equal(t, map[int]string{1: ""}, r.Changed)
 }
 
+func TestSiteURLs(t *testing.T) {
+	tests := map[string]struct {
+		at   string
+		site string
+		in   string
+		want string
+	}{
+		"an icon, at the root": {
+			at: testOrigin, site: "",
+			in:   `<link rel="icon" href="http://127.0.0.1:5000/src/logo.1a2b3c4d.svg">`,
+			want: `<link rel="icon" href="/src/logo.1a2b3c4d.svg">`,
+		},
+		"an image, below a path": {
+			at: testOrigin + "/app", site: "/app",
+			in:   `<p>Logo: <img alt="logo" src="http://127.0.0.1:5000/app/src/logo.svg?v=1#a"></p>`,
+			want: `<p>Logo: <img alt="logo" src="/app/src/logo.svg?v=1#a"></p>`,
+		},
+		"relative to the page, at the top": {
+			at: testOrigin, site: ".",
+			in:   `<img src='http://127.0.0.1:5000/src/logo.svg'>`,
+			want: `<img src='./src/logo.svg'>`,
+		},
+		"relative to the page, two directories down": {
+			at: testOrigin, site: "../..",
+			in:   `<a href=http://127.0.0.1:5000/>home</a><video poster="http://127.0.0.1:5000/a.png"></video>`,
+			want: `<a href=../../>home</a><video poster="../../a.png"></video>`,
+		},
+		"srcset": {
+			at: testOrigin, site: "..",
+			in:   `<img srcset="http://127.0.0.1:5000/a.png 1x, https://cdn.example.com/b.png 2x,http://127.0.0.1:5000/c.png, http://127.0.0.1:5000/d.png 480w">`,
+			want: `<img srcset="../a.png 1x, https://cdn.example.com/b.png 2x,../c.png, ../d.png 480w">`,
+		},
+		"other attributes": {
+			at: testOrigin, site: "",
+			in:   `<svg><use xlink:href="http://127.0.0.1:5000/i.svg#x"></use></svg><object data="http://127.0.0.1:5000/a.pdf"></object><form action="http://127.0.0.1:5000/search"></form>`,
+			want: `<svg><use xlink:href="/i.svg#x"></use></svg><object data="/a.pdf"></object><form action="/search"></form>`,
+		},
+		"a canonical link": {
+			at: testOrigin, site: "",
+			in:   `<link rel="canonical" href="http://127.0.0.1:5000/a">`,
+			want: `<link rel="canonical" href="http://127.0.0.1:5000/a">`,
+		},
+		"another language": {
+			at: testOrigin, site: "",
+			in:   `<link rel="alternate" hreflang="en" href="http://127.0.0.1:5000/en/">`,
+			want: `<link rel="alternate" hreflang="en" href="http://127.0.0.1:5000/en/">`,
+		},
+		"a meta element": {
+			at: testOrigin, site: "",
+			in:   `<meta property="og:url" content="http://127.0.0.1:5000/a">`,
+			want: `<meta property="og:url" content="http://127.0.0.1:5000/a">`,
+		},
+		"out of the app's path": {
+			at: testOrigin + "/app", site: "/app",
+			in:   `<img src="http://127.0.0.1:5000/logo.svg"><img src="http://127.0.0.1:5000/application.svg">`,
+			want: `<img src="http://127.0.0.1:5000/logo.svg"><img src="http://127.0.0.1:5000/application.svg">`,
+		},
+		"another port": {
+			at: testOrigin, site: "",
+			in:   `<img src="http://127.0.0.1:50001/a.svg">`,
+			want: `<img src="http://127.0.0.1:50001/a.svg">`,
+		},
+		"text, scripts and other attributes": {
+			at: testOrigin, site: "",
+			in:   `<p data-src="http://127.0.0.1:5000/a" title="http://127.0.0.1:5000/a">http://127.0.0.1:5000/a</p><script type="application/ld+json">{"image":"http://127.0.0.1:5000/a"}</script><!-- <img src="http://127.0.0.1:5000/a"> -->`,
+			want: `<p data-src="http://127.0.0.1:5000/a" title="http://127.0.0.1:5000/a">http://127.0.0.1:5000/a</p><script type="application/ld+json">{"image":"http://127.0.0.1:5000/a"}</script><!-- <img src="http://127.0.0.1:5000/a"> -->`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, siteURLs(tt.in, tt.at, tt.site))
+		})
+	}
+}
+
+// TestRendered_ToSite puts the site's path in the head's elements and the
+// content, so that only what needs the site's own address is dropped, or warned
+// of, after.
+func TestRendered_ToSite(t *testing.T) {
+	icon := `<link rel="icon" href="http://127.0.0.1:5000/src/logo.svg">`
+	canonical := `<link rel="canonical" href="http://127.0.0.1:5000/a">`
+	image := `<meta property="og:image" content="http://127.0.0.1:5000/a.png">`
+	r := rendered{
+		Added:   []string{icon, canonical},
+		Changed: map[int]string{0: image, 1: `<link rel="apple-touch-icon" href="http://127.0.0.1:5000/a.png">`},
+		Mounts:  map[string]string{"root": `<img src="http://127.0.0.1:5000/src/logo.svg">`},
+	}
+	address := localAddress("127.0.0.1:5000")
+
+	r.toSite(testOrigin, "")
+
+	assert.Equal(t, []string{canonical, image}, r.dropLocal(address))
+	assert.Equal(t, []string{`<link rel="icon" href="/src/logo.svg">`}, r.Added)
+	assert.Equal(t, map[int]string{1: `<link rel="apple-touch-icon" href="/a.png">`}, r.Changed)
+	assert.Empty(t, r.local(address))
+}
+
+func TestOptions_SiteRoot(t *testing.T) {
+	tests := map[string]struct {
+		base  string
+		depth int
+		want  string
+	}{
+		"the root":             {base: "/", depth: 2, want: ""},
+		"a path":               {base: "/app/", depth: 1, want: "/app"},
+		"an escaped path":      {base: "/ア/", want: "/%E3%82%A2"},
+		"relative, at the top": {base: "./", want: "."},
+		"relative, one down":   {base: "./", depth: 1, want: ".."},
+		"relative, three down": {base: "./", depth: 3, want: "../../.."},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, Options{Base: tt.base}.siteRoot(tt.depth))
+		})
+	}
+}
+
 func TestRendered_Local(t *testing.T) {
 	long := strings.Repeat("あ", 40)
 	tests := map[string]struct {
