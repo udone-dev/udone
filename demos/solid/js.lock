@@ -1,15 +1,15 @@
 {
   "version": "5",
   "specifiers": {
-    "npm:@solidjs/web@^2.0.5": "2.0.5_solid-js@2.0.5",
-    "npm:solid-js@^2.0.5": "2.0.5"
+    "npm:@solidjs/web@^2.0.5": "2.0.6",
+    "npm:solid-js@^2.0.5": "2.0.6"
   },
   "npm": {
-    "@solidjs/signals@2.0.5": {
-      "integrity": "sha512-oiqlo1pQYs6YjXqmdHv7Iw8K8LPUeez0JHrLCViZg7JfPGyF+0yTjPLoI9tsW6GIla6dPwFuVX+1ChSWpuGugQ=="
+    "@solidjs/signals@2.0.6": {
+      "integrity": "sha512-AY8ZIcCPLAuS0MBX0QhDUtZmrah6rvfqIoUYoepDhugQG2IcCJ/qLpmwl+6uilF9K6Rn4ZT1OMqtq1ucgqJ2Dg=="
     },
-    "@solidjs/web@2.0.5_solid-js@2.0.5": {
-      "integrity": "sha512-Ko6SGud0TeytNFpho1jw4O86cUjZkSUdOqY8OR150LSzqTu8e5CsA1fWZdcSwrH9hmqM3Ky9wRr/E+yG+LiDrg==",
+    "@solidjs/web@2.0.6": {
+      "integrity": "sha512-UqhMQIU38ErYq4hGEVnGNzXCkr0I3uOJ4lSEtg2nnd4U9Zi7KkBoxrSZi38AZ1SlZSEKzrbCNcNqAF9BkeDPYQ==",
       "dependencies": [
         "csstype",
         "seroval",
@@ -20,17 +20,17 @@
     "csstype@3.2.4": {
       "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="
     },
-    "seroval-plugins@1.9.0_seroval@1.9.1": {
-      "integrity": "sha512-ddtf+2TXibqr8vjqbRCgszdiXrP8Zj1J6Xp+oyJHSIAv2ug66FCjBlJfjYYZEs3UUn9J4QuKxlGMpaFS9+YsEg==",
+    "seroval-plugins@1.9.1": {
+      "integrity": "sha512-tu5L02e0+ebhJpw7ODw10mUvGiRiAJxswfW8qqNEyCA+FjXGOutG48e3sp/kkMY9Fs9xrBVs+JI94SNstRTpDw==",
       "dependencies": [
         "seroval"
       ]
     },
-    "seroval@1.9.1": {
-      "integrity": "sha512-sbu29ChyHTsd9QlGijwu1O89KPToJWudE2rIZAjybMd7jfZv3ZeWG2XUxhmI6JZPQityPb6MI0c6NmfqYuNfKg=="
+    "seroval@1.9.5": {
+      "integrity": "sha512-oNr6ehlrUNc3AaxwYEiqWxolMnAXj4GZmQ6IlNrgfUmkMzJ6Bg2+RWcIPIfldhpYVOwkI61TJBujemAPfMsc7A=="
     },
-    "solid-js@2.0.5": {
-      "integrity": "sha512-NCckQA6aM+SJQqRJr8Cnb6l7xqKrwW1srq6Ebz09LH7cOFlj8lUxY9UmrnMjjzlPW2Ylq+hyyp+0f2hHyfN8lA==",
+    "solid-js@2.0.6": {
+      "integrity": "sha512-DhF2/EuNONgW5WLzfqnNC6mdCD5ubSjBZjnj1SW5/8U+B+pPRL6jg6pv82uJHRjtyOT05otgF1vzai9SHk6Lxg==",
       "dependencies": [
         "@solidjs/signals",
         "seroval",
