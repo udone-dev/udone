@@ -334,7 +334,8 @@ func (r *resolving) load(ctx context.Context, names []string) error {
 
 // choose picks the version of name for asks: one that satisfies all, or, when
 // there is none, one that satisfies all but the soft ones, or the first ask.
-// It is nil for spared asks alone that no version satisfies.
+// It is nil for spared asks alone that no version satisfies, unless one that
+// is too new does, which waiting mends.
 func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	d := r.documents[name]
 	needed := slices.DeleteFunc(slices.Clone(asks), wanted.spared)
@@ -349,14 +350,20 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	if !r.peersLast || len(hard) == 0 {
 		version, ok = r.best(name, d, asks)
 	}
-	all := ok
+	all, allHard := ok, false
 	if !ok {
 		version, ok = r.best(name, d, slices.DeleteFunc(slices.Clone(asks), wanted.soft))
+		allHard = ok
 	}
 	for i := 0; !ok && i < len(asks); i++ {
 		version, ok = r.best(name, d, asks[i:i+1])
 	}
 	if !ok && len(needed) == 0 {
+		for _, a := range asks {
+			if r.tooNew(d, a) {
+				return nil, r.unmatched(name, d, a)
+			}
+		}
 		return nil, nil
 	}
 	if !ok {
@@ -364,9 +371,9 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 	}
 	c := &choice{version: version, info: d.Versions[version]}
 	for _, a := range asks {
-		// Where best took a version for all, it may be one before a tag's that is
-		// too new, which is no conflict.
-		if !all && !r.takes(d, a, version) {
+		// Of the asks best took a version for, it may be one before a tag's that
+		// is too new, which is no conflict.
+		if !all && (!allHard || a.soft()) && !r.takes(d, a, version) {
 			c.refused = append(c.refused, a)
 		}
 	}
@@ -382,12 +389,20 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 
 // unmatched is the error of an ask that no version of name satisfies.
 func (r *resolving) unmatched(name string, d *document, a wanted) error {
-	for version, info := range d.Versions {
-		if info != nil && !r.old(d, version) && d.takes(a, version) {
-			return fmt.Errorf("%s asks for %s@%s, whose versions were all published after %s: wait, or set -min-age lower", a.by, name, a.text, r.before.Format(time.DateOnly))
-		}
+	if r.tooNew(d, a) {
+		return fmt.Errorf("%s asks for %s@%s, whose versions were all published after %s: wait, or set -min-age lower", a.by, name, a.text, r.before.Format(time.DateOnly))
 	}
 	return fmt.Errorf("%s asks for %s@%s, which no version satisfies", a.by, name, a.text)
+}
+
+// tooNew reports whether a takes a version published after r.before.
+func (r *resolving) tooNew(d *document, a wanted) bool {
+	for version, info := range d.Versions {
+		if info != nil && !r.old(d, version) && d.takes(a, version) {
+			return true
+		}
+	}
+	return false
 }
 
 // takes reports whether a takes the version.
@@ -404,10 +419,12 @@ func (d *document) takes(a wanted, version string) bool {
 
 // takes reports whether a takes the version. The locked one it takes for a
 // tag, which may have moved since, or for any, though it be a prerelease: only
-// tidy -u moves it. The tag must be the one it was locked for.
+// tidy -u moves it. The tag must be one it was locked for: package.json's as
+// js.lock has it, or that of a package at its own locked version.
 func (r *resolving) takes(d *document, a wanted, version string) bool {
 	if locked := r.pinned[a.name]; locked.version == version {
-		if a.any() || a.takes == nil && (a.by != byManifest || slices.Contains(locked.ranges, a.text)) {
+		by, at, _ := splitNameAt(a.by)
+		if a.any() || a.takes == nil && (slices.Contains(locked.ranges, a.text) && a.by == byManifest || at != "" && r.pinned[by].version == at) {
 			return true
 		}
 	}
