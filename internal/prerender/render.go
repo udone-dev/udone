@@ -211,7 +211,6 @@ func (n *network) loaded() (scripts, logged []string) {
 type paused struct {
 	RequestID string `json:"requestId"`
 	NetworkID string `json:"networkId"`
-	Kind      string `json:"resourceType"`
 	Request   struct {
 		URL string `json:"url"`
 	} `json:"request"`
@@ -219,14 +218,13 @@ type paused struct {
 
 // render opens url in a page of b and waits until it is rendered: loaded,
 // with no request in flight and its DOM unchanged for quiet, or limit has
-// passed. A request of the page to the server at url's origin that holds
-// says to hold, by its kind (as the DevTools protocol names it) and URL, is
-// never answered, nor waited for, so that the page shows what it shows
+// passed. A request of the page for data (see heldKinds) to the server at
+// url's origin that holds says to hold, by its URL, is never answered, nor waited for, so that the page shows what it shows
 // while it waits. render then takes what the elements of mounts hold, the
 // page's links, and the scripts it loaded, with the first error thrown that
 // nothing caught, and what it still waited for if limit passed. It fails
 // only if the browser does.
-func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet, limit time.Duration, holds func(kind, url string) bool) (_ pageResult, err error) {
+func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet, limit time.Duration, holds func(url string) bool) (_ pageResult, err error) {
 	// Time to take what the page shows once limit has passed.
 	ctx, cancel := context.WithTimeout(ctx, limit+5*time.Second)
 	defer cancel()
@@ -242,7 +240,7 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 		if json.Unmarshal(params, &p) != nil {
 			return
 		}
-		if holds(p.Kind, p.Request.URL) {
+		if holds(p.Request.URL) {
 			n.hold(p.NetworkID)
 			return
 		}

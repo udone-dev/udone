@@ -219,7 +219,7 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		quiet = reactQuiet
 	}
 	results, crawlWarnings := crawl(ctx, maxPages, func(ctx context.Context, p string) (pageResult, error) {
-		return render(ctx, b, at+p, s.mounts, quiet, pageTimeout, func(kind, u string) bool { return served.holds(kind, u, root) })
+		return render(ctx, b, at+p, s.mounts, quiet, pageTimeout, func(u string) bool { return served.holds(u, root) })
 	}, at, o.App, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
 	// a warning, not a failed build.
@@ -555,20 +555,17 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 }
 
 // heldKinds are the kinds of request, as the DevTools protocol names them, by
-// which an app asks a server for data: those that site.holds may hold.
+// which an app asks a server for data: those of them that site.holds says to
+// hold are held (see heldPatterns).
 var heldKinds = []string{"Fetch", "XHR", "EventSource"}
 
-// holds reports whether a page's request of kind, as the DevTools protocol
-// names it, for the URL u of the site served at root, is held, never answered
-// while the page renders: what the app asks its own server for that the build
-// has no file for, which its backend would answer. What the app shows while it
-// waits is then what is written, as no backend is asked while the app is
-// built. A request for a file of the build is answered, as are scripts, style
-// sheets and images, which the app does not wait for as it waits for data.
-func (s site) holds(kind, u, root string) bool {
-	if !slices.Contains(heldKinds, kind) {
-		return false
-	}
+// holds reports whether a page's request for data (see heldKinds) for the
+// URL u of the site served at root is held, never answered while the page
+// renders: what the app asks its own server for that the build has no file
+// for, which its backend would answer. What the app shows while it waits is
+// then what is written, as no backend is asked while the app is built. A
+// request for a file of the build is answered.
+func (s site) holds(u, root string) bool {
 	parsed, err := url.Parse(u)
 	if err != nil {
 		return false

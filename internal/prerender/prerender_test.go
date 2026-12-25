@@ -294,8 +294,8 @@ func TestSite(t *testing.T) {
 	}
 }
 
-// TestSite_Holds holds what an app fetches from its own server that the build
-// has no file for, and nothing else.
+// TestSite_Holds holds what an app asks its own server for that the build has
+// no file for, and nothing else.
 func TestSite_Holds(t *testing.T) {
 	dir := apptest.App(t, map[string]string{
 		"index.html":   "built",
@@ -305,28 +305,23 @@ func TestSite_Holds(t *testing.T) {
 	})
 	s := site{dir: dir}
 	tests := map[string]struct {
-		kind, url, root string
-		want            bool
+		url, root string
+		want      bool
 	}{
-		"a fetch, no file":            {kind: "Fetch", url: "http://127.0.0.1:1/api/me", want: true},
-		"an XHR, no file":             {kind: "XHR", url: "http://127.0.0.1:1/api/me?x=1", want: true},
-		"an event stream, no file":    {kind: "EventSource", url: "http://127.0.0.1:1/events", want: true},
-		"a fetch of a page's path":    {kind: "Fetch", url: "http://127.0.0.1:1/about", want: true},
-		"a fetch of a directory":      {kind: "Fetch", url: "http://127.0.0.1:1/src", want: true},
-		"a fetch of a file":           {kind: "Fetch", url: "http://127.0.0.1:1/posts.json"},
-		"a fetch of the page at /":    {kind: "Fetch", url: "http://127.0.0.1:1/"},
-		"a fetch of index.html":       {kind: "Fetch", url: "http://127.0.0.1:1/index.html"},
-		"a script, no file":           {kind: "Script", url: "http://127.0.0.1:1/src/gone.js"},
-		"an image, no file":           {kind: "Image", url: "http://127.0.0.1:1/gone.png"},
-		"a document, no file":         {kind: "Document", url: "http://127.0.0.1:1/about"},
-		"below the root, a file":      {kind: "Fetch", url: "http://127.0.0.1:1/app/posts.json", root: "/app"},
-		"below the root, no file":     {kind: "Fetch", url: "http://127.0.0.1:1/app/api/me", root: "/app", want: true},
-		"outside the root":            {kind: "Fetch", url: "http://127.0.0.1:1/posts.json", root: "/app", want: true},
-		"a backslash out of the root": {kind: "Fetch", url: `http://127.0.0.1:1/..\\index.html`, want: true},
+		"no file":                     {url: "http://127.0.0.1:1/api/me?x=1", want: true},
+		"a page's path":               {url: "http://127.0.0.1:1/about", want: true},
+		"a directory":                 {url: "http://127.0.0.1:1/src", want: true},
+		"a file":                      {url: "http://127.0.0.1:1/posts.json"},
+		"the page at /":               {url: "http://127.0.0.1:1/"},
+		"index.html":                  {url: "http://127.0.0.1:1/index.html"},
+		"below the root, a file":      {url: "http://127.0.0.1:1/app/posts.json", root: "/app"},
+		"below the root, no file":     {url: "http://127.0.0.1:1/app/api/me", root: "/app", want: true},
+		"outside the root":            {url: "http://127.0.0.1:1/posts.json", root: "/app", want: true},
+		"a backslash out of the root": {url: `http://127.0.0.1:1/..\\index.html`, want: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, s.holds(tt.kind, tt.url, tt.root))
+			assert.Equal(t, tt.want, s.holds(tt.url, tt.root))
 		})
 	}
 }

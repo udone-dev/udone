@@ -94,7 +94,7 @@ func TestRender(t *testing.T) {
 				assert.NoError(t, err)
 			}))
 			defer host.Close()
-			holds := func(kind, u string) bool { return tt.held != "" && strings.HasSuffix(u, tt.held) }
+			holds := func(u string) bool { return tt.held != "" && strings.HasSuffix(u, tt.held) }
 			start := time.Now()
 
 			// Less than a page has, not to wait for all of that.
