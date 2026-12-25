@@ -500,8 +500,11 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 			r = c.result.rendered
 			rep.Rendered++
 		}
+		// If a script had added to the head's elements by the time the app
+		// started, their indexes name others.
 		if len(r.Changed) > 0 && len(headElements(s.page)) != r.Tags {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were", c.path))
+			r.Changed = nil
 		}
 		page := s.write(depth, r, takeOverURL, s.preloads(o.Base, scriptPaths(c.result.scripts, at)))
 		// With URLs relative to the page, the app has no other path.

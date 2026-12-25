@@ -720,3 +720,25 @@ func TestWrite_FailsMidway(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, scripts, 1, "the page at / loads it")
 }
+
+// TestWrite_HeadAddedTo writes index.html's head elements as they were built
+// where a script had added to them before the app ran, so that the indexes of
+// those the app changed name others, and says so.
+func TestWrite_HeadAddedTo(t *testing.T) {
+	const page = `<html><head><meta name="description" content="built"></head><body><div id="root"></div></body></html>`
+	dir := apptest.App(t, map[string]string{"index.html": page})
+	s, err := newShell(page)
+	require.NoError(t, err)
+	results := []crawled{{path: "/about", result: pageResult{rendered: rendered{
+		Mounts: map[string]string{"root": "<p>about</p>"}, Tags: 2, Changed: map[int]string{0: `<meta name="description" content="new">`},
+	}}}}
+	var rep Report
+
+	require.NoError(t, write(Options{OutDir: dir, Base: "/"}, s, results, testAt, &rep))
+
+	assert.Equal(t, []string{"prerender: /about: a script added to the head before the app ran, so the elements of index.html that the app changed are written as they were"}, rep.Warnings)
+	about, err := os.ReadFile(filepath.Join(dir, "about", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(about), `content="built"`)
+	assert.NotContains(t, string(about), `content="new"`)
+}

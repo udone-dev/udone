@@ -290,11 +290,6 @@ func TestShell_Write_Head(t *testing.T) {
 			want:     []string{`<meta name="description" content="new">`, `<link rel="icon" href="/favicon.svg">`, `<!-- <meta name="old"> -->`, `{"@type":"Organization","slogan":"<meta name='x'>"}`},
 			wantNot:  []string{`a > b`, `noindex`},
 		},
-		"elements a script had added to": {
-			rendered: rendered{Tags: 4, Changed: map[int]string{0: `<meta name="description" content="new">`}},
-			want:     []string{`content="a > b"`},
-			wantNot:  []string{`content="new"`},
-		},
 		"elements added": {
 			rendered: rendered{Tags: 3, Added: []string{canonical}},
 			want:     []string{`<link data-udone-prerendered rel="canonical" href="https://example.com/"></head>`, `<script type="module" src="/udone/prerender.js"></script>`},

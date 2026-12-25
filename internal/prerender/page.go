@@ -493,7 +493,7 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
 	}
-	page = changeHead(page, r.Tags, r.Changed)
+	page = changeHead(page, r.Changed)
 	page = addToHead(page, r.Added, takeOver != "")
 	page = addToHead(page, preloadLinks(depth, preloads), false)
 	page = setRootAttr(page, "lang", r.Lang)
@@ -566,13 +566,9 @@ func headElements(page string) [][]int {
 }
 
 // changeHead puts what the app made of the built head elements in their
-// places. built is how many there were when the app started: if a script had
-// added to them by then, their indexes name others, and the page keeps its own.
-func changeHead(page string, built int, changed map[int]string) string {
+// places, by their indexes.
+func changeHead(page string, changed map[int]string) string {
 	elements := headElements(page)
-	if len(elements) != built {
-		return page
-	}
 	for i, m := range slices.Backward(elements) {
 		if element, ok := changed[i]; ok {
 			page = page[:m[0]] + element + page[m[1]:]
