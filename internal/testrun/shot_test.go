@@ -289,6 +289,49 @@ func TestShot_PageErrors(t *testing.T) {
 	assert.Contains(t, log.String(), "/missing.png: Failed to load resource: the server responded with a status of 404")
 }
 
+// What a page works in spite of does not fail its shot: the browser's notice
+// of a ResizeObserver that resizes what it observes, and a rejection handled
+// late.
+func TestShot_NoFault(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><body><div id="a">a</div><script>
+let height = 20;
+new ResizeObserver(() => { if (height < 60) a.style.height = (height += 10) + "px"; }).observe(a);
+const late = Promise.reject(new Error("late"));
+setTimeout(() => late.catch(() => {}), 50);
+</script></body></html>`})
+	var log bytes.Buffer
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: filepath.Join(t.TempDir(), "index.png"),
+		Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+	})
+
+	require.NoError(t, err, log.String())
+	assert.NotContains(t, log.String(), "the page threw")
+}
+
+// An error that only scrolling brings is told too.
+func TestShot_ThrowsAsScrolled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><body style="height: 300px"><script>
+addEventListener("scroll", () => { throw new Error("scrolled"); });
+</script></body></html>`})
+	var log bytes.Buffer
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: filepath.Join(t.TempDir(), "index.png"), Screens: true,
+		Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, log.String(), "the page threw: Error: scrolled")
+}
+
 // Under dev, the page's own errors reach the terminal it runs in, by the
 // client that the page loads.
 func TestShot_DevTellsErrors(t *testing.T) {

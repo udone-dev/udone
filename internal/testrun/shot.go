@@ -272,6 +272,14 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 		return nil, false, err
 	}
 	defer func() { err = errors.Join(err, t.Close()) }()
+	// The browser logs a request that failed, a 404 and a module refused
+	// for its MIME type, any of which may leave the page blank. Told at the
+	// end, as scrolling runs more of the page.
+	defer func() {
+		for _, e := range logged.said() {
+			o.notef("%s: the page %s", url, e)
+		}
+	}()
 	scheme := "light"
 	if o.Dark {
 		scheme = "dark"
@@ -320,11 +328,6 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 	settled := `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))`
 	if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": settled, "awaitPromise": true}, nil); err != nil {
 		return nil, false, settleError(err, failed)
-	}
-	// The browser logs a request that failed, a 404 and a module refused
-	// for its MIME type, any of which may leave the page blank.
-	for _, e := range logged.said() {
-		o.notef("%s: the page %s", url, e)
 	}
 	if !pinned && !o.Screens {
 		png, err := fullPage(ctx, t, o.Width, o.Height)
@@ -470,9 +473,14 @@ func settleError(err error, p *page) error {
 // pageErrors keeps the errors and warnings a page logs, by the console or as
 // the browser's own messages, and the exceptions its scripts do not catch.
 type pageErrors struct {
-	mu       sync.Mutex
-	errors   []string // each once, as "logged an error: …"
-	uncaught bool
+	mu   sync.Mutex
+	errs []pageError
+}
+
+// pageError is one of them.
+type pageError struct {
+	text      string // as "logged an error: …"
+	exception int    // the browser's id of an exception nothing caught, or 0
 }
 
 // hear is a listener of the page's events that keeps its errors.
@@ -483,14 +491,16 @@ func (p *pageErrors) hear(method string, params json.RawMessage) {
 			Text  string `json:"text"`
 			URL   string `json:"url"`
 		} `json:"entry"`
+		ExceptionID      int `json:"exceptionId"` // of one revoked
 		ExceptionDetails struct {
+			ID        int    `json:"exceptionId"`
 			Text      string `json:"text"`
 			Exception struct {
 				Description string `json:"description"`
 			} `json:"exception"`
 		} `json:"exceptionDetails"`
 	}
-	said, text, uncaught := "logged an error", "", false
+	said, text, exception := "logged an error", "", 0
 	switch method {
 	case "Log.entryAdded":
 		if json.Unmarshal(params, &e) != nil || e.Entry.Level != "error" {
@@ -513,39 +523,54 @@ func (p *pageErrors) hear(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &e) != nil {
 			return
 		}
-		said, uncaught = "threw", true
+		said, exception = "threw", e.ExceptionDetails.ID
 		text = e.ExceptionDetails.Exception.Description
 		if text == "" {
 			text = e.ExceptionDetails.Text
 		}
+		if strings.Contains(text, "ResizeObserver loop") {
+			return // no fault of the page's
+		}
+	case "Runtime.exceptionRevoked": // a rejection handled after all
+		if json.Unmarshal(params, &e) != nil {
+			return
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.errs = slices.DeleteFunc(p.errs, func(old pageError) bool { return old.exception != 0 && old.exception == e.ExceptionID })
+		return
 	default:
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.uncaught = p.uncaught || uncaught
 	text = strings.Map(func(r rune) rune { // what a page says is not for the terminal to obey
 		if r != '\n' && !unicode.IsPrint(r) {
 			return ' '
 		}
 		return r
 	}, said+": "+strings.TrimSpace(text))
-	if text = strings.ReplaceAll(text, "\n", "\n  "); !slices.Contains(p.errors, text) {
-		p.errors = append(p.errors, text)
-	}
+	p.errs = append(p.errs, pageError{text: strings.ReplaceAll(text, "\n", "\n  "), exception: exception})
 }
 
 // threw reports whether the page threw an error that nothing caught.
 func (p *pageErrors) threw() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.uncaught
+	return slices.ContainsFunc(p.errs, func(e pageError) bool { return e.exception != 0 })
 }
 
+// said is what the page logged and threw, each once.
 func (p *pageErrors) said() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return slices.Clone(p.errors)
+	var said []string
+	for _, e := range p.errs {
+		if !slices.Contains(said, e.text) {
+			said = append(said, e.text)
+		}
+	}
+	return said
 }
 
 // lifecycle keeps the lifecycle events a page has fired, as networkIdle,
