@@ -6,31 +6,22 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestRead(t *testing.T) {
+func TestWarnings(t *testing.T) {
+	const prerender = `udone.experiments: "prerender" is no experiment since udone 0.8.0: remove it; "prerender" in "udone" turns it on now: true, or a list of pages to add to those the app's links reach`
+	const prerendr = `udone.experiments: "prerendr" is not an experiment of this udone, which has none`
 	tests := map[string]struct {
 		names    []string
-		on       Set
-		warnings []string
+		expected []string
 	}{
-		"none":    {},
-		"one":     {names: []string{"prerender"}, on: Set{"prerender"}},
-		"retired": {names: []string{"packages"}, warnings: []string{`udone.experiments: "packages" is no experiment since udone 0.6.0, which does it for every app: remove it`}},
-		"twice":   {names: []string{"prerender", "prerender"}, on: Set{"prerender"}},
-		"unknown": {names: []string{"prerender", "prerendr"}, on: Set{"prerender"}, warnings: []string{`udone.experiments: "prerendr" is not an experiment of this udone; it has "prerender"`}},
+		"none":          {},
+		"for every app": {names: []string{"packages"}, expected: []string{`udone.experiments: "packages" is no experiment since udone 0.6.0, which does it for every app: remove it`}},
+		"a setting now": {names: []string{"prerender"}, expected: []string{prerender}},
+		"unknown":       {names: []string{"prerendr"}, expected: []string{prerendr}},
+		"more than one": {names: []string{"prerender", "prerendr"}, expected: []string{prerender, prerendr}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			on, warnings := Read(tt.names)
-
-			assert.Equal(t, tt.on, on)
-			assert.Equal(t, tt.warnings, warnings)
+			assert.Equal(t, tt.expected, Warnings(tt.names))
 		})
 	}
-}
-
-func TestSet_On(t *testing.T) {
-	on := Set{Prerender}
-
-	assert.True(t, on.On(Prerender))
-	assert.False(t, on.On("other"))
 }

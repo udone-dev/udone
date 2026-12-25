@@ -46,29 +46,39 @@ func within(s, root string) (string, bool) {
 	return p, true
 }
 
-// pagePath is p as udone renders it: absolute, cleaned, without a trailing
-// slash or index.html. A path whose last part has an extension other than
-// .html is a file's, not a page's.
+// pagePath is p as udone renders it: absolute, cleaned and without index.html,
+// which is /en/ for /en/index.html. It ends in a slash if p does, as the app
+// may read its address: /en and /en/ are written to one file, but only the
+// app's links say which it is made for, and a router may know only /en. The
+// pages that are written to a file of their name, /404 and those in .html,
+// have none. A path whose last part has an extension other than .html is a
+// file's, not a page's.
 func pagePath(p string) (string, bool) {
 	if !strings.HasPrefix(p, "/") {
 		return "", false
 	}
+	slash := strings.HasSuffix(p, "/")
 	p = path.Clean(p)
 	if path.Base(p) == "index.html" {
-		p = path.Dir(p)
+		p, slash = path.Dir(p), true
 	}
-	if ext := path.Ext(p); ext != "" && ext != ".html" {
+	ext := path.Ext(p)
+	if ext != "" && ext != ".html" {
 		return "", false
+	}
+	if slash && ext == "" && p != "/" && p != "/404" {
+		p += "/"
 	}
 	return p, true
 }
 
 // outputFile is the file, relative to the output and slash-separated, that
 // holds the page at p, as pagePath gives it, where a static host looks for
-// it: index.html for /, about/index.html for /about, 404.html for /404, which
-// a host answers a path that has no file with, and the file itself for a path
-// that ends in .html. Only the /404 at the top is that page: /posts/404 may
-// be a post. depth is how many directories below the output the file is.
+// it: index.html for /, about/index.html for /about and /about/, 404.html for
+// /404, which a host answers a path that has no file with, and the file itself
+// for a path that ends in .html. Only the /404 at the top is that page:
+// /posts/404 may be a post. depth is how many directories below the output the
+// file is.
 func outputFile(p string) (file string, depth int, err error) {
 	if p == "/" {
 		return "index.html", 0, nil
@@ -76,7 +86,7 @@ func outputFile(p string) (file string, depth int, err error) {
 	if p == "/404" {
 		return "404.html", 0, nil
 	}
-	decoded, err := url.PathUnescape(p)
+	decoded, err := url.PathUnescape(strings.TrimSuffix(p, "/"))
 	if err != nil {
 		return "", 0, err
 	}
@@ -90,6 +100,26 @@ func outputFile(p string) (file string, depth int, err error) {
 		return strings.TrimPrefix(decoded, "/"), len(segments) - 1, nil
 	}
 	return strings.TrimPrefix(decoded, "/") + "/index.html", len(segments), nil
+}
+
+// pageFile is what tells the page at p from others: the file it is written to,
+// or, if it cannot be one, p without a trailing slash.
+func pageFile(p string) string {
+	file, _, err := outputFile(p)
+	if err != nil {
+		return strings.TrimSuffix(p, "/")
+	}
+	return file
+}
+
+// overrides reports whether the page rendered at the path p is written rather
+// than that at q, for one file: /en rather than /en/, as a router may know only
+// that, and else the later in order, as /会社 rather than /%E4%BC%9A%E7%A4%BE.
+func overrides(p, q string) bool {
+	if slash := strings.HasSuffix(p, "/"); slash != strings.HasSuffix(q, "/") {
+		return !slash
+	}
+	return p > q
 }
 
 // shell is the built index.html, which every page starts as.
@@ -119,10 +149,6 @@ var (
 	importMap    = regexp.MustCompile(`(?is)(<script\b[^>]*\btype\s*=\s*["']?importmap["']?[^>]*>)(.*?)(</script\s*>)`)
 	urlAttr      = regexp.MustCompile(`(?i)(\s(?:src|href)\s*=\s*)(["'])([^"']*)(["'])`)
 	moduleScript = regexp.MustCompile(`(?i)<script\b[^>]*\btype\s*=\s*["']?module["']?`)
-	// A tag and its attributes, as the browser writes them: in double quotes.
-	writtenTag  = regexp.MustCompile(`(</?[a-zA-Z][^\s>]*)((?:[^">]|"[^"]*")*)>`)
-	writtenAttr = regexp.MustCompile(`\s([^\s"=]+)="([^"]*)"`)
-	urlSite     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#\s]+`)
 	// A URL with a scheme, or one that a page anywhere resolves alike.
 	absoluteURL = regexp.MustCompile(`^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#|\?|$)`)
 )
@@ -194,50 +220,19 @@ func (r *rendered) dropLocal(address *regexp.Regexp) []string {
 	return dropped
 }
 
-// localPlace is where a page has the address it was rendered at.
-type localPlace struct {
-	// kind is alike for the same place of another page: the element, with
-	// the attribute and the other site its URL is of, if any, but nothing
-	// that may name the page.
-	kind string
-	html string // the attribute in its element, or the text after its tag, for a line
-}
-
-// local finds where the title and the content have address, where the page
-// was rendered: one place of each kind.
-func (r rendered) local(address *regexp.Regexp) []localPlace {
-	contents := []string{"<title>" + html.EscapeString(r.Title) + "</title>"}
+// local is the first place where the title or the content has address, where
+// the page was rendered, with some of what is around it, or "".
+func (r rendered) local(address *regexp.Regexp) string {
+	contents := []string{r.Title}
 	for _, id := range slices.Sorted(maps.Keys(r.Mounts)) {
 		contents = append(contents, r.Mounts[id])
 	}
-	var places []localPlace
-	seen := map[string]bool{}
-	add := func(kind, before, value, after string) {
-		m := address.FindStringSubmatchIndex(value)
-		if m == nil || seen[kind] {
-			return
-		}
-		seen[kind] = true
-		places = append(places, localPlace{kind: kind, html: oneLine(before + around(value, m[2], m[3]) + after)})
-	}
 	for _, content := range contents {
-		tag, text := "", 0 // the tag before the text, and where the text starts
-		for _, m := range writtenTag.FindAllStringSubmatchIndex(content, -1) {
-			add(tag, tag, content[text:m[0]], "")
-			name := content[m[2]:m[3]]
-			for _, a := range writtenAttr.FindAllStringSubmatch(content[m[4]:m[5]], -1) {
-				site := urlSite.FindString(a[2])
-				if address.MatchString(site) {
-					site = ""
-				}
-				open := name + " " + a[1] + `="`
-				add(open+site, open, a[2], `">`)
-			}
-			tag, text = name+">", m[1]
+		if m := address.FindStringSubmatchIndex(content); m != nil {
+			return oneLine(around(content, m[2], m[3]))
 		}
-		add(tag, tag, content[text:], "")
 	}
-	return places
+	return ""
 }
 
 // around is s[start:end] with some of what is before and after it.

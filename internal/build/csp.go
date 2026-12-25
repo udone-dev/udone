@@ -29,7 +29,7 @@ type csp struct {
 // files, as the import map, which a browser loads from no file, but for
 // structured data, which does not run and so needs none: a hash for that of
 // each page would outgrow a header. Run it once nothing changes the pages any
-// more, as after the prerender experiment, whose pages below the top hold
+// more, as after prerendering, whose pages below the top hold
 // import maps of their own URLs.
 func WriteCSP(outDir string) ([]string, error) {
 	outDir = compat.Real(outDir) // WalkDir follows no link, even to start at

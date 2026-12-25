@@ -60,7 +60,7 @@ func TestCrawl(t *testing.T) {
 	f := &fakeSite{links: map[string][]string{
 		"/":          {testOrigin + "/about", testOrigin + "/about#team", "https://example.com/", testOrigin + "/logo.svg", testOrigin + "/notes.html", "mailto:a@example.com"},
 		"/about":     {testOrigin + "/", testOrigin + "/team/", testOrigin + "/broken"},
-		"/team":      {testOrigin + "/team/ann"},
+		"/team/":     {testOrigin + "/team/ann"},
 		"/team/ann":  nil,
 		"/404":       nil,
 		"/unlinked":  nil,
@@ -69,7 +69,7 @@ func TestCrawl(t *testing.T) {
 
 	results, warnings := crawl(t.Context(), []string{"/", "/404"}, 10, f.render, testOrigin, os.DirFS(dir), dir)
 
-	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
+	assert.Equal(t, []string{"/", "/404", "/about", "/broken", "/team/", "/team/ann"}, paths(results), "the links, followed: not other origins, files, nor what no link reaches")
 	assert.Empty(t, warnings)
 	assert.Len(t, f.rendered, 6, "each page once")
 	for _, c := range results {
@@ -81,6 +81,89 @@ func TestCrawl(t *testing.T) {
 	}
 }
 
+// TestCrawl_OneFile links to a page by several paths of one file: the result
+// is that of the path that overrides the others, whatever was found first, with
+// only the pages its links lead to.
+func TestCrawl_OneFile(t *testing.T) {
+	tests := map[string]struct {
+		seeds  []string
+		links  map[string][]string
+		want   []string
+		failed []string
+	}{
+		"without the slash first": {
+			links: map[string][]string{"/": {"/en", "/a"}, "/a": {"/en/"}, "/en": {"/b"}, "/en/": {"/en/b"}, "/b": nil, "/en/b": nil},
+			want:  []string{"/", "/a", "/b", "/en"},
+		},
+		"with the slash first": {
+			links: map[string][]string{"/": {"/en/", "/a"}, "/a": {"/en"}, "/en": {"/b"}, "/en/": {"/en/b"}, "/b": nil, "/en/b": nil},
+			want:  []string{"/", "/a", "/b", "/en"},
+		},
+		"linked only from the other": {
+			links: map[string][]string{"/": {"/en/"}, "/en/": {"/en"}, "/en": nil},
+			want:  []string{"/", "/en"},
+		},
+		"the slash alone": {
+			links: map[string][]string{"/": {"/en/"}, "/en/": nil},
+			want:  []string{"/", "/en/"},
+		},
+		"fails with the slash": {
+			links: map[string][]string{"/": {"/en", "/en/"}, "/en": nil},
+			want:  []string{"/", "/en"},
+		},
+		"fails without the slash": {
+			links:  map[string][]string{"/": {"/en", "/en/"}, "/en/": {"/b"}, "/b": nil},
+			want:   []string{"/", "/en"},
+			failed: []string{"/en"},
+		},
+		"listed unescaped": {
+			seeds: []string{"/会社"},
+			links: map[string][]string{"/": {"/%E4%BC%9A%E7%A4%BE/", "/%E4%BC%9A%E7%A4%BE"}, "/会社": nil, "/%E4%BC%9A%E7%A4%BE": nil, "/%E4%BC%9A%E7%A4%BE/": nil},
+			want:  []string{"/", "/会社"},
+		},
+		"cannot be a file": {
+			links: map[string][]string{"/": {"/a:b", "/a:b/"}, "/a:b": nil, "/a:b/": nil},
+			want:  []string{"/", "/a:b"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSite{links: map[string][]string{}}
+			for p, links := range tt.links {
+				f.links[p] = nil
+				for _, link := range links {
+					f.links[p] = append(f.links[p], testOrigin+link)
+				}
+			}
+
+			results, warnings := crawl(t.Context(), append([]string{"/"}, tt.seeds...), 10, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+			assert.Equal(t, tt.want, paths(results))
+			assert.Empty(t, warnings)
+			var failed []string
+			for _, c := range results {
+				if c.err != nil {
+					failed = append(failed, c.path)
+				}
+			}
+			assert.Equal(t, tt.failed, failed)
+		})
+	}
+}
+
+// TestCrawl_MaxOneFile counts a page once, however many paths lead to it.
+func TestCrawl_MaxOneFile(t *testing.T) {
+	f := &fakeSite{links: map[string][]string{
+		"/":  {testOrigin + "/a", testOrigin + "/a/", testOrigin + "/b", testOrigin + "/b/"},
+		"/a": nil, "/a/": nil, "/b": nil, "/b/": nil,
+	}}
+
+	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Equal(t, []string{"/", "/a", "/b"}, paths(results))
+	assert.Empty(t, warnings)
+}
+
 func TestCrawl_Max(t *testing.T) {
 	f := &fakeSite{links: map[string][]string{
 		"/":  {testOrigin + "/a", testOrigin + "/b", testOrigin + "/c"},
@@ -90,7 +173,23 @@ func TestCrawl_Max(t *testing.T) {
 	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Len(t, results, 3)
-	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered"}, warnings)
+	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered. If yours has no page /a, a relative link, as about/, leads there: write it from the root, as /about/"}, warnings)
+}
+
+// TestCrawl_MaxRelativeLink stops at the limit where a relative link of every
+// page leads from /about/ to /about/about/ and on, and names such a page.
+func TestCrawl_MaxRelativeLink(t *testing.T) {
+	links := map[string][]string{}
+	for p := "/"; len(p) < 200; p += "about/" {
+		links[p] = []string{testOrigin + p + "about/"}
+	}
+	f := &fakeSite{links: links}
+
+	results, warnings := crawl(t.Context(), []string{"/"}, 20, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Len(t, results, 20)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], "If yours has no page /"+strings.Repeat("about/", 9)+"about…, a relative link")
 }
 
 func TestCrawl_SlowPage(t *testing.T) {
@@ -155,6 +254,7 @@ func TestSite(t *testing.T) {
 		"the root":              {path: "/", document: true, status: 200, body: shell, contentType: "text/html; charset=utf-8"},
 		"index.html":            {path: "/index.html", document: true, status: 200, body: shell},
 		"a page":                {path: "/about", document: true, status: 200, body: `<script type="module" src="../src/main.1a2b3c4d.js"></script>`},
+		"a page, with a slash":  {path: "/about/", document: true, status: 200, body: `<script type="module" src="../src/main.1a2b3c4d.js"></script>`},
 		"a nested page":         {path: "/docs/start", document: true, status: 200, body: `<script type="module" src="../../src/main.1a2b3c4d.js"></script>`},
 		"a script":              {path: "/src/main.1a2b3c4d.js", status: 200, body: "console.log(1)", contentType: "text/javascript; charset=utf-8"},
 		"a style sheet":         {path: "/src/style.css", status: 200, body: "a{}", contentType: "text/css; charset=utf-8"},
@@ -302,68 +402,16 @@ func TestRun_OwnFile(t *testing.T) {
 	assert.Equal(t, []string{`prerender: udone.prerender: "/404" is a file of the app's own, which is kept, so the page is not rendered`}, rep.Warnings)
 }
 
-// TestLocalWarnings warns once of each place that every page has, though
-// what is there names the page.
-func TestLocalWarnings(t *testing.T) {
-	tests := map[string]struct {
-		content string // with PAGE for the page's name
-		want    []string
-	}{
-		"a link whose text is its address": {
-			content: `<a href="http://127.0.0.1:5000/PAGE">http://127.0.0.1:5000/PAGE</a>`,
-			want:    []string{`<a href="http://127.0.0.1:5000/a">`, `<a>http://127.0.0.1:5000/a`},
-		},
-		"share links": {
-			content: `<a href="https://x.com/post?text=PAGE&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2FPAGE">X</a><a href="https://facebook.com/PAGE?u=http%3A%2F%2F127.0.0.1%3A5000%2FPAGE">Facebook</a>`,
-			want:    []string{`<a href="https://x.com/post?text=a&amp;url=http%3A%2F%2F127.0.0.1%3A5000%2Fa">`, `<a href="https://facebook.com/a?u=http%3A%2F%2F127.0.0.1%3A5000%2Fa">`},
-		},
-		"another attribute that names the page": {
-			content: `<p data-page="/PAGE">At http://127.0.0.1:5000/PAGE</p>`,
-			want:    []string{`<p>At http://127.0.0.1:5000/a`},
-		},
-		"an attribute that starts with the title": {
-			content: `<p data-text="PAGE http://127.0.0.1:5000/PAGE"></p>`,
-			want:    []string{`<p data-text="a http://127.0.0.1:5000/a">`},
-		},
-		"three images of a srcset": {
-			content: `<img srcset="http://127.0.0.1:5000/PAGE1 1x, http://127.0.0.1:5000/PAGE2 2x, http://127.0.0.1:5000/PAGE3 3x">`,
-			want:    []string{`<img srcset="http://127.0.0.1:5000/a1 1x, http://127.0.0.1:5000/a2 2x, http://127.0.0.1:5000/a…">`},
-		},
-		"JSON in an attribute": {
-			content: `<div data-props="{&quot;page&quot;:&quot;PAGE&quot;,&quot;url&quot;:&quot;http://127.0.0.1:5000/PAGE&quot;}"></div>`,
-			want:    []string{`<div data-props="…&quot;page&quot;:&quot;a&quot;,&quot;url&quot;:&quot;http://127.0.0.1:5000/a&quot;}">`},
-		},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			var results []crawled
-			for _, p := range []string{"a", "b", "c"} {
-				content := strings.ReplaceAll(tt.content, "PAGE", p)
-				results = append(results, crawled{path: "/" + p, result: pageResult{rendered: rendered{Mounts: map[string]string{"root": content}}}})
-			}
-			var want []string
-			for _, place := range tt.want {
-				want = append(want, "prerender: /a (and 2 more): has the address the page was rendered at, in "+place+": write your site's there, or work it out when the visitor acts, as in the click handler")
-			}
-
-			assert.Equal(t, want, localWarnings(results, localAddress("127.0.0.1:5000")))
-		})
-	}
-}
-
-// TestRun_Address renders two pages in a browser with a share link of each, a
-// footer link whose text is its own address, and a mention of another local
-// address, and warns once of each place but the last.
+// TestRun_Address renders two pages in a browser with a share link of each and
+// a mention of another local address, and warns once.
 func TestRun_Address(t *testing.T) {
 	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
 	const main = `const share = document.createElement("a");
 share.href = "https://x.com/intent/post?" + new URLSearchParams({ text: document.title, url: location.href });
 share.textContent = "Share";
-const footer = document.createElement("a");
-footer.href = footer.textContent = location.href;
 const note = document.createElement("p");
 note.textContent = "udone dev serves http://127.0.0.1:5199/";
-document.getElementById("root").append(share, note, footer);
+document.getElementById("root").append(share, note);
 `
 	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
 
@@ -371,14 +419,8 @@ document.getElementById("root").append(share, note, footer);
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, rep.Rendered)
-	require.Len(t, rep.Warnings, 3)
-	for i, place := range []string{
-		`<a href="https://x\.com/intent/post\?text=Shop&amp;url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2F">`,
-		`<a href="http://127\.0\.0\.1:\d+/">`,
-		`<a>http://127\.0\.0\.1:\d+/`,
-	} {
-		assert.Regexp(t, `^prerender: / \(and 1 more\): has the address the page was rendered at, in `+place+`: write your site's there`, rep.Warnings[i])
-	}
+	require.Len(t, rep.Warnings, 1)
+	assert.Regexp(t, `^prerender: / \(and 1 more\): has the address the page was rendered at, in .*url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2F">Share</a>.*: write your site's there`, rep.Warnings[0])
 	about, err := os.ReadFile(filepath.Join(dir, "about", "index.html"))
 	require.NoError(t, err)
 	assert.Regexp(t, `url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fabout">Share</a>`, string(about), "the content is still written")

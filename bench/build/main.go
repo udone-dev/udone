@@ -17,7 +17,7 @@
 // only its package trees kept, the equivalent: what it compiled, minified and
 // resolved is removed before each build. "udone-cached" keeps all of it, a
 // rebuild of an app that has not changed. "udone-prerender" is "udone" with
-// the prerender experiment, which writes the page's first render into its
+// prerendering on, which writes the page's first render into its
 // HTML; Vite builds as it does by default, with no plugin that does that.
 //
 // Each load also times when the page answers a click on its first button
@@ -258,7 +258,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 	return rep, nil
 }
 
-// withPrerender copies the udone app into dir with the prerender experiment
+// withPrerender copies the udone app into dir with prerendering
 // turned on in its package.json, and returns dir.
 func withPrerender(udoneApp, dir string) (string, error) {
 	if err := os.CopyFS(dir, os.DirFS(udoneApp)); err != nil {
@@ -278,7 +278,7 @@ func withPrerender(udoneApp, dir string) (string, error) {
 		settings = map[string]any{}
 		m["udone"] = settings
 	}
-	settings["experiments"] = []string{"prerender"}
+	settings["prerender"] = true
 	content, err = json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return "", err

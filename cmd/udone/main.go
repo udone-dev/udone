@@ -409,7 +409,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "build":
 		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist, and DIR/docs.dist for docs.index.html)")
 		own.StringVar(&cfg.base, "base", "/", "the path the output is served at, as /app/; ./ writes URLs relative to index.html")
-		own.BoolVar(&cfg.allowUnrendered, "allow-unrendered", false, "with the prerender experiment: write a page that does not render as it was built, with a warning, rather than fail")
+		own.BoolVar(&cfg.allowUnrendered, "allow-unrendered", false, "with udone.prerender: write a page that does not render as it was built, with a warning, rather than fail")
 	case "new":
 		own.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
 	}
@@ -715,8 +715,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	experiments, experimentWarnings := experiment.Read(declared.Udone.Experiments)
-	for _, w := range experimentWarnings {
+	for _, w := range experiment.Warnings(declared.Udone.Experiments) {
 		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 	}
 	for _, w := range importmap.PluginWarnings(declared.Udone.Plugins) {
@@ -922,6 +921,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
+		prerenders, pages := declared.Prerenders()
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -932,15 +932,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, experiments.On(experiment.Prerender), packages, declared.JSR())
+			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, prerenders, packages, declared.JSR())
 			if err != nil {
 				return err
 			}
 			for _, w := range warnings {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
-			if experiments.On(experiment.Prerender) {
-				if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime, prerenderPaths(name, names, declared.Udone.Prerender)); err != nil {
+			if prerenders {
+				if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime, prerenderPaths(name, names, pages)); err != nil {
 					return err
 				}
 			}
@@ -1165,13 +1165,13 @@ func prerenderPaths(name string, names, paths []string) []string {
 }
 
 // prerenderPages renders the pages of the site app built into outDir, as cfg
-// says, into their HTML: the prerender experiment.
+// says, into their HTML.
 func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string, paths []string) error {
 	b, err := browserOptions("build", cacheDir)
 	if err != nil {
 		return err
 	}
-	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), AllowUnrendered: cfg.allowUnrendered, Browser: b}
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, Paths: paths, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, AllowUnrendered: cfg.allowUnrendered, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {

@@ -31,13 +31,64 @@ type Manifest struct {
 		CompilerOptions json.RawMessage `json:"compilerOptions"`
 		Tsconfig        json.RawMessage `json:"tsconfig"`
 
-		// Experiments are the names of the experiments the app turns on;
-		// package experiment reads them.
+		// Experiments are the names of the experiments the app turns on:
+		// package experiment warns of them, and Prerenders reads its own.
 		Experiments []string `json:"experiments"`
-		// Prerender lists pages, as URL paths, that the prerender
-		// experiment renders though no link reaches them, such as "/404".
-		Prerender []string `json:"prerender"`
+		// Prerender is nil if package.json does not say: see Prerenders.
+		Prerender *prerender `json:"prerender"`
 	} `json:"udone"`
+}
+
+// prerender is udone.prerender: true, false, or a list of pages, as URL
+// paths, which turns it on even when empty, as one that a tool writes may be.
+type prerender struct {
+	on    bool
+	pages []string
+}
+
+// UnmarshalJSON reads one of the two forms.
+func (p *prerender) UnmarshalJSON(content []byte) error {
+	var value any
+	if err := json.Unmarshal(content, &value); err != nil {
+		return err
+	}
+	switch v := value.(type) {
+	case bool:
+		*p = prerender{on: v}
+		return nil
+	case []any:
+		*p = prerender{on: true}
+		for _, page := range v {
+			s, ok := page.(string)
+			if !ok {
+				return badPrerender("lists", page)
+			}
+			p.pages = append(p.pages, s)
+		}
+		return nil
+	}
+	return badPrerender("is", value)
+}
+
+// badPrerender is the error for value, on one line however package.json
+// writes it: what udone.prerender is, or lists.
+func badPrerender(verb string, value any) error {
+	written, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(`udone.prerender %s %s: write true, for the pages the app's links reach, or a list of pages to add to those, such as ["/404"]`, verb, written)
+}
+
+// Prerenders reports whether build writes each page's first render into its
+// HTML, and the pages it renders though no link reaches them, such as "/404".
+// An app that names the experiment this was before 0.8.0 keeps it, unless
+// udone.prerender is false.
+func (m Manifest) Prerenders() (on bool, pages []string) {
+	if p := m.Udone.Prerender; p != nil {
+		return p.on, p.pages
+	}
+	return slices.Contains(m.Udone.Experiments, "prerender"), nil
 }
 
 // ParseManifest reads package.json content.
