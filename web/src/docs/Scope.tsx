@@ -84,9 +84,9 @@ const handledGroups: readonly HandledGroup[] = [
         body: (
           <>
             <strong>Style sheets, CSS modules, images</strong>:{" "}
-            <code>import "./index.css"</code>,{" "}
-            <code>import styles from "./card.module.css"</code> and{" "}
-            <code>import logo from "./logo.svg"</code> work with no plugin.
+            <code>import "@/index.css"</code>,{" "}
+            <code>import styles from "@/card.module.css"</code> and{" "}
+            <code>import logo from "@/logo.svg"</code> work with no plugin.
           </>
         ),
       },

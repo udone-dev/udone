@@ -19,10 +19,10 @@ const app = `my-app/
     ├── Label.tsx
     └── style.css`;
 
-const imports = `import { Counter } from "./Counter";      // no extension
+const imports = `import { Counter } from "@/Counter";      // src/Counter.tsx, no extension
 import { cn } from "@/lib/utils";          // src/lib/utils.ts
-import "./style.css";                      // adds the sheet to the page
-import styles from "./card.module.css";    // a CSS module's class names`;
+import "@/style.css";                      // adds the sheet to the page
+import styles from "@/card.module.css";    // a CSS module's class names`;
 
 const neovim = `vim.lsp.config("udonels", {
   -- udonels takes the app's directory, where js.lock is.
@@ -86,10 +86,10 @@ export default function GettingStarted() {
         <code>tsconfig.json</code>.
       </p>
       <p>
-        Write <code>./</code> for a file in the module's own folder or below it, and{" "}
-        <code>@/</code> for any other, rather than climb with <code>../</code>: the import says
-        where the file is, and stays right when the module moves. If the paths grow long, the
-        folders are nested too deep.
+        Write <code>@/</code> for every file of the app, a neighbour too, as{" "}
+        <code>@/login/Button</code> rather than <code>./Button</code>: a file then has one name,
+        whichever module imports it, so one search finds its uses. <code>./</code> and{" "}
+        <code>../</code> work as well.
       </p>
       <CodeBlock code={imports} label="src/App.tsx" />
       <ul data-since="0.5.0">

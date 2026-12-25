@@ -2,7 +2,7 @@ import CodeBlock from "./components/CodeBlock.tsx";
 
 const test = `import { test } from "udone:test";
 import { assertEquals } from "@std/assert";
-import { add } from "./math.ts";
+import { add } from "@/math.ts";
 
 test("adds", () => {
   assertEquals(add(2, 2), 4);
@@ -10,7 +10,7 @@ test("adds", () => {
 
 const domTest = `import { test } from "udone:test";
 import { assertEquals } from "@std/assert";
-import { renderCounter } from "./counter.ts";
+import { renderCounter } from "@/counter.ts";
 
 test("increments on click", () => {
   const root = document.createElement("div");
@@ -46,7 +46,7 @@ test("fires after 5 s", async (t) => {
 });`;
 
 const benchmark = `import { bench } from "udone:test";
-import { parse } from "./parse.ts";
+import { parse } from "@/parse.ts";
 
 bench("parse a long message", () => {
   parse(longMessage);
