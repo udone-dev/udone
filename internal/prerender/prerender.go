@@ -244,10 +244,8 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 			// preloads have it from this page.
 			c.result.rendered.toSite(at, strings.TrimSuffix(fromPage(depth, o.Base), "/"))
 		}
-		for _, element := range c.result.rendered.dropLocal(address) {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", c.path, element))
-		}
 	}
+	rep.Warnings = append(rep.Warnings, leftOutWarnings(results, address)...)
 	if w := localWarning(results, address); w != "" {
 		rep.Warnings = append(rep.Warnings, w)
 	}
@@ -278,6 +276,44 @@ func loggedWarnings(results []crawled) []string {
 			at += fmt.Sprintf(" (and %d more)", more)
 		}
 		warnings = append(warnings, fmt.Sprintf("prerender: %s: the page logged an error: %s", at, oneLine(text)))
+	}
+	return warnings
+}
+
+// leftOutWarnings leaves out the head elements of the results that have
+// address, where they were rendered (see dropLocal), and warns of each once,
+// with the first page that had it: a canonical link made from location.href
+// is one, though its URL differs from page to page.
+func leftOutWarnings(results []crawled, address *regexp.Regexp) []string {
+	url := regexp.MustCompile(`(?:` + address.String() + `)[^"'\s>]*`) // the address and the rest of its URL
+	type leftOut struct {
+		element string   // as the first page had it
+		pages   []string // that had it, the first first
+	}
+	var all []*leftOut
+	byKey := map[string]*leftOut{} // by the element without the rest of the URL
+	for i := range results {
+		c := &results[i]
+		for _, element := range c.result.rendered.dropLocal(address) {
+			key := url.ReplaceAllString(element, "")
+			e, ok := byKey[key]
+			if !ok {
+				e = &leftOut{element: element}
+				byKey[key] = e
+				all = append(all, e)
+			}
+			if !slices.Contains(e.pages, c.path) {
+				e.pages = append(e.pages, c.path)
+			}
+		}
+	}
+	var warnings []string
+	for _, e := range all {
+		at := e.pages[0]
+		if more := len(e.pages) - 1; more > 0 {
+			at += fmt.Sprintf(" (and %d more)", more)
+		}
+		warnings = append(warnings, fmt.Sprintf("prerender: %s: left out %s, which has the address the page was rendered at: write your site's there", at, e.element))
 	}
 	return warnings
 }
