@@ -66,72 +66,92 @@ export default function FromVite() {
   return (
     <>
       <p class="lead">
-        udone runs a Vite app's <code>index.html</code> and <code>src</code> as they are: TSX, CSS
-        imports, CSS modules, and <code>import.meta.env</code> (with the <code>vite-env</code>{" "}
-        plugin before 0.6.1). Moving takes a few steps, and udone names each one that is missing.
+        Most of your code stays as it is. You turn on what the app needs, mark one line in{" "}
+        <code>index.html</code>, and move the files in <code>public</code>.
       </p>
       <div class="tree-compare">
         <Tree title="Vite" entries={vite} />
         <Tree title="udone" entries={udone} />
       </div>
-      <p data-since="0.6.0">
-        A Solid app must move to Solid 2 (<code>solid-js</code> 2 and <code>@solidjs/web</code>)
-        first: udone has Solid 2's compiler only. React and Preact apps move as they are.
+      <p>Three things in your code may have to change:</p>
+      <ul>
+        <li>
+          <strong>JSON imports</strong> say what they are:{" "}
+          <code>{'import data from "./data.json" with { type: "json" }'}</code>.
+        </li>
+        <li>
+          <strong>
+            <code>import.meta.glob</code>
+          </strong>{" "}
+          needs <code>eager: true</code>. Load routes lazily with an <code>import()</code> for each.
+        </li>
+        <li>
+          <strong>Solid</strong> has to be Solid 2 (<code>solid-js</code> 2 and{" "}
+          <code>@solidjs/web</code>).
+        </li>
+      </ul>
+
+      <h2>1. Run tidy</h2>
+      <p>
+        <code>udone tidy</code> reads your code and prints the <code>"udone"</code> field that the
+        app needs. Put it in <code>package.json</code> and run <code>tidy</code> again. For React,
+        add <code>react-refresh</code> to the list, so that components keep their state when you
+        edit them.
+      </p>
+      <p>
+        It also names Vite's own packages, which you can now remove.
       </p>
 
-      <h2>1. Run tidy, and turn on the plugins it names</h2>
-      <p>
-        Run <code>udone tidy</code>. It prints the <code>"udone"</code> field with the plugins the
-        app needs: for React, <code>commonjs</code> and <code>react</code>; add{" "}
-        <code>react-refresh</code> for what <code>@vitejs/plugin-react</code> did. Put the field in{" "}
-        <code>package.json</code> and run <code>tidy</code> again to write <code>js.lock</code> and{" "}
-        <code>js.importmap.json</code>.
-      </p>
-      <p>
-        <code>tidy</code> skips Vite's own packages, such as <code>vite</code> and{" "}
-        <code>@vitejs/plugin-react</code>, and names them for you to remove.
-      </p>
       <h2>2. Mark where the import map goes</h2>
       <p>
-        Add <code>&lt;!-- importmap --&gt;</code> inside <code>&lt;head&gt;</code>, before any module
-        script. <code>dev</code> and <code>build</code> put the import map there.
+        Add <code>&lt;!-- importmap --&gt;</code> to <code>&lt;head&gt;</code>, before your script:
       </p>
       <CodeBlock code={marker} label="index.html" />
 
-      <h2>3. Move what is in public</h2>
+      <h2>3. Empty the public directory</h2>
       <p>
-        udone has no <code>public</code> directory. Move an image beside the module that uses it
-        and import it. Files asked for by a fixed URL, such as <code>favicon.ico</code> and{" "}
-        <code>robots.txt</code>, go beside <code>index.html</code>.
+        Put files that browsers ask for by name, such as <code>favicon.ico</code> and{" "}
+        <code>robots.txt</code>, beside <code>index.html</code>. Move images next to the code that
+        uses them, and import them there.
+      </p>
+      <p>
+        Run <code>udone dev</code>. If something is still missing, it says what.
       </p>
 
-      <h2>What stays behind</h2>
-      <p>
-        <code>vite.config.*</code> is not read. A <code>server.proxy</code> moves to{" "}
-        <code>udone.proxy</code> in the same form (see{" "}
-        <a href="/dev-server">Dev server and HMR (udone dev)</a>). A
-        Vite plugin moves only if a <a href="/plugins">udone plugin</a> does its work; see{" "}
-        <a href="/scope">What udone does</a>.
-      </p>
-      <p>
-        <code>@/</code> means <code>src/</code> with nothing to declare, so imports that use it stay
-        as they are. Other aliases and <code>tsconfig.json</code>'s <code>paths</code> are not
-        read: <code>tidy</code> names each import to rewrite, with <code>#/</code> (see{" "}
-        <a href="/getting-started">Getting started</a>).
-      </p>
-      <p data-since="0.6.0">
-        Decorators are TC39's; <code>experimentalDecorators</code> is ignored with a warning. In
-        Lit, write <code>@property() accessor count = 0</code>.
-      </p>
+      <h2>What was in vite.config</h2>
+      <p>udone does not read it. Most of it has a place:</p>
+      <ul>
+        <li>
+          <strong>
+            <code>server.proxy</code>
+          </strong>{" "}
+          moves to <a href="/dev-server#proxy-to-a-backend">udone.proxy</a>, in the same form.
+        </li>
+        <li>
+          <strong>
+            The <code>@/</code> alias
+          </strong>{" "}
+          works with no setup. For other aliases, <code>tidy</code> names each import to change.
+        </li>
+        <li>
+          <strong>Plugins</strong> move only if udone has <a href="/plugins">one that does the same</a>.
+          Check this first if your app depends on others: <a href="/scope">What udone does</a> lists
+          what it leaves out.
+        </li>
+        <li>
+          <strong>Decorators</strong> are the standard ones, not{" "}
+          <code>experimentalDecorators</code>. In Lit, write{" "}
+          <code>@property() accessor count = 0</code>.
+        </li>
+      </ul>
 
-      <h2 data-since="0.6.0">With a coding agent</h2>
-      <p data-since="0.6.0">
-        For what <code>vite.config.*</code> holds beyond these steps, the{" "}
+      <h2>With a coding agent</h2>
+      <p>
+        An agent such as Claude Code can do the move for you. Put the{" "}
         <a href="https://github.com/udone-dev/udone/tree/main/skills/move-to-udone">
           move-to-udone
         </a>{" "}
-        skill tells an agent such as Claude Code how each part moves. Put it in the app's{" "}
-        <code>.claude/skills/</code> and ask the agent to move the app.
+        skill in the app's <code>.claude/skills/</code> and ask it to move the app.
       </p>
     </>
   );
