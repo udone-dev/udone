@@ -151,7 +151,9 @@ var (
 	// An element of the body with an id and nothing in it, as
 	// <div id="root"></div>: where an app renders.
 	emptyElement = regexp.MustCompile(`(?is)<([a-z][a-z0-9-]*)\b[^>]*?\sid\s*=\s*["']([^"']+)["'][^>]*>\s*</([a-z][a-z0-9-]*)\s*>`)
-	bodyTag      = regexp.MustCompile(`(?i)<body\b`)
+	// The body's tag, and before it what may hold text that only looks
+	// like one.
+	bodyTag      = regexp.MustCompile(`(?is)<!--.*?-->|<script\b.*?</script\s*>|<style\b.*?</style\s*>|<body\b`)
 	titleElement = regexp.MustCompile(`(?is)<title\b[^>]*>.*?</title\s*>`)
 	htmlTag      = regexp.MustCompile(`(?i)<html\b` + tagAttrs + `>`)
 	headTag      = regexp.MustCompile(`(?i)<head\b` + tagAttrs + `>`)
@@ -181,7 +183,7 @@ func newShell(page string) (shell, error) {
 		comments = append(comments, commentMark(len(comments)), tag)
 		return comments[len(comments)-2]
 	})
-	body := bodyTag.FindStringIndex(page)
+	body := findBody(page)
 	if body == nil {
 		return shell{}, errNoMount
 	}
@@ -202,6 +204,17 @@ func newShell(page string) (shell, error) {
 		s.loads[html.UnescapeString(m[3])] = true
 	}
 	return s, nil
+}
+
+// findBody is where the tag of page's body starts, as FindStringIndex gives
+// it, or nil.
+func findBody(page string) []int {
+	for _, m := range bodyTag.FindAllStringIndex(page, -1) {
+		if strings.EqualFold(page[m[0]:m[1]], "<body") {
+			return m
+		}
+	}
+	return nil
 }
 
 // commentMark is what a shell's page has in place of its nth comment.
@@ -529,7 +542,7 @@ func preloadLinks(depth int, preloads []preload) []string {
 
 // headElements are where the meta and link elements of page's head are.
 func headElements(page string) [][]int {
-	if body := bodyTag.FindStringIndex(page); body != nil {
+	if body := findBody(page); body != nil {
 		page = page[:body[0]]
 	}
 	return slices.DeleteFunc(headElement.FindAllStringIndex(page, -1), func(m []int) bool {
@@ -559,7 +572,7 @@ func changeHead(page string, built int, changed map[int]string) string {
 func addToHead(page string, elements []string, marked bool) string {
 	end := headEnd.FindStringIndex(page)
 	if end == nil {
-		end = bodyTag.FindStringIndex(page)
+		end = findBody(page)
 	}
 	if end == nil || len(elements) == 0 {
 		return page
@@ -606,7 +619,7 @@ func setRootAttr(page, name string, value *string) string {
 // fill puts content into the empty element with the id, marking it as
 // prerendered if marked.
 func fill(page, id, content string, marked bool) string {
-	body := bodyTag.FindStringIndex(page)
+	body := findBody(page)
 	for _, m := range emptyElement.FindAllStringSubmatchIndex(page[body[0]:], -1) {
 		if page[body[0]+m[4]:body[0]+m[5]] != id {
 			continue

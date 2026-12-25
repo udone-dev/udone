@@ -610,3 +610,26 @@ func TestShell_Comments(t *testing.T) {
 	assert.Equal(t, `<!-- <html lang="xx"> --><html lang="ja"><head><!-- <base href="/"> <title>Old</title> </head> --><title>About</title><script>const a = "<!-- -->";</script><meta name="a"></head>
 <body><!-- <div id="old"></div> --><div id="root"><!--0-->Hi</div><script type="module" src="../src/main.js"></script></body></html>`, s.comments.Replace(got))
 }
+
+// TestShell_Write_BodyInHead changes the head's elements of a page whose head
+// has "<body" in a script, a style sheet or a comment, which is not its body.
+func TestShell_Write_BodyInHead(t *testing.T) {
+	tests := map[string]string{
+		"a script":      `<script>document.documentElement.append(document.createElement("body")); const s = "<body>";</script>`,
+		"a style":       `<style>/* <body> */</style>`,
+		"a comment":     `<!-- <body> -->`,
+		"an import map": `<script type="importmap">{"imports":{"<body":"./a.js"}}</script>`,
+	}
+	for name, before := range tests {
+		t.Run(name, func(t *testing.T) {
+			s, err := newShell(`<html><head>` + before + `<meta name="description" content="built"></head><body><div id="root"></div></body></html>`)
+			require.NoError(t, err)
+
+			got := s.comments.Replace(s.write(0, rendered{Tags: 1, Changed: map[int]string{0: `<meta name="description" content="new">`}, Mounts: map[string]string{"root": "<p>a</p>"}}, "/udone/prerender.js", nil))
+
+			assert.Contains(t, got, before)
+			assert.Contains(t, got, `<meta name="description" content="new"></head>`)
+			assert.Contains(t, got, `<div id="root" data-udone-prerendered><p>a</p></div>`)
+		})
+	}
+}
