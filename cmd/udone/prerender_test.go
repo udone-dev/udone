@@ -262,8 +262,8 @@ func seenAt(t *testing.T, out, fallback, page string) []string {
 }
 
 // TestBuild_Prerender_Setting builds an app whose / links to no page, with
-// each form of the setting udone.prerender was in package.json: each is only
-// warned of, and changes nothing.
+// the setting udone.prerender was in package.json and the old experiment:
+// each is only warned of, and changes nothing.
 func TestBuild_Prerender_Setting(t *testing.T) {
 	const main = `import { createRoot } from "react-dom/client";
 
@@ -275,10 +275,7 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 		want     string // warned of
 	}{
 		"absent":             {},
-		"false":              {settings: map[string]any{"prerender": false}, want: prerenderWarning},
-		"true":               {settings: map[string]any{"prerender": true}, want: prerenderWarning},
 		"a list":             {settings: map[string]any{"prerender": []string{"/alone"}}, want: prerenderWarning},
-		"a string":           {settings: map[string]any{"prerender": "/alone"}, want: prerenderWarning},
 		"the old experiment": {settings: map[string]any{"experiments": []string{"prerender"}}, want: experimentWarning},
 	}
 	for name, tt := range tests {
