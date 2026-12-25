@@ -524,7 +524,13 @@ func (p *pageErrors) hear(method string, params json.RawMessage) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.uncaught = p.uncaught || uncaught
-	if text = said + ": " + text; !slices.Contains(p.errors, text) {
+	text = strings.Map(func(r rune) rune { // what a page says is not for the terminal to obey
+		if r != '\n' && !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, said+": "+strings.TrimSpace(text))
+	if text = strings.ReplaceAll(text, "\n", "\n  "); !slices.Contains(p.errors, text) {
 		p.errors = append(p.errors, text)
 	}
 }

@@ -267,7 +267,7 @@ func TestShot_PageErrors(t *testing.T) {
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
 <script type="module" src="data:text/plain,export%20{}"></script>
-<script>console.error("%s", "a diagnostic", { a: 1 }); console.error(new Error("handled")); console.warn("old", 2);</script>
+<script>console.error("%s", "a diagnostic", { a: 1 }); console.error(new Error("handled")); console.warn("old\x1b[2J\r\nudone: done", 2);</script>
 <script>throw new Error("the app broke")</script></head><body><img src="/missing.png"></body></html>`})
 	var log bytes.Buffer
 
@@ -283,7 +283,7 @@ func TestShot_PageErrors(t *testing.T) {
 	assert.Contains(t, log.String(), "the page logged an error: ")
 	assert.Contains(t, log.String(), "the page logged an error: a diagnostic Object")
 	assert.Contains(t, log.String(), "the page logged an error: Error: handled")
-	assert.Contains(t, log.String(), "the page logged a warning: old 2")
+	assert.Contains(t, log.String(), "the page logged a warning: old [2J \n  udone: done 2\n", "no escape sequence, nor a line that looks like udone's")
 	assert.Contains(t, log.String(), "MIME type")
 	assert.Contains(t, log.String(), "the page threw: Error: the app broke")
 	assert.Contains(t, log.String(), "/missing.png: Failed to load resource: the server responded with a status of 404")
