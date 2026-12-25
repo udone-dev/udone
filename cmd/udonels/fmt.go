@@ -13,6 +13,10 @@ import (
 	"github.com/foalk-inc/udone/internal/tsfmt"
 )
 
+// newFileMode is the mode os.WriteFile gives a file it creates. formatFile
+// rewrites a file that exists, which keeps its own mode.
+const newFileMode = 0o644
+
 // extensions are those of the files udonels fmt formats.
 var extensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
@@ -133,9 +137,5 @@ func formatFile(file string, check bool) (bool, error) {
 	if strings.HasPrefix(src, "\uFEFF") {
 		out = "\uFEFF" + out // as the file's editor saved it
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return false, err
-	}
-	return true, os.WriteFile(file, []byte(out), info.Mode().Perm())
+	return true, os.WriteFile(file, []byte(out), newFileMode)
 }

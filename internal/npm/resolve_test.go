@@ -3,7 +3,6 @@ package npm
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -41,19 +40,23 @@ func TestClient_Resolve_FromLock(t *testing.T) {
 // fakeIntegrity is the hash fakeRegistry gives of every archive.
 var fakeIntegrity = "sha512-" + strings.Repeat("A", 86) + "=="
 
-// fakeRegistry holds documents: by package and version, its fields.
+// fakeRegistry holds documents: by package and version, its fields, or null.
 type fakeRegistry map[string]map[string]string
 
 func (f fakeRegistry) fetch(_ context.Context, name string) (*document, error) {
 	versions, ok := f[name]
 	if !ok {
-		return nil, errors.New("404 " + name)
+		return nil, notOnNPM(name, statusError(http.StatusNotFound))
 	}
 	d := &document{Tags: map[string]string{}, Versions: map[string]*published{}, Time: loose[string]{}}
 	newest := release{}
 	for version, fields := range versions {
 		if tag, ok := strings.CutPrefix(version, "tag:"); ok {
 			d.Tags[tag] = fields
+			continue
+		}
+		if fields == "null" {
+			d.Versions[version] = nil
 			continue
 		}
 		info := &published{}
@@ -79,6 +82,7 @@ func (f fakeRegistry) fetch(_ context.Context, name string) (*document, error) {
 func TestResolving(t *testing.T) {
 	deps := func(list string) string { return `"dependencies":{` + list + `}` }
 	peers := func(list string) string { return `"peerDependencies":{` + list + `}` }
+	optional := func(list string) string { return `"optionalDependencies":{` + list + `}` }
 	tests := map[string]struct {
 		registry fakeRegistry
 		reqs     []string
@@ -178,6 +182,32 @@ func TestResolving(t *testing.T) {
 			},
 			reqs: []string{"x@^1.0.0"}, want: []string{"x@1.5.0", "y@1.0.0"}, warns: 1,
 		},
+		"a peer that is a dependency too": {
+			registry: fakeRegistry{
+				"x":     {"1.0.0": deps(`"react":"^17.0.0"`) + "," + peers(`"react":"^17.0.0 || ^18.0.0"`)},
+				"react": {"17.0.2": "", "18.3.1": ""},
+			},
+			reqs: []string{"x@1", "react@^18.0.0"}, want: []string{"react@18.3.1", "x@1.0.0"},
+		},
+		"an optional dependency is brought": {
+			registry: fakeRegistry{"a": {"1.0.0": optional(`"o":"^1.0.0"`)}, "o": {"1.0.0": "", "2.0.0": ""}},
+			reqs:     []string{"a@1"}, want: []string{"a@1.0.0", "o@1.0.0"},
+		},
+		"an optional dependency the registry does not have is left out": {
+			registry: fakeRegistry{"a": {"1.0.0": optional(`"gone":"^1.0.0"`)}},
+			reqs:     []string{"a@1"}, want: []string{"a@1.0.0"}, warns: 1,
+		},
+		"an optional dependency no version satisfies is left out": {
+			registry: fakeRegistry{"a": {"1.0.0": optional(`"o":"^5.0.0"`)}, "o": {"1.0.0": ""}},
+			reqs:     []string{"a@1"}, want: []string{"a@1.0.0"}, warns: 1,
+		},
+		"a package the registry does not have, asked for as a dependency too": {
+			registry: fakeRegistry{"a": {"1.0.0": optional(`"gone":"1"`)}, "b": {"1.0.0": deps(`"gone":"1"`)}},
+			reqs:     []string{"a@1", "b@1"}, wantErr: []string{"npm has no package gone"},
+		},
+		"an optional dependency that is not in the registry": {
+			registry: fakeRegistry{"a": {"1.0.0": optional(`"b":"github:x/b"`)}}, reqs: []string{"a@1"}, wantErr: []string{"a@1.0.0 depends on b", "github:x/b"},
+		},
 		"an optional peer is not brought": {
 			registry: fakeRegistry{"a": {"1.0.0": peers(`"p":"1"`) + `,"peerDependenciesMeta":{"p":{"optional":true}}`}, "p": {"1.0.0": ""}},
 			reqs:     []string{"a@1"}, want: []string{"a@1.0.0"},
@@ -209,6 +239,9 @@ func TestResolving(t *testing.T) {
 		"no such version": {
 			registry: fakeRegistry{"a": {"1.0.0": ""}}, reqs: []string{"a@^3.0.0"}, wantErr: []string{"a@^3.0.0", "no version satisfies"},
 		},
+		"a version the registry gives as null": {
+			registry: fakeRegistry{"a": {"1.0.0": "null"}}, reqs: []string{"a@^1.0.0"}, wantErr: []string{"a@^1.0.0", "no version satisfies"},
+		},
 		"a dependency that is not in the registry": {
 			registry: fakeRegistry{"a": {"1.0.0": deps(`"b":"github:x/b"`)}}, reqs: []string{"a@1"}, wantErr: []string{"a@1.0.0 depends on b", "github:x/b"},
 		},
@@ -238,7 +271,7 @@ func TestResolving(t *testing.T) {
 				got = append(got, name+"@"+c.version)
 			}
 			assert.ElementsMatch(t, tt.want, got)
-			assert.Len(t, peerWarnings(chosen, r.missing), tt.warns)
+			assert.Len(t, r.warnings(chosen), tt.warns)
 			packages, lock, err := r.lock(roots, chosen, Public)
 			require.NoError(t, err)
 			again, printed, err := readLock(tt.reqs, lock, Public.JSR, true)
