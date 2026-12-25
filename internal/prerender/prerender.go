@@ -9,6 +9,7 @@
 package prerender
 
 import (
+	"cmp"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -263,9 +264,19 @@ func crawl(ctx context.Context, seeds []string, maxPages int, renderPage func(co
 	slices.SortFunc(results, func(a, b crawled) int { return strings.Compare(a.path, b.path) })
 	var warnings []string
 	if cut {
-		warnings = append(warnings, fmt.Sprintf("prerender: the app has more than %d pages; the first %d found were rendered", maxPages, maxPages))
+		warnings = append(warnings, fmt.Sprintf("prerender: the app has more than %d pages; the first %d found were rendered. If yours has no page %s, a relative link, as about/, leads there: write it from the root, as /about/", maxPages, maxPages, longest(results)))
 	}
 	return results, warnings
+}
+
+// longest is the longest path of results, cut to say in a line: a link relative
+// to its own page, as about/ on /about/, leads to ever longer ones.
+func longest(results []crawled) string {
+	p := slices.MaxFunc(results, func(a, b crawled) int { return cmp.Compare(len(a.path), len(b.path)) }).path
+	if len(p) > 60 {
+		return strings.ToValidUTF8(p[:60], "") + "…"
+	}
+	return p
 }
 
 // linked are the paths of the pages c links to, sorted by link.

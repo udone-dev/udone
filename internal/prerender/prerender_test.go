@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -171,7 +172,23 @@ func TestCrawl_Max(t *testing.T) {
 	results, warnings := crawl(t.Context(), []string{"/"}, 3, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
 
 	assert.Len(t, results, 3)
-	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered"}, warnings)
+	assert.Equal(t, []string{"prerender: the app has more than 3 pages; the first 3 found were rendered. If yours has no page /a, a relative link, as about/, leads there: write it from the root, as /about/"}, warnings)
+}
+
+// TestCrawl_MaxRelativeLink stops at the limit where a relative link of every
+// page leads from /about/ to /about/about/ and on, and names such a page.
+func TestCrawl_MaxRelativeLink(t *testing.T) {
+	links := map[string][]string{}
+	for p := "/"; len(p) < 200; p += "about/" {
+		links[p] = []string{testOrigin + p + "about/"}
+	}
+	f := &fakeSite{links: links}
+
+	results, warnings := crawl(t.Context(), []string{"/"}, 20, f.render, testOrigin, fstest.MapFS{}, t.TempDir())
+
+	assert.Len(t, results, 20)
+	require.Len(t, warnings, 1)
+	assert.Contains(t, warnings[0], "If yours has no page /"+strings.Repeat("about/", 9)+"about…, a relative link")
 }
 
 func TestCrawl_SlowPage(t *testing.T) {
