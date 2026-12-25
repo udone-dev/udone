@@ -1,6 +1,7 @@
 package scaffold
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +18,13 @@ func TestWrite(t *testing.T) {
 
 			require.NoError(t, Write(dir, name))
 
-			assert.FileExists(t, filepath.Join(dir, "package.json"))
+			content, err := os.ReadFile(filepath.Join(dir, "package.json"))
+			require.NoError(t, err)
+			var manifest struct {
+				Imports map[string]string `json:"imports"`
+			}
+			require.NoError(t, json.Unmarshal(content, &manifest))
+			assert.Equal(t, map[string]string{"#/*": "./src/*"}, manifest.Imports)
 			page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 			require.NoError(t, err)
 			assert.Contains(t, string(page), "<!-- importmap -->")

@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import Label from "./Label.tsx";
+import Label from "#/Label.tsx";
 
 type Props = { title: string; items?: string[] };
 
