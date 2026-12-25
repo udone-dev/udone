@@ -47,6 +47,8 @@ type Options struct {
 	// holds, as React and Preact do; else what was written is removed once
 	// the app adds to it.
 	RendersInPlace bool
+	// React says that the app is React's, which needs reactQuiet.
+	React bool
 	// AllowUnrendered leaves a page that does not render as it was built,
 	// with a warning, and every page if there is no browser: without it,
 	// either is an error.
@@ -58,10 +60,15 @@ type Options struct {
 const maxPages = 500
 
 // How long a page has to render, and how long it must be still to count as
-// rendered.
+// rendered. React holds back the content that takes a Suspense fallback's
+// place until 300 ms after one last came or went (FALLBACK_THROTTLE_MS in
+// react-dom), though the data is there: a page of its still for less than that
+// may be taken with the fallback. The rest is for React to draw it. Others do
+// not wait as long, as a page that changes more often than that never counts.
 const (
 	pageTimeout = 15 * time.Second
 	pageQuiet   = 200 * time.Millisecond
+	reactQuiet  = 400 * time.Millisecond
 )
 
 // Report is what Run did.
@@ -165,8 +172,12 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		rep.Warnings = append(rep.Warnings, "prerender: no browser to render the pages in, so they are written as they were built: "+err.Error())
 		return rep, nil
 	}
+	quiet := pageQuiet
+	if o.React {
+		quiet = reactQuiet
+	}
 	results, crawlWarnings := crawl(ctx, seeds, maxPages, func(ctx context.Context, p string) (pageResult, error) {
-		return render(ctx, b, at+p, s.mounts)
+		return render(ctx, b, at+p, s.mounts, quiet)
 	}, at, o.App, o.OutDir)
 	// The pages are rendered: a browser that does not stop cleanly is worth
 	// a warning, not a failed build.

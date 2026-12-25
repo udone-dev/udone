@@ -406,6 +406,100 @@ func TestBuild_Prerender_Head(t *testing.T) {
 	}
 }
 
+// An app that shows what it sells, the same for everyone, and greets the
+// visitor by a name it fetches once somebody visits, in Solid and in React,
+// each with its framework's placeholder until then.
+const (
+	awaitVisitor = `
+const activated = document.prerendering
+  ? new Promise<void>((resolve) => document.addEventListener("prerenderingchange", () => resolve(), { once: true }))
+  : Promise.resolve();
+
+async function fetchMe(): Promise<string> {
+  await activated;
+  const res = await fetch('data:application/json,{"name":"Ada"}');
+  return (await res.json()).name;
+}
+
+async function fetchGoods(): Promise<string> {
+  const res = await fetch('data:application/json,{"goods":"Tea"}');
+  return (await res.json()).goods;
+}
+`
+	solidVisitor = `import { createMemo, Loading } from "solid-js";
+import { render } from "@solidjs/web";
+` + awaitVisitor + `
+function Greeting() {
+  const me = createMemo(() => fetchMe());
+  return <p>Hello, {me()}</p>;
+}
+
+function Goods() {
+  const goods = createMemo(() => fetchGoods());
+  return <h1>{goods()}</h1>;
+}
+
+render(() => (
+  <main>
+    <Loading fallback={<h1>Opening</h1>}><Goods /></Loading>
+    <Loading fallback={<p>Signing in</p>}><Greeting /></Loading>
+  </main>
+), document.getElementById("root")!);
+`
+	reactVisitor = `import { Suspense, use } from "react";
+import { createRoot } from "react-dom/client";
+` + awaitVisitor + `
+const me = fetchMe();
+const goods = fetchGoods();
+
+function Greeting() {
+  return <p>Hello, {use(me)}</p>;
+}
+
+function Goods() {
+  return <h1>{use(goods)}</h1>;
+}
+
+createRoot(document.getElementById("root")!).render(
+  <main>
+    <Suspense fallback={<h1>Opening</h1>}><Goods /></Suspense>
+    <Suspense fallback={<p>Signing in</p>}><Greeting /></Suspense>
+  </main>,
+);
+`
+)
+
+// TestBuild_Prerender_Visitor builds an app that waits for a visitor by
+// document.prerendering: the HTML has the placeholder, though the build could
+// have fetched the name, and a visitor sees the name. What does not wait is in
+// the HTML, though React shows it only a while after its placeholder.
+func TestBuild_Prerender_Visitor(t *testing.T) {
+	for example, main := range map[string]string{"solid": solidVisitor, "react": reactVisitor} {
+		t.Run(example, func(t *testing.T) {
+			out := buildPrerendered(t, example, main)
+
+			home, err := os.ReadFile(filepath.Join(out, "index.html"))
+			require.NoError(t, err)
+			assert.Contains(t, string(home), `<h1>Tea</h1>`)
+			assert.NotContains(t, string(home), "Opening")
+			assert.Contains(t, string(home), `<p>Signing in</p>`)
+			assert.NotContains(t, string(home), "Hello")
+			b := browsertest.Launch(t)
+			defer func() { assert.NoError(t, b.Stop()) }()
+			p, err := b.Open(t.Context(), staticHost(t, out, "")+"/", watchFrames, nil)
+			require.NoError(t, err)
+			defer func() { assert.NoError(t, p.Close()) }()
+			waitFor(t, p, `document.querySelector("#root p")?.textContent === "Hello, Ada" && document.querySelector("#root h1")?.textContent === "Tea"`)
+			var text string
+			require.NoError(t, p.Eval(t.Context(), `document.getElementById("root").textContent`, &text))
+			assert.Equal(t, "TeaHello, Ada", text, "the placeholder is gone")
+			var errors []string
+			require.NoError(t, p.Eval(t.Context(), "window.__watch.errors", &errors))
+			assert.Empty(t, errors)
+		})
+	}
+}
+
 // TestBuild_Prerender_Throws builds an app whose second page throws: the
 // build fails, naming that page, and writes no page rendered; with
 // -allow-unrendered it succeeds, and that page is the shell.

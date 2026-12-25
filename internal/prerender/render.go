@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,16 +18,22 @@ import (
 // changed, the errors nothing caught, and, once the HTML is parsed and before
 // the app's module scripts run, the page's language and head as it was built:
 // its meta and link elements, and all of them, to tell those the app adds.
+// It also makes document.prerendering true, as in a page a browser prerenders,
+// so the app can keep what depends on the visitor out of the HTML: nobody
+// visits this page, so prerenderingchange never comes.
 const watchScript = `(() => {
   const w = { errors: [], changed: 0, built: null };
   Object.defineProperty(window, "__udonePrerender", { value: w });
+  Object.defineProperty(document, "prerendering", { value: true });
   addEventListener("error", (e) => { w.errors.push(String((e.error && e.error.stack) || e.message)); });
   addEventListener("unhandledrejection", (e) => { w.errors.push("unhandled rejection: " + String((e.reason && e.reason.stack) || e.reason)); });
-  document.addEventListener("readystatechange", () => {
+  const take = () => {
     if (w.built) return;
     const { lang, dir } = document.documentElement;
     w.built = { lang, dir, own: new Set(document.head.querySelectorAll("*")), tags: [...document.head.querySelectorAll("meta, link")].map((el) => ({ el, html: el.outerHTML })) };
-  });
+  };
+  document.addEventListener("readystatechange", take);
+  if (document.readyState !== "loading") take(); // late: the page has no script, so its head is as built
   new MutationObserver(() => { w.changed = performance.now(); })
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 })()`
@@ -125,12 +133,18 @@ func (n *network) listen(method string, params json.RawMessage) {
 	n.changed = time.Now()
 }
 
-// idle reports whether no request is in flight, nor has started or ended
-// within quiet.
-func (n *network) idle(quiet time.Duration) bool {
+// busy says what to wait for: the requests in flight, or that none starts or
+// ends within quiet. It is "" once there is nothing to wait for.
+func (n *network) busy(quiet time.Duration) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return len(n.inFlight) == 0 && time.Since(n.changed) >= quiet
+	if len(n.inFlight) > 0 {
+		return "requests to end: " + strings.Join(slices.Sorted(maps.Values(n.inFlight)), ", ")
+	}
+	if time.Since(n.changed) < quiet {
+		return "it to stop making requests"
+	}
+	return ""
 }
 
 // explain adds to err the requests that failed, if any.
@@ -144,10 +158,11 @@ func (n *network) explain(err error) error {
 }
 
 // render opens url in a page of b and waits until it is rendered: loaded,
-// with no request in flight and its DOM unchanged for pageQuiet. It then
+// with no request in flight and its DOM unchanged for quiet. It then
 // takes what the elements of mounts hold, and the page's links. An error
-// thrown that nothing caught fails the page.
-func render(ctx context.Context, b *browser.Browser, url string, mounts []string) (_ pageResult, err error) {
+// thrown that nothing caught fails the page; one that is not rendered in time
+// says what it was waited for.
+func render(ctx context.Context, b *browser.Browser, url string, mounts []string, quiet time.Duration) (_ pageResult, err error) {
 	ctx, cancel := context.WithTimeout(ctx, pageTimeout)
 	defer cancel()
 	n := &network{inFlight: map[string]string{}, changed: time.Now()}
@@ -158,6 +173,7 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	defer func() { err = errors.Join(err, page.Close()) }()
 	tick := time.NewTicker(pageQuiet / 4)
 	defer tick.Stop()
+	waiting := "it to load"
 	for {
 		var state struct {
 			Complete bool     `json:"complete"`
@@ -169,13 +185,23 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 			if len(state.Errors) > 0 {
 				return pageResult{}, fmt.Errorf("the page threw: %s", state.Errors[0])
 			}
-			if state.Complete && time.Duration(state.Quiet*float64(time.Millisecond)) >= pageQuiet && n.idle(pageQuiet) {
+			var reasons []string
+			if !state.Complete {
+				reasons = append(reasons, "it to load")
+			} else if time.Duration(state.Quiet*float64(time.Millisecond)) < quiet {
+				reasons = append(reasons, "its DOM to stop changing")
+			}
+			if busy := n.busy(quiet); busy != "" {
+				reasons = append(reasons, busy)
+			}
+			if len(reasons) == 0 {
 				break
 			}
+			waiting = strings.Join(reasons, ", and ")
 		}
 		select {
 		case <-ctx.Done():
-			return pageResult{}, n.explain(fmt.Errorf("not rendered within %s", pageTimeout))
+			return pageResult{}, n.explain(fmt.Errorf("not rendered within %s, waiting for %s", pageTimeout, waiting))
 		case <-tick.C:
 		}
 	}
