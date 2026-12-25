@@ -577,15 +577,34 @@ func (s site) holds(u, root string) bool {
 // has reports whether the site answers the path p with a file of the output:
 // index.html, as the shell, for the page at /.
 func (s site) has(p string) bool {
-	if strings.Contains(p, `\`) {
-		return false
+	name, _, err := s.file(p)
+	return isRoot(p) || (err == nil && name != "")
+}
+
+// isRoot reports whether the path p names the page at /: / or /index.html.
+func isRoot(p string) bool {
+	page, ok := pagePath(path.Clean(p))
+	return ok && page == "/"
+}
+
+// file is the name of the file of the output that the site answers the path p
+// with, with its info, or "" if there is none: the page at / is the shell's.
+// err is that of looking for the file, unless it is that there is none. A
+// path with a backslash, which Windows takes for a separator, as in ..\,
+// which would lead out of the output, names none.
+func (s site) file(p string) (name string, info fs.FileInfo, err error) {
+	if strings.Contains(p, `\`) || isRoot(p) {
+		return "", nil, nil
 	}
-	p = path.Clean(p)
-	if page, ok := pagePath(p); ok && page == "/" {
-		return true
+	name = filepath.Join(s.dir, filepath.FromSlash(strings.TrimPrefix(path.Clean(p), "/")))
+	info, err = os.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, nil
 	}
-	info, err := os.Stat(filepath.Join(s.dir, filepath.FromSlash(strings.TrimPrefix(p, "/"))))
-	return err == nil && !info.IsDir()
+	if err != nil || info.IsDir() {
+		return "", nil, err
+	}
+	return name, info, nil
 }
 
 // site serves the built app as a static host does that serves its
@@ -597,40 +616,30 @@ type site struct {
 }
 
 func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Windows takes a backslash for a separator, as in ..\, which would lead
-	// out of the output.
-	if strings.Contains(r.URL.Path, `\`) {
-		http.NotFound(w, r)
+	p := path.Clean(r.URL.Path)
+	name, info, err := s.file(p)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	p := path.Clean(r.URL.Path)
-	if page, ok := pagePath(p); ok && page == "/" {
-		p = page
-	}
-	if p != "/" {
-		name := filepath.Join(s.dir, filepath.FromSlash(strings.TrimPrefix(p, "/")))
-		info, err := os.Stat(name)
-		if err == nil && !info.IsDir() {
-			content, err := os.ReadFile(name)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", contentType(p))
-			http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(content))
-			return
-		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if name != "" {
+		content, err := os.ReadFile(name)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if r.Header.Get("Sec-Fetch-Dest") != "document" {
-			http.NotFound(w, r)
-			return
-		}
+		w.Header().Set("Content-Type", contentType(p))
+		http.ServeContent(w, r, "", info.ModTime(), bytes.NewReader(content))
+		return
+	}
+	if isRoot(p) {
+		p = "/"
+	} else if r.Header.Get("Sec-Fetch-Dest") != "document" {
+		http.NotFound(w, r)
+		return
 	}
 	// Its URLs from where the page will be written, as relative URLs from
-	// the page's own would name no file.
+	// the page's own would name no file. A path with a backslash has none.
 	_, depth, err := outputFile(p)
 	if err != nil {
 		http.NotFound(w, r)
