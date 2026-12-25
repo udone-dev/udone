@@ -275,7 +275,9 @@ func TestResolver_EsbuildByConditions(t *testing.T) {
 }
 
 func TestResolver_CaseMismatch(t *testing.T) {
-	app := writeApp(t, "src/App.tsx", "src/util.ts", "src/main.tsx")
+	app := writeApp(t, "src/App.tsx", "src/util.ts", "src/main.tsx", "lib/Pic.svg")
+	manifest := `{"imports": {"#/*": "./src/*", "#lib/*": {"development": "./lib/*"}, "#app": "./src/app.tsx", "#dep": "preact"}}`
+	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), []byte(manifest), 0o644))
 	r := NewResolver(app)
 	tests := map[string]struct {
 		path    string
@@ -284,6 +286,11 @@ func TestResolver_CaseMismatch(t *testing.T) {
 		"another case":             {path: "./app", wantErr: `imports "./app", but the file is App.tsx: write it in the same case`},
 		"another case, with ext":   {path: "./APP.tsx", wantErr: `imports "./APP.tsx", but the file is App.tsx: write it in the same case`},
 		"another case, by #/":      {path: "#/app.tsx", wantErr: `imports "#/app.tsx", but the file is App.tsx: write it in the same case`},
+		"by #/, no extension":      {path: "#/app"},
+		"another case, by #lib/":   {path: "#lib/pic.svg", wantErr: `imports "#lib/pic.svg", but the file is Pic.svg: write it in the same case`},
+		"another case, by a #name": {path: "#app", wantErr: `imports "#app", but the file is App.tsx: write it in the same case`},
+		"a package's #name":        {path: "#dep"},
+		"a #name not declared":     {path: "#other"},
 		"another case, by @/":      {path: "@/app", wantErr: `imports "@/app", but the file is App.tsx: write it in the same case`},
 		"the same case":            {path: "./App"},
 		"no such file in any case": {path: "./nothing"},

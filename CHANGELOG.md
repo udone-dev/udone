@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - An import of a file that does not exist says which module and line it is in, and `build` no longer says to run `tidy` for one by `#/` or `@/`. One by `#/` says what it needs: the extension, and `imports` in `package.json`.
-- An import by `#/` in another case than the file's, as `#/app.tsx` for `App.tsx`, is an error on Windows and macOS too, as one by `./` is. The app built there, and not on Linux.
+- An import by `#/`, or another name of `imports`, in another case than the file's, as `#/app.tsx` for `App.tsx`, is an error on Windows and macOS too, as one by `./` is. The app built there, and not on Linux.
 - `tidy` and `build` advise `#/` instead of another alias, as the docs do, and not `@/`.
 - Prerendering no longer takes a tag in a comment of `index.html`, as `<!-- <title>Old</title> -->`, for the page's own.
 - With prerendering, a page keeps the URL of a file the app imports, as `import logo from "./logo.svg"` or `new URL("./logo.svg", import.meta.url).href`, in an attribute that holds a URL, as `src`, `href` or `srcset`: `build` writes the site's URL there, as `/src/logo.svg`, below the path of `-base`, or relative to the page with `-base ./`. Such a URL is absolute, with the address the page was rendered at, so the favicon an app set from it was left out of every page, with a warning, and an image pointed at `http://127.0.0.1` and a port. A canonical link, a link to the page in another language and the `content` of a `<meta>`, which need the site's own address, are left out with a warning as before, and so is a URL out of the app's path (#613).

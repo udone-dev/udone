@@ -381,9 +381,9 @@ func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages 
 	}
 }
 
-// FileError is an error of a walk in a file of the app.
+// FileError is an error of a walk in a file of the app or of a local package.
 type FileError struct {
-	File string // relative to the app, slash-separated
+	File string // as compat.Name names it
 	Line int    // of the import that failed; 0 if unknown
 	Text string
 }
@@ -408,7 +408,8 @@ func ImportLine(source []byte, specifier string) int {
 }
 
 // buildError is what esbuild says in msg, of a build in dir, as a
-// FileError when it is in a file of the app at appDir.
+// FileError when it is in a file of the app at appDir or of its local
+// packages.
 func buildError(appDir, dir string, msg api.Message) error {
 	if msg.Location == nil || msg.Location.File == "" {
 		return errors.New(msg.Text)
@@ -417,11 +418,14 @@ func buildError(appDir, dir string, msg api.Message) error {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(dir, filepath.FromSlash(file))
 	}
-	rel, err := filepath.Rel(appDir, file)
-	if err != nil || !filepath.IsLocal(rel) {
+	locals, err := localpkg.Read(appDir)
+	if err != nil {
+		return err
+	}
+	name, ok := compat.Name(appDir, locals, file)
+	if !ok {
 		return errors.New(msg.Text)
 	}
-	name := filepath.ToSlash(rel)
 	failed := &FileError{File: name, Text: strings.TrimPrefix(msg.Text, name+" ")}
 	// The location is in the module as compiled, whose lines are not the
 	// file's: the import it holds is looked for in the file.
@@ -1113,10 +1117,13 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 					return api.OnResolveResult{}, nil // esbuild says what is wrong
 				}
 				if strings.HasPrefix(args.Path, "@/") {
+					if _, _, fromLocal := localpkg.Holding(locals, args.ResolveDir); fromLocal {
+						return api.OnResolveResult{}, compat.RootOfApp(args.Path)
+					}
 					return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
 				}
 				if strings.HasPrefix(args.Path, "#/") {
-					return api.OnResolveResult{}, fmt.Errorf(`imports %q, which names no file: it needs the file's extension, and "imports": { "#/*": "./src/*" } in package.json`, args.Path)
+					return api.OnResolveResult{}, fmt.Errorf(`imports %q, which names no file: write its extension, and have "imports" in package.json map it, as "#/*": "./src/*"`, args.Path)
 				}
 				mu.Lock()
 				defer mu.Unlock()
@@ -1420,7 +1427,11 @@ func loader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadRes
 			return api.OnLoadResult{}, err
 		}
 		code, err := c.Compile(ctx, filepath.Base(args.Path), source)
-		return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, err
+		if err != nil {
+			// With the file it is in: esbuild would say the one that imports it.
+			return api.OnLoadResult{Errors: []api.Message{{Text: err.Error(), Location: &api.Location{File: args.Path}}}}, nil
+		}
+		return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, nil
 	}
 }
 

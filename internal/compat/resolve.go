@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -149,7 +150,7 @@ func (r *Resolver) resolve(b *api.PluginBuild, args api.OnResolveArgs) (file str
 	if p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../") {
 		return r.load(b, args, filepath.Join(args.ResolveDir, filepath.FromSlash(p)))
 	}
-	if targets, ok := r.match(p); ok {
+	if targets, ok := match(r.paths, p); ok {
 		for _, target := range targets {
 			file, ok, known := r.load(b, args, target)
 			if ok || !known {
@@ -175,13 +176,13 @@ func (r *Resolver) localName(p string) bool {
 	})
 }
 
-// match is where p leads through Paths, as tsconfig.json's paths: the
+// match is where p leads through paths, as tsconfig.json's paths: the
 // targets of the pattern p is, if one without * is; or else of the pattern
 // with * whose part before the * is the longest that p starts with, and
 // whose part after it p ends with.
-func (r *Resolver) match(p string) ([]string, bool) {
+func match(paths map[string][]string, p string) ([]string, bool) {
 	best, matched, longest := "", "", -1
-	for pattern := range r.paths {
+	for pattern := range paths {
 		prefix, suffix, wild := strings.Cut(pattern, "*")
 		if !wild {
 			if p == pattern {
@@ -194,7 +195,7 @@ func (r *Resolver) match(p string) ([]string, bool) {
 			best, matched, longest = pattern, p[len(prefix):len(p)-len(suffix)], len(prefix)
 		}
 	}
-	targets, ok := r.paths[best]
+	targets, ok := paths[best]
 	if !ok {
 		return nil, false
 	}
@@ -290,36 +291,36 @@ func (r *Resolver) isFile(dir, name string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// CaseMismatch is the error of an import of args, relative or from src as
-// #/ and @/ are, that r found no file for, but that names one in another
+// CaseMismatch is the error of an import of args, relative, by @/, or by a
+// #name of package.json's "imports", that r found no file for, but that names one in another
 // case, as ./app does App.tsx, or nil. Windows and macOS find such a file,
 // and Linux, where a host builds, does not; r finds it nowhere, so that the
 // app does not build on one only.
 func (r *Resolver) CaseMismatch(args api.OnResolveArgs) error {
 	p := args.Path
-	var base string
-	switch {
-	case args.ResolveDir == "":
-		return nil
-	case p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../"):
-		base = filepath.Join(args.ResolveDir, filepath.FromSlash(p))
-	case strings.HasPrefix(p, "#/") || strings.HasPrefix(p, "@/"):
-		base = filepath.Join(r.appDir, "src", filepath.FromSlash(p[2:]))
-	default:
-		return nil
-	}
-	dir, name := filepath.Dir(base), filepath.Base(base)
-	entries := r.list(dir)
+	var bases []string
 	tries := append([]string{""}, extensionOrder...)
-	for _, ext := range tries {
-		if _, ok := entries[name+ext]; ok {
+	switch _, _, fromLocal := localpkg.Holding(r.locals, args.ResolveDir); {
+	case args.ResolveDir == "":
+	case p == "." || p == ".." || strings.HasPrefix(p, "./") || strings.HasPrefix(p, "../"):
+		bases = []string{filepath.Join(args.ResolveDir, filepath.FromSlash(p))}
+	case strings.HasPrefix(p, "@/") && !fromLocal:
+		bases, _ = match(r.paths, p)
+	case strings.HasPrefix(p, "#"):
+		bases, _ = match(r.self(args.ResolveDir).imports, p)
+		tries = tries[:1] // "imports" guesses no extension
+	}
+	for _, base := range bases {
+		dir, name := filepath.Dir(base), filepath.Base(base)
+		entries := r.list(dir)
+		if slices.ContainsFunc(tries, func(ext string) bool { _, ok := entries[name+ext]; return ok }) {
 			return nil // the case matches: it is missed for another reason
 		}
-	}
-	for entry := range entries {
-		for _, ext := range tries {
-			if strings.EqualFold(entry, name+ext) {
-				return fmt.Errorf("imports %q, but the file is %s: write it in the same case", p, entry)
+		for entry := range entries {
+			for _, ext := range tries {
+				if strings.EqualFold(entry, name+ext) {
+					return fmt.Errorf("imports %q, but the file is %s: write it in the same case", p, entry)
+				}
 			}
 		}
 	}
@@ -431,8 +432,8 @@ func (r *Resolver) selfReferencing(dir, specifier string) bool {
 	return self.name != "" && (specifier == self.name || strings.HasPrefix(specifier, self.name+"/"))
 }
 
-// self is, once for each folder, the name of the package.json nearest dir
-// that has "exports".
+// self is, once for each folder, what the package.json nearest dir says of
+// its own names.
 func (r *Resolver) self(dir string) selfName {
 	r.mu.Lock()
 	self, ok := r.selves[dir]
@@ -444,6 +445,7 @@ func (r *Resolver) self(dir string) selfName {
 		var manifest struct {
 			Name    string          `json:"name"`
 			Exports json.RawMessage `json:"exports"`
+			Imports any             `json:"imports"`
 		}
 		content, err := os.ReadFile(filepath.Join(dir, "package.json"))
 		switch {
@@ -451,6 +453,12 @@ func (r *Resolver) self(dir string) selfName {
 			self.unread = true
 		case manifest.Exports != nil:
 			self.name = manifest.Name
+		}
+		if imports, ok := manifest.Imports.(map[string]any); ok {
+			self.imports = make(map[string][]string, len(imports))
+			for name, target := range imports {
+				self.imports[name] = targetFiles(dir, target)
+			}
 		}
 	} else if parent := filepath.Dir(dir); dir != r.appDir && parent != dir {
 		self = r.self(parent)
@@ -465,6 +473,30 @@ func (r *Resolver) self(dir string) selfName {
 type selfName struct {
 	name   string // "" when the package.json has no "exports", or there is none
 	unread bool   // it does not parse
+	// imports are the files, on disk, that each name of its "imports" may
+	// lead to, whatever the conditions.
+	imports map[string][]string
+}
+
+// targetFiles are the files target, a value of "imports" of the package.json
+// in dir, names: a path, or paths by condition or in order.
+func targetFiles(dir string, target any) []string {
+	var files []string
+	switch target := target.(type) {
+	case string:
+		if strings.HasPrefix(target, "./") {
+			files = append(files, filepath.Join(dir, filepath.FromSlash(target)))
+		}
+	case []any:
+		for _, t := range target {
+			files = append(files, targetFiles(dir, t)...)
+		}
+	case map[string]any:
+		for _, condition := range slices.Sorted(maps.Keys(target)) {
+			files = append(files, targetFiles(dir, target[condition])...)
+		}
+	}
+	return files
 }
 
 // esbuild resolves args through b, once for each specifier, folder and kind
