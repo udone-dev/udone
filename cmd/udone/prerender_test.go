@@ -301,6 +301,24 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 	}
 }
 
+// TestBuild_Prerender_BadBrowser builds an app with a UDONE_BROWSER that is
+// no DevTools endpoint: the build warns, and writes the pages as they were
+// built.
+func TestBuild_Prerender_BadBrowser(t *testing.T) {
+	app := exampleApp(t, "react", "")
+	t.Setenv("UDONE_BROWSER", "nowhere")
+
+	var err error
+	stderr := captureStderr(t, func() { err = buildApp(t, app) })
+
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: UDONE_BROWSER=nowhere is not a DevTools endpoint")
+	home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(home), `<div id="root"></div>`)
+	assert.FileExists(t, filepath.Join(app, "dist", "200.html"), "the host may be set to answer with it")
+}
+
 // TestBuild_Prerender_TrailingSlash builds an app that shows the address of
 // its page, which it knows by one path alone, as a router may: the page is
 // rendered at the path the app's links have, without the slash if some lack it.

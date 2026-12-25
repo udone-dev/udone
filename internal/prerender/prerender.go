@@ -52,6 +52,9 @@ type Options struct {
 	// React says that the app is React's, which needs reactQuiet.
 	React   bool
 	Browser browser.Options
+	// NoBrowser, if not nil, says why Browser names no browser, as of a
+	// UDONE_BROWSER that is no endpoint: the pages are written as built.
+	NoBrowser error
 }
 
 // shellFile is the file of the output that has index.html as it was built, for
@@ -206,7 +209,11 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		err = errors.Join(err, closed)
 	}()
 
-	b, err := browser.Launch(ctx, o.Browser)
+	var b *browser.Browser
+	err = o.NoBrowser
+	if err == nil {
+		b, err = browser.Launch(ctx, o.Browser)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return rep, ctx.Err()

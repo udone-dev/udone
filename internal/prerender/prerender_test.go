@@ -382,6 +382,21 @@ func TestRun_NoBrowser(t *testing.T) {
 	assert.Equal(t, testPage, string(shell), "the host may be set to answer with it")
 }
 
+// TestRun_NoBrowserNamed warns, as with no browser, when the browser named is
+// none, as of a UDONE_BROWSER that is no endpoint.
+func TestRun_NoBrowserNamed(t *testing.T) {
+	dir := apptest.App(t, map[string]string{"index.html": testPage})
+
+	rep, err := Run(t.Context(), Options{OutDir: dir, NoBrowser: errors.New("UDONE_BROWSER=x is not a DevTools endpoint")})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"prerender: no browser to render the pages in, so they are written as they were built: UDONE_BROWSER=x is not a DevTools endpoint"}, rep.Warnings)
+	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
+	require.NoError(t, err)
+	assert.Equal(t, testPage, string(page))
+	assert.FileExists(t, filepath.Join(dir, "200.html"))
+}
+
 func TestRun_Canceled(t *testing.T) {
 	dir := apptest.App(t, map[string]string{"index.html": testPage})
 	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
