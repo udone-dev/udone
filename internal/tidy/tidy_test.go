@@ -210,12 +210,68 @@ func TestTidy_NothingToDo(t *testing.T) {
 func TestTidy_UnknownPackage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
-	app := testApp(t, map[string]string{"main.tsx": `import "nope";`})
 	client := npmtest.Client(t, npmtest.Registry(t, nil, nil))
+	tests := map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"nothing known of it": {
+			files: map[string]string{"src/main.tsx": "// first\nimport 'nope/sub';"},
+			want:  []string{`src/main.tsx:2 imports "nope/sub": npm has no package nope: `, "404 Not Found"},
+		},
+		"may be an alias of Vite": {
+			files: map[string]string{"src/main.tsx": `import "@lib/a";`, "vite.config.ts": ""},
+			want:  []string{`src/main.tsx:1 imports "@lib/a": npm has no package @lib/a: `, `if it is an alias of vite.config.ts, which udone does not read, import what is in src as "@/..."`},
+		},
+		"alias": {
+			files: map[string]string{
+				"src/main.tsx": `import "./other"; import "@brand/catalog/catalog.json";`,
+				"src/other.ts": `import "@brand/logo";`,
+				"deno.json":    `{"imports": {"@brand/": "../"}}`,
+			},
+			want: []string{
+				`src/main.tsx:1 imports "@brand/catalog/catalog.json"`, `src/other.ts:1 imports "@brand/logo"`,
+				`deno.json maps "@brand/" to "../", which udone does not read; import what is in src as "@/..."`,
+			},
+		},
+		"of JSR": {
+			files: map[string]string{
+				"src/main.tsx": `import "@std/async/delay";`,
+				"deno.json":    `{"imports": {"@std/async": "jsr:@std/async@^1.0.10"}}`,
+			},
+			want: []string{`src/main.tsx:1 imports "@std/async/delay"`, `declare it in package.json as "@std/async": "jsr:^1.0.10"`},
+		},
+		"only mentioned before": {
+			files: map[string]string{
+				"src/a.ts":     `export const label = "nope";`,
+				"src/main.tsx": "import { label } from './a';\nconst b = await import('nope');\nimport \"nope\"; console.log(label, b);",
+			},
+			want: []string{`src/main.tsx:2 imports "nope"`},
+		},
+		"an alias of another import of the name": {
+			files: map[string]string{
+				"src/main.tsx": `import "@lib/a"; import "@lib/a/b";`,
+				"deno.json":    `{"imports": {"@lib/a/": "./a/"}}`,
+			},
+			want: []string{`src/main.tsx:1 imports "@lib/a/b"`, `deno.json maps "@lib/a/" to "./a/"`},
+		},
+		"another name for a package": {
+			files: map[string]string{
+				"src/main.tsx": `import "short";`,
+				"deno.json":    `{"imports": {"short": "npm:long-name@^1"}}`,
+			},
+			want: []string{`deno.json maps "short" to "npm:long-name@^1"`, "import it by its own name"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Tidy(ctx, wasmtest.Helper(t), client, apptest.App(t, tt.files), []byte(`{}`), nil)
 
-	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil)
-
-	assert.ErrorContains(t, err, "nope")
+			for _, want := range tt.want {
+				assert.ErrorContains(t, err, want)
+			}
+		})
+	}
 }
 
 func TestTidy_ViteTool(t *testing.T) {

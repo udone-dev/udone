@@ -55,28 +55,27 @@ const startNamespace = "udone-start"
 // its name in the metafile.
 const fileMark = "udone-file:"
 
-// mainMark is, in a chunk, the specifier of the page's file until that has
-// its name.
-const mainMark = "udone-split:main"
-
 // loadMark starts the external path of an import() of a module that another
 // file of a split bundle holds, by its name in the metafile.
 const loadMark = "udone-load:"
 
-// chunkSpecifier starts the specifier the page's file and the chunks import
-// a chunk by, which the import map maps to its file: the chunk names the
-// page's file by its content's hash, so the page's file cannot name the
-// chunk's by its own.
+// chunkSpecifier starts the specifier the files of a split bundle import one
+// another by, the page's file and the chunks alike, with the file's name
+// before its hash, as @udone/chunk/src/main.js. The import map maps it to the
+// file, so each file's name holds the hash of its own content alone: a change
+// to one module renames its file and index.html, not every file that imports
+// it. The page's file is mapped to the URL its <script> loads, so both are one
+// module.
 const chunkSpecifier = "@udone/chunk/"
 
-var (
-	loadCall   = regexp.MustCompile(`import\("` + regexp.QuoteMeta(loadMark) + `([^"]*)"\)`)
-	mainImport = regexp.MustCompile(`"` + regexp.QuoteMeta(mainMark) + `"`)
-)
+var loadCall = regexp.MustCompile(`import\("` + regexp.QuoteMeta(loadMark) + `([^"]*)"\)`)
 
 // splitPlan is which file of a split bundle holds each of the app's modules.
 type splitPlan struct {
 	entry string // the app's entry, by its name in the metafile
+	// page is the page's file, relative to the output and before its hash,
+	// as src/main.js.
+	page string
 	// home gives the file of each module, by its name in the metafile: 0 for
 	// the page's file, i for the i-th chunk.
 	home map[string]int
@@ -251,13 +250,13 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			}
 		}
 	}
-	plan := &splitPlan{entry: entry, home: map[string]int{}, loaders: map[string]string{}, needs: map[int][]int{}}
+	plan := &splitPlan{entry: entry, page: builtName(entry), home: map[string]int{}, loaders: map[string]string{}, needs: map[int][]int{}}
 	addChunk := func(module string) int {
 		// Beside the module, or below udone's files for a module of a local
-		// package or one whose built name another chunk has, as src/A.tsx's
-		// src/A.ts's.
+		// package or one whose built name another file has, as src/A.tsx's
+		// src/A.ts's, or the page's src/main.tsx's src/main.ts's.
 		name := builtName(module)
-		if module == "" || !strings.HasPrefix(module, "src/") || slices.Contains(plan.chunks, name) {
+		if module == "" || !strings.HasPrefix(module, "src/") || name == plan.page || slices.Contains(plan.chunks, name) {
 			name = udone + "/chunk/" + strconv.Itoa(len(plan.chunks)+1) + ".js"
 		}
 		plan.chunks = append(plan.chunks, name)
@@ -504,14 +503,18 @@ func splitModules(p *splitPlan, appDir string) api.Plugin {
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: startNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			k, _ := strconv.Atoi(args.Path) // startNamespace's own paths
-			from := mainMark
-			if home := p.home[p.stubs[k]]; home > 0 {
-				from = chunkSpecifier + p.chunks[home-1]
-			}
-			code := `import{S` + args.Path + `}from` + jsString(from) + `;export default S` + args.Path + `();`
+			code := `import{S` + args.Path + `}from` + jsString(p.specifier(p.home[p.stubs[k]])) + `;export default S` + args.Path + `();`
 			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
 		})
 	}}
+}
+
+// specifier is what the other files of a split bundle import file by.
+func (p *splitPlan) specifier(file int) string {
+	if file == 0 {
+		return chunkSpecifier + p.page
+	}
+	return chunkSpecifier + p.chunks[file-1]
 }
 
 // entryCode is the entry of file: for the page's, an import of the app's
@@ -585,15 +588,15 @@ func chunkPackages(plan *splitPlan, codes []string) map[int][]string {
 	return packages
 }
 
-// split writes made's files as plan has them: the page's, as script, and a
-// chunk for each of plan.chunks, which the import map maps chunkSpecifier
-// and its name to, and the workers they start. options are those of the
-// one-file bundle, and plugin makes the app's plugin for a build with a
-// placer.
-func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.BuildOptions, plugin func(placer) api.Plugin, workers *workerBuilds, appDir, script string) error {
+// split writes made's files as plan has them: the page's, as plan.page, and
+// a chunk for each of plan.chunks, each of which the import map maps
+// chunkSpecifier and its name to, and the workers they start. options are
+// those of the one-file bundle, and plugin makes the app's plugin for a build
+// with a placer.
+func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.BuildOptions, plugin func(placer) api.Plugin, workers *workerBuilds, appDir string) error {
 	codes := make([]string, len(plan.chunks)+1)
 	for file := range codes {
-		out := script
+		out := plan.page
 		if file > 0 {
 			out = plan.chunks[file-1]
 		}
@@ -618,10 +621,9 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		}
 		code = loadCall.ReplaceAllStringFunc(code, func(found string) string {
 			key := loadCall.FindStringSubmatch(found)[1]
-			from := relativeURL(path.Dir(out), made.script)
+			home := plan.home[key]
 			var early strings.Builder
-			if home := plan.home[key]; home > 0 {
-				from = chunkSpecifier + plan.chunks[home-1]
+			if home > 0 {
 				if len(packages[home]) > 0 {
 					preloads = true
 					early.WriteString("$udonePreload(" + strings.Join(packages[home], ",") + "),")
@@ -629,24 +631,25 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 				for _, need := range plan.needs[home] {
 					// Asked for now, not once the chunk has run; its own
 					// import reports a failure.
-					early.WriteString("import(" + jsString(chunkSpecifier+plan.chunks[need-1]) + ").catch(()=>{}),")
+					early.WriteString("import(" + jsString(plan.specifier(need)) + ").catch(()=>{}),")
 				}
 			}
-			return "(" + early.String() + "import(" + jsString(from) + ")).then(m=>m." + plan.loaders[key] + "())"
+			return "(" + early.String() + "import(" + jsString(plan.specifier(home)) + ")).then(m=>m." + plan.loaders[key] + "())"
 		})
 		if preloads {
 			code += preloadPackages
 		}
-		return mainImport.ReplaceAllLiteralString(code, jsString(relativeURL(path.Dir(out), made.script))), nil
+		return code, nil
 	}
-	// The page's file first: the chunks name it by its hash.
-	code, err := finish(codes[0], script)
+	code, err := finish(codes[0], plan.page)
 	if err != nil {
 		return err
 	}
-	made.script = contentName(script, code)
+	made.script = contentName(plan.page, code)
 	made.files[made.script] = code
-	made.chunks = map[string]string{}
+	// The page's <script> loads the same file, by the same URL (see
+	// copier.page), so the browser runs it once.
+	made.chunks = map[string]string{plan.specifier(0): made.script}
 	for i, name := range plan.chunks {
 		code, err := finish(codes[i+1], name)
 		if err != nil {
@@ -654,7 +657,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		}
 		file := contentName(name, code)
 		made.files[file] = code
-		made.chunks[chunkSpecifier+name] = file
+		made.chunks[plan.specifier(i+1)] = file
 	}
 	made.addWorkers(workers)
 	return nil
