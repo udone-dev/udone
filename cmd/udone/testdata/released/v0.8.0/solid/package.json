@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "udone": {
+    "plugins": [
+      "solid"
+    ]
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.6",
+    "solid-js": "^2.0.6"
+  }
+}
