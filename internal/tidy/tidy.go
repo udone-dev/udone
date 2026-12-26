@@ -130,13 +130,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 		}
 	}
 
-	if text != "" { // or else it is a package, whose modules are not in src
-		for _, name := range tools {
-			if !used[name] && !mentions(text, name) && !implied(m.Udone.Plugins, name) {
-				unchanged.LeftOut = append(unchanged.LeftOut, name)
-			}
-		}
-	}
+	unchanged.LeftOut = slices.DeleteFunc(unused(text, m.Udone.Plugins, tools), func(name string) bool { return used[name] })
 
 	deps := maps.Clone(m.Dependencies)
 	if deps == nil {
@@ -213,6 +207,30 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	}
 	result.TurnedOn = turnedOn
 	return result, nil
+}
+
+// Unused lists which of tools, devDependencies that js.lock lacks, tidy left
+// out of it as nothing in src uses them. Any other was declared since.
+func Unused(appDir string, plugins, tools []string) ([]string, error) {
+	if len(tools) == 0 {
+		return nil, nil
+	}
+	_, text, err := sources(appDir)
+	return unused(text, plugins, tools), err
+}
+
+// unused lists which of tools neither text, all of src, nor plugins use.
+func unused(text string, plugins, tools []string) []string {
+	if text == "" {
+		return nil // a package, whose modules are not in src
+	}
+	var names []string
+	for _, name := range tools {
+		if !mentions(text, name) && !implied(plugins, name) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // implied reports whether the package name is used though no module of the app

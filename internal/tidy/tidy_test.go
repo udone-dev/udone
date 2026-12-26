@@ -154,7 +154,12 @@ func TestTidy_LeftOut(t *testing.T) {
 	assert.Contains(t, m.DevDependencies, "linter", "package.json keeps it")
 	notLocked, err := m.NotLocked(got.Lock)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"linter"}, notLocked, "dev and build know it from the lock")
+	unused, err := Unused(app, m.Udone.Plugins, notLocked)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"linter"}, unused, "dev and build know it from the lock")
+	unused, err = Unused(app, m.Udone.Plugins, []string{"in-test", "linter"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"linter"}, unused, "one used since is still to be locked")
 	_, _, err = client.Resolve(ctx, m.Without(notLocked).Reqs(), got.Lock, false)
 	assert.NoError(t, err)
 }

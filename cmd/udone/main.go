@@ -800,12 +800,16 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 	}
 	var added, removed, turnedOn []string // what tidy changed in package.json
-	leftOut, err := declared.NotLocked(oldLock)
+	tools, err := declared.NotLocked(oldLock)
+	if err != nil {
+		return err
+	}
+	leftOut, err := tidy.Unused(appDir, declared.Udone.Plugins, tools)
 	if err != nil {
 		return err
 	}
 	if cfg.command == "tidy" {
-		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked, leftOut)
+		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked, tools)
 		if err != nil {
 			return err
 		}
