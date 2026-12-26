@@ -1,0 +1,227 @@
+{
+  "lock": "36981be430860601",
+  "plugins": [
+    "commonjs"
+  ],
+  "imports": {
+    "react": "react@19.3.1/index.js",
+    "react-dom/client": "react-dom@19.3.1/client.js",
+    "react/jsx-dev-runtime": "react@19.3.1/jsx-dev-runtime.js"
+  },
+  "integrity": {
+    "react-dom@19.3.1/cjs/react-dom-client.development.js": "sha384-2hXj72qZAF7CqEbKwCPSXvJnRmWAYmscUJtMkvr4dFQeA+tw8xlgXg748qwguF7R",
+    "react-dom@19.3.1/cjs/react-dom.development.js": "sha384-eernvsDfqKlOdRHw9AuzufpFSdTDA5W3WZErn2uO3u9ZKaCy4vRj9zKQXav9CPdy",
+    "react-dom@19.3.1/client.js": "sha384-8ZTuq8DGnTeed6U1IMLEC5u0JzLp8Ok+Z1KmxzObPvypoEs3DcjqMvriOO2eUIt0",
+    "react-dom@19.3.1/index.js": "sha384-HiKRb2wv1W/26LJldWWMTd3UgCRCCLMrXaXx8qgeRt3VFb+4vrrZJfTqRIkSxAho",
+    "react@19.3.1/cjs/react-jsx-dev-runtime.development.js": "sha384-mal+mJa02Kt0nGjif3Tvieawt/0w7Ke7aTKiKtd/ePOyiOFMg/us+O1z/ExeFxFp",
+    "react@19.3.1/cjs/react.development.js": "sha384-awkybx4D5SEYpJ022bKMdA9S6Z2kYxEiB+5K3g1DDIOHA7L/d+rCe0C7K00pSzkE",
+    "react@19.3.1/index.js": "sha384-FCv1cf5NltNjJ1CO1oKdBRrZdUM2CuQdmf8lVeciDDdZ8wmkLaKndyPFl5O4RuxF",
+    "react@19.3.1/jsx-dev-runtime.js": "sha384-//CJ4m1JWeFi2BXs6Fr8/r1nof5fJjpLu5VfMr3o8wewGo4Qa0LyFvXhV47pT0OS",
+    "scheduler@0.28.0/cjs/scheduler.development.js": "sha384-dyUtJXUGb818kxgZ0vtCB6mmn7gJNS3D89sthHlgykm7AF/Ut95jJrMl8KtrBCb3",
+    "scheduler@0.28.0/index.js": "sha384-J3x7B9vBopmIv3xz6HsWC2AxE3cH+DoWjsR/+p6WfGuQRYgsT/Q6SfC1H6+XDY/q"
+  },
+  "commonjs": [
+    "react",
+    "react-dom/client",
+    "react/jsx-dev-runtime"
+  ],
+  "requires": {
+    "react-dom@19.3.1/cjs/react-dom-client.development.js": {
+      "react": "react@19.3.1/index.js",
+      "react-dom": "react-dom@19.3.1/index.js",
+      "scheduler": "scheduler@0.28.0/index.js"
+    },
+    "react-dom@19.3.1/cjs/react-dom.development.js": {
+      "react": "react@19.3.1/index.js"
+    },
+    "react-dom@19.3.1/client.js": {
+      "./cjs/react-dom-client.development.js": "react-dom@19.3.1/cjs/react-dom-client.development.js"
+    },
+    "react-dom@19.3.1/index.js": {
+      "./cjs/react-dom.development.js": "react-dom@19.3.1/cjs/react-dom.development.js"
+    },
+    "react@19.3.1/cjs/react-jsx-dev-runtime.development.js": {
+      "react": "react@19.3.1/index.js"
+    },
+    "react@19.3.1/cjs/react.development.js": {},
+    "react@19.3.1/index.js": {
+      "./cjs/react.development.js": "react@19.3.1/cjs/react.development.js"
+    },
+    "react@19.3.1/jsx-dev-runtime.js": {
+      "./cjs/react-jsx-dev-runtime.development.js": "react@19.3.1/cjs/react-jsx-dev-runtime.development.js"
+    },
+    "scheduler@0.28.0/cjs/scheduler.development.js": {},
+    "scheduler@0.28.0/index.js": {
+      "./cjs/scheduler.development.js": "scheduler@0.28.0/cjs/scheduler.development.js"
+    }
+  },
+  "exports": {
+    "react-dom@19.3.1/client.js": [
+      "createRoot",
+      "hydrateRoot",
+      "version"
+    ],
+    "react@19.3.1/index.js": [
+      "Activity",
+      "Children",
+      "Component",
+      "Fragment",
+      "Profiler",
+      "PureComponent",
+      "StrictMode",
+      "Suspense",
+      "ViewTransition",
+      "__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE",
+      "__COMPILER_RUNTIME",
+      "act",
+      "addTransitionType",
+      "cache",
+      "cacheSignal",
+      "captureOwnerStack",
+      "cloneElement",
+      "createContext",
+      "createElement",
+      "createRef",
+      "forwardRef",
+      "isValidElement",
+      "lazy",
+      "memo",
+      "startTransition",
+      "unstable_useCacheRefresh",
+      "use",
+      "useActionState",
+      "useCallback",
+      "useContext",
+      "useDebugValue",
+      "useDeferredValue",
+      "useEffect",
+      "useEffectEvent",
+      "useId",
+      "useImperativeHandle",
+      "useInsertionEffect",
+      "useLayoutEffect",
+      "useMemo",
+      "useOptimistic",
+      "useReducer",
+      "useRef",
+      "useState",
+      "useSyncExternalStore",
+      "useTransition",
+      "version"
+    ],
+    "react@19.3.1/jsx-dev-runtime.js": [
+      "Fragment",
+      "jsxDEV"
+    ]
+  },
+  "production": {
+    "imports": {
+      "react": "react@19.3.1/index.js",
+      "react-dom/client": "react-dom@19.3.1/client.js",
+      "react/jsx-runtime": "react@19.3.1/jsx-runtime.js"
+    },
+    "integrity": {
+      "react-dom@19.3.1/cjs/react-dom-client.production.js": "sha384-I2GG2EbBNJs7602rM4Q5wH+dAAU2bbPUjDCUtEJkVo743IJ1uexOlgXGTdan9LQt",
+      "react-dom@19.3.1/cjs/react-dom.production.js": "sha384-+jB822aovdu5v3jEreTzns7mUlMEM3+KFpxTHthe14IouH60eSN9t/f3pUsn9AaH",
+      "react-dom@19.3.1/client.js": "sha384-8ZTuq8DGnTeed6U1IMLEC5u0JzLp8Ok+Z1KmxzObPvypoEs3DcjqMvriOO2eUIt0",
+      "react-dom@19.3.1/index.js": "sha384-HiKRb2wv1W/26LJldWWMTd3UgCRCCLMrXaXx8qgeRt3VFb+4vrrZJfTqRIkSxAho",
+      "react@19.3.1/cjs/react-jsx-runtime.production.js": "sha384-kAROoNpGf3qzFS4VILCKsr7oPj/l4cfBSTkZxkyaXqjPvTOXAzw/xfqovoMlIb0W",
+      "react@19.3.1/cjs/react.production.js": "sha384-9OSkSUK4cGNGBuLmigJ0sHcNIBfk444YE9XNM3VXAHCrT1I1LgKhrmuPYEBvZGEi",
+      "react@19.3.1/index.js": "sha384-FCv1cf5NltNjJ1CO1oKdBRrZdUM2CuQdmf8lVeciDDdZ8wmkLaKndyPFl5O4RuxF",
+      "react@19.3.1/jsx-runtime.js": "sha384-Sy/x6GRCd+k6Tal9YQpCVftV2Vx/NUWYW8mNdICl8nPnubBegiWWYqoWIgkHDLTo",
+      "scheduler@0.28.0/cjs/scheduler.production.js": "sha384-6SoEJSGg782l6Y/NdkUgZ5iGu6eakHeRoCVGCcjf6GFjrlZS/OsXCcZnNWuk7Nt1",
+      "scheduler@0.28.0/index.js": "sha384-J3x7B9vBopmIv3xz6HsWC2AxE3cH+DoWjsR/+p6WfGuQRYgsT/Q6SfC1H6+XDY/q"
+    },
+    "commonjs": [
+      "react",
+      "react-dom/client",
+      "react/jsx-runtime"
+    ],
+    "requires": {
+      "react-dom@19.3.1/cjs/react-dom-client.production.js": {
+        "react": "react@19.3.1/index.js",
+        "react-dom": "react-dom@19.3.1/index.js",
+        "scheduler": "scheduler@0.28.0/index.js"
+      },
+      "react-dom@19.3.1/cjs/react-dom.production.js": {
+        "react": "react@19.3.1/index.js"
+      },
+      "react-dom@19.3.1/client.js": {
+        "./cjs/react-dom-client.production.js": "react-dom@19.3.1/cjs/react-dom-client.production.js"
+      },
+      "react-dom@19.3.1/index.js": {
+        "./cjs/react-dom.production.js": "react-dom@19.3.1/cjs/react-dom.production.js"
+      },
+      "react@19.3.1/cjs/react-jsx-runtime.production.js": {},
+      "react@19.3.1/cjs/react.production.js": {},
+      "react@19.3.1/index.js": {
+        "./cjs/react.production.js": "react@19.3.1/cjs/react.production.js"
+      },
+      "react@19.3.1/jsx-runtime.js": {
+        "./cjs/react-jsx-runtime.production.js": "react@19.3.1/cjs/react-jsx-runtime.production.js"
+      },
+      "scheduler@0.28.0/cjs/scheduler.production.js": {},
+      "scheduler@0.28.0/index.js": {
+        "./cjs/scheduler.production.js": "scheduler@0.28.0/cjs/scheduler.production.js"
+      }
+    },
+    "exports": {
+      "react-dom@19.3.1/client.js": [
+        "createRoot",
+        "hydrateRoot",
+        "version"
+      ],
+      "react@19.3.1/index.js": [
+        "Activity",
+        "Children",
+        "Component",
+        "Fragment",
+        "Profiler",
+        "PureComponent",
+        "StrictMode",
+        "Suspense",
+        "ViewTransition",
+        "__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE",
+        "__COMPILER_RUNTIME",
+        "addTransitionType",
+        "cache",
+        "cacheSignal",
+        "cloneElement",
+        "createContext",
+        "createElement",
+        "createRef",
+        "forwardRef",
+        "isValidElement",
+        "lazy",
+        "memo",
+        "startTransition",
+        "unstable_useCacheRefresh",
+        "use",
+        "useActionState",
+        "useCallback",
+        "useContext",
+        "useDebugValue",
+        "useDeferredValue",
+        "useEffect",
+        "useEffectEvent",
+        "useId",
+        "useImperativeHandle",
+        "useInsertionEffect",
+        "useLayoutEffect",
+        "useMemo",
+        "useOptimistic",
+        "useReducer",
+        "useRef",
+        "useState",
+        "useSyncExternalStore",
+        "useTransition",
+        "version"
+      ],
+      "react@19.3.1/jsx-runtime.js": [
+        "Fragment",
+        "jsx",
+        "jsxs"
+      ]
+    }
+  }
+}

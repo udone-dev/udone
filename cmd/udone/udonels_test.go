@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/appenv"
+	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,8 +19,19 @@ import (
 
 // TestMain lets the test binary stand in for udonels: with
 // UDONE_TEST_UDONELS_EXIT set, it prints a line to each output and exits with
-// that status, as udonels check does.
+// that status, as udonels check does. With UDONE_TEST_UDONELS_CHECK set, it
+// checks the app, as udonels check -env - does.
 func TestMain(m *testing.M) {
+	if os.Getenv("UDONE_TEST_UDONELS_CHECK") != "" {
+		found, err := checkApp(os.Stdin, os.Stdout)
+		if err != nil {
+			panic(err) // status 2
+		}
+		if found {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if status := os.Getenv("UDONE_TEST_UDONELS_EXIT"); status != "" {
 		code, err := strconv.Atoi(status)
 		if err != nil {
@@ -42,6 +54,27 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	os.Exit(m.Run())
+}
+
+// checkApp writes the type errors of the app that env, appenv's JSON,
+// describes to w, and says whether it has any.
+func checkApp(env io.Reader, w io.Writer) (found bool, err error) {
+	app, err := appenv.Read(env)
+	if err != nil {
+		return false, err
+	}
+	result, err := check.Check(context.Background(), check.Config{
+		AppDir: app.App, PkgDir: app.Packages, JSXImportSource: app.JSXImportSource, Locals: app.Locals, Plugins: app.Plugins, JSR: app.JSR,
+	})
+	if err != nil {
+		return false, err
+	}
+	for _, line := range result.Errors {
+		if _, err := fmt.Fprintln(w, line); err != nil {
+			return false, err
+		}
+	}
+	return len(result.Errors) > 0, nil
 }
 
 func TestRunUdonels(t *testing.T) {
