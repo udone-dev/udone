@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The errors that `udone dev`, `udone test` and `udone shot` print name the line and column of your source file, as `src/Counter.tsx:12:5`, not those of the code compiled from it, which were often past the file's end (#543, #469).
+- A prerendered page of an app that draws only if its element is empty, `if (!rootElement.innerHTML)`, as those made from TanStack Router's templates do, starts. It showed, but nothing on it worked.
 - `build` and `dev` of an app from udone 0.4 or older say that it needs its framework's plugin, such as `"react"`, in `udone.plugins`. They said nothing, and the page could stay blank.
 
 ## [v0.8.0] - 2026-12-25
