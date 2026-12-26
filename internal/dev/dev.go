@@ -5,6 +5,7 @@ package dev
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -78,6 +80,9 @@ type Options struct {
 	WalkCache, WalkKey string
 	// Tests, when not nil, make this the server of udone test.
 	Tests *Tests
+	// Sources, when not nil, finds the app's sources in what is served, for
+	// the errors its caller hears from the pages itself.
+	Sources *Sources
 }
 
 // Checked is what Options.Check found in the app.
@@ -88,6 +93,7 @@ type Checked struct {
 
 type server struct {
 	c       compiler
+	mapper  mapper             // c's, or nil if it has no source maps
 	sheets  *sheets            // nil without the tailwind plugin
 	dir     string             // the app on disk
 	site    string             // where a request's host names none
@@ -110,7 +116,10 @@ type server struct {
 	// itself and the patterns of files it names (reach.Module), as served
 	// last.
 	named sync.Map
-	globs sync.Map // module name to the patterns of its import.meta.glob calls
+	// scripts holds, by its URL's path and query, each module served last
+	// at it, as a script, for Sources.
+	scripts sync.Map
+	globs   sync.Map // module name to the patterns of its import.meta.glob calls
 	// warnedLinks holds each link of index.html to a file the page will not
 	// have (reach.MissingLinks) that dev has warned of, by what it said.
 	warnedLinks sync.Map
@@ -216,6 +225,11 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,
 	}
+	s.mapper, _ = o.Compiler.(mapper)
+	if o.Sources != nil {
+		o.Sources.server.Store(s)
+	}
+	s.clients.source = s.stack
 	workerCompiler := o.Compiler
 	if r, ok := workerCompiler.(jsx.Compiler); ok {
 		r.Refresh = false // registers components with a runtime only the page has
@@ -729,18 +743,27 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.note(name, code)
-	code = s.pointWorkers(name, code)
-	if s.tests == nil { // a test is not hot
-		code = hot.WithContext("/@udone/client", "/"+name, code)
-	} else {
-		var err error
-		if code, err = wrapWorkerPrelude(code, r.URL.Query()); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
+	_, code, err = s.finish(name, code, r.URL.Query())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
+	s.scripts.Store(scriptKey(name, r.URL.RawQuery), &script{sum: sha256.Sum256([]byte(code))})
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	_, _ = io.WriteString(w, code) // not actionable: the page has gone
+}
+
+// finish is code, the module at name readied by module, as the page that asks
+// for it with the query q gets it, and what that has before code's own, all
+// on the first line.
+func (s *server) finish(name, code string, q url.Values) (before, finished string, err error) {
+	code = s.pointWorkers(name, code)
+	if s.tests == nil { // a test is not hot
+		finished = hot.WithContext("/@udone/client", "/"+name, code)
+	} else if finished, err = wrapWorkerPrelude(code, q); err != nil {
+		return "", "", err
+	}
+	return strings.TrimSuffix(finished, code), finished, nil
 }
 
 // globbed notes the patterns of the import.meta.glob calls of the module at

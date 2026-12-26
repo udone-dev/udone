@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The errors that `udone dev`, `udone test` and `udone shot` print name the line and column of your source file, as `src/Counter.tsx:12:5`, not those of the code compiled from it, which were often past the file's end (#543, #469).
+
 ## [v0.8.0] - 2026-12-25
 
 Coming from 0.7.0:

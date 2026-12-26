@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/srcmap"
 	"github.com/foalk-inc/udone/internal/wasm"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
@@ -230,4 +232,27 @@ func TestHelper_CanceledContext(t *testing.T) {
 	_, err := h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
 
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// The code is Compile's, with where it comes from.
+func TestDevelopment_CompileMapped(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	h := wasmtest.Helper(t)
+	source := []byte("type P = {\n  a: string;\n};\n\nexport default function A(p: P) {\n  return <p>{p.a}</p>;\n}\n")
+	want, err := h.Compile(ctx, "A.tsx", source)
+	require.NoError(t, err)
+
+	mapped, err := h.Development("").CompileMapped(ctx, "A.tsx", source)
+
+	require.NoError(t, err)
+	code, m, err := srcmap.Detach(mapped)
+	require.NoError(t, err)
+	assert.Equal(t, want, code)
+	before, _, ok := strings.Cut(code, "p.a")
+	require.True(t, ok, code)
+	name, line, column, ok := m.Source(strings.Count(before, "\n")+1, len(before)-strings.LastIndex(before, "\n"))
+	assert.True(t, ok)
+	assert.Equal(t, "A.tsx", name)
+	assert.Equal(t, []int{6, 14}, []int{line, column})
 }

@@ -9,6 +9,7 @@ import (
 	"path"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/srcmap"
 )
 
 // Compiler compiles TSX, TS and JSX to browser JavaScript.
@@ -29,18 +30,33 @@ type Compiler struct {
 // Compile compiles source, named name in messages. The extension of name
 // says which language it is: .ts has no JSX and .jsx no types.
 func (c Compiler) Compile(ctx context.Context, name string, source []byte) (string, error) {
-	if err := ctx.Err(); err != nil {
+	code, _, err := c.compile(ctx, source, c.options(name))
+	return code, err
+}
+
+// CompileMapped is Compile whose output carries its source map (see srcmap).
+func (c Compiler) CompileMapped(ctx context.Context, name string, source []byte) (string, error) {
+	options := c.options(name)
+	options.Sourcemap = api.SourceMapExternal
+	code, m, err := c.compile(ctx, source, options)
+	if err != nil {
 		return "", err
 	}
-	options := c.options(name)
+	return srcmap.Attach(code, m), nil
+}
+
+func (c Compiler) compile(ctx context.Context, source []byte, options api.TransformOptions) (code string, m []byte, err error) {
+	if err := ctx.Err(); err != nil {
+		return "", nil, err
+	}
 	result := api.Transform(string(source), options)
 	if len(result.Errors) > 0 {
-		return "", errors.New(result.Errors[0].Text)
+		return "", nil, errors.New(result.Errors[0].Text)
 	}
 	if c.Refresh && !c.Production {
-		return withRefresh(string(result.Code)), nil
+		return withRefresh(string(result.Code)), result.Map, nil
 	}
-	return string(result.Code), nil
+	return string(result.Code), result.Map, nil
 }
 
 // options are the esbuild options that Compile compiles name with.
