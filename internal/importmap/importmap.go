@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"html"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -1128,15 +1127,6 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 		return nil, err
 	}
 	var mu sync.Mutex
-	for _, entry := range entries {
-		if _, err := os.Stat(entry); errors.Is(err, fs.ErrNotExist) {
-			name, ok := compat.Name(appDir, locals, entry)
-			if !ok {
-				name = entry
-			}
-			return nil, fmt.Errorf("the page loads /%s, which the app does not have: add the file, or fix the src of the script in index.html", name)
-		}
-	}
 	found := map[string]bool{}
 	native, isNative := c.(esbuildCompiler)
 	options := api.BuildOptions{

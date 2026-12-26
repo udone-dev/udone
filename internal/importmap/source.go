@@ -131,6 +131,9 @@ func SiteEntries(appDir, name string) ([]string, error) {
 	}
 	for i, entry := range entries {
 		entries[i] = filepath.Join(appDir, filepath.FromSlash(entry))
+		if _, err := os.Stat(entries[i]); errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("the page loads /%s, which the app does not have: add the file, or fix the src of the script in %s", entry, file)
+		}
 	}
 	return entries, nil
 }
