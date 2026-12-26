@@ -108,7 +108,7 @@ done
 
 # The images: that they serve the page and the API, and their size.
 for tool in "${tools[@]}"; do
-  docker build -q -t "$name-$tool" "$work/$tool/first"
+  docker buildx build --builder "$name" --load --quiet -t "$name-$tool" "$work/$tool/first"
   docker run -d --name "$name-server" -p 127.0.0.1:8080:8080 "$name-$tool"
   curl --silent --show-error --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/api/books/2 | grep Frankenstein
   curl --silent --show-error --fail http://127.0.0.1:8080/books/2 | grep '<div id="root"></div>'
