@@ -33,7 +33,8 @@ image() { grep -o 'ghcr\.io[^ ]*' "$docs/$1"; }
 docker build -f docker/Dockerfile -t "$(image go.Dockerfile)" "$dist"
 docker build -f docker/chromium.Dockerfile -t "$(image web.Dockerfile)" "$dist"
 for name in go.Dockerfile web.Dockerfile; do
-  docker run --rm --entrypoint sh "$(image "$name")" -c 'udone new -template solid /app && udone build /app && test -f /app/dist/index.html'
+  docker run --rm --entrypoint sh "$(image "$name")" -c 'udone new -template solid /app && udone build /app && test -f /app/dist/index.html' 2>&1 | tee "$work/log"
+  ! grep -q 'downloading chrome' "$work/log" || { echo "::error::$name downloads a browser, though it has one or cannot start one"; exit 1; }
 done
 
 cp -r examples/react "$work/web"

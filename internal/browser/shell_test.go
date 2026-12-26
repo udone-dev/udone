@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -20,10 +21,12 @@ import (
 func TestShellPlatform(t *testing.T) {
 	tests := map[string]struct {
 		goos, goarch string
+		files        []string
 		want         string
 		wantErr      string
 	}{
-		"linux":            {goos: "linux", goarch: "amd64", want: "linux64"},
+		"linux":            {goos: "linux", goarch: "amd64", files: []string{linuxLoader}, want: "linux64"},
+		"alpine":           {goos: "linux", goarch: "amd64", wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
 		"mac on ARM":       {goos: "darwin", goarch: "arm64", want: "mac-arm64"},
 		"mac on Intel":     {goos: "darwin", goarch: "amd64", want: "mac-x64"},
 		"windows":          {goos: "windows", goarch: "amd64", want: "win64"},
@@ -33,7 +36,7 @@ func TestShellPlatform(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := shellPlatform(tt.goos, tt.goarch)
+			got, err := shellPlatform(tt.goos, tt.goarch, func(name string) bool { return slices.Contains(tt.files, name) })
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)

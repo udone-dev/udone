@@ -37,14 +37,20 @@ var shellSHA256 = map[string]string{
 	"win64":     "634e2d077112b1e86f8cdea50aaecd6c47e53c247009fe9c200c54aa281f2ea2",
 }
 
+// linuxLoader is what starts chrome-headless-shell on Linux: a system that
+// lacks it, as Alpine does, whose C library is musl, cannot run it.
+const linuxLoader = "/lib64/ld-linux-x86-64.so.2"
+
 // ErrNoBuild is the error of Launch on a platform chrome-headless-shell has
 // no build for.
 var ErrNoBuild = errors.New("chrome-headless-shell has no build for this platform")
 
 // shellPlatform is Chrome for Testing's name of the platform that runs on
-// goos and goarch.
-func shellPlatform(goos, goarch string) (string, error) {
+// goos and goarch. exists reports whether the system has a file.
+func shellPlatform(goos, goarch string, exists func(string) bool) (string, error) {
 	switch {
+	case goos == "linux" && goarch == "amd64" && !exists(linuxLoader):
+		return "", fmt.Errorf("%w, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild)
 	case goos == "linux" && goarch == "amd64":
 		return "linux64", nil
 	case goos == "darwin" && goarch == "arm64":
