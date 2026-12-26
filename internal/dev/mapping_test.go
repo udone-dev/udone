@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -96,6 +97,11 @@ func TestMapping_Refresh_NoRuntime(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, updated)
 	assert.Contains(t, logged.String(), "no runtime plugin on")
+
+	_, err = m.refresh(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(logged.String(), "no runtime plugin on"), "it is said once, not at every edit")
 }
 
 func TestMapping_Refresh_NewImport(t *testing.T) {

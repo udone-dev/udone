@@ -39,6 +39,9 @@ type mapping struct {
 	// walks keeps the walk at the start of dev, which the page waits for. A
 	// walk after an edit is neither kept nor taken from it.
 	walks walkCache
+	// warned is whether the app was told that it has no runtime plugin: once,
+	// not at every edit. With refreshMu held.
+	warned bool
 
 	mu        sync.Mutex
 	refreshMu sync.Mutex
@@ -399,7 +402,8 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 			}
 		}
 	}()
-	if w := importmap.RuntimeWarning(m.declared.Udone.Plugins, app.Imports); w != "" {
+	if w := importmap.RuntimeWarning(m.declared.Udone.Plugins, app.Imports); w != "" && !m.warned {
+		m.warned = true
 		m.log.Warn(w)
 	}
 	var missing []string
