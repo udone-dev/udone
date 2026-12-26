@@ -1,0 +1,26 @@
+{
+  "private": true,
+  "udone": {
+    "plugins": [
+      "commonjs",
+      "react",
+      "react-refresh",
+      "vite-env"
+    ],
+    "experiments": [
+      "prerender"
+    ],
+    "prerender": [
+      "/404"
+    ]
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-refresh": "^0.19.0"
+  }
+}
