@@ -11,6 +11,7 @@ import { startDev } from "/@udone-host/host.js";
 const dev = await startDev(files, console.error); // { "package.json": Uint8Array, … }
 document.querySelector("iframe").src = "/news/";
 dev.write("src/content/news/a.md", bytes); // null removes it
+dev.stop(); // before another app
 ```
 
 The page has to be below `/@udone-host/`, on an origin of its own: the app's

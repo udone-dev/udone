@@ -5,7 +5,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -64,18 +63,29 @@ func serve(ctx context.Context, host js.Value) error {
 	if err != nil {
 		return err
 	}
-	host.Call("listening", js.FuncOf(requests(ctx, ln.Addr())))
+	get := getter(ln.Addr())
+	go func() {
+		// Answered once Serve has read the app; if it cannot, main tells why.
+		if _, _, err := get(ctx, "/@udone/client", ""); err == nil {
+			host.Call("ready", js.FuncOf(func(_ js.Value, args []js.Value) any {
+				go answer(ctx, get, args[0].String(), args[1].String(), args[2])
+				return nil
+			}))
+		}
+	}()
 	return dev.Serve(ctx, ln, dev.Options{
-		Compiler: compiler, Production: noRecord{}, AppDir: app,
-		LockID: importmap.LockID(lock), Packages: packages, Declared: declared,
+		Compiler: compiler, Production: noPackages{}, Fetcher: noPackages{}, AppDir: app,
+		CacheDir: "/cache", // which is not there, nor needed but to make a record
+		LockID:   importmap.LockID(lock), Packages: packages, Declared: declared,
 		CDN: "https://cdn.jsdelivr.net/npm/", Log: log, Out: os.Stdout,
 		Updates: func(message []byte) { host.Call("update", string(message)) },
 	})
 }
 
-// requests is the function that JS calls with a path and a function for the
-// answer: its status, its headers as pairs, and its body.
-func requests(ctx context.Context, addr net.Addr) func(js.Value, []js.Value) any {
+type getFunc func(ctx context.Context, target, byteRange string) (*http.Response, []byte, error)
+
+// getter asks the server at addr for a path, or a range of its file.
+func getter(addr net.Addr) getFunc {
 	var dialer net.Dialer
 	client := &http.Client{
 		// Without a dialer of its own, the client uses the browser's fetch.
@@ -84,36 +94,38 @@ func requests(ctx context.Context, addr net.Addr) func(js.Value, []js.Value) any
 		}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	get := func(target string) (*http.Response, []byte, error) {
+	return func(ctx context.Context, target, byteRange string) (*http.Response, []byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr.String()+target, nil)
 		if err != nil {
 			return nil, nil, err
+		}
+		if byteRange != "" {
+			req.Header.Set("Range", byteRange)
 		}
 		res, err := client.Do(req)
 		if err != nil {
 			return nil, nil, err
 		}
 		body, err := io.ReadAll(res.Body)
-		return res, body, cmp.Or(err, res.Body.Close())
+		return res, body, errors.Join(err, res.Body.Close())
 	}
-	return func(_ js.Value, args []js.Value) any {
-		target, answer := args[0].String(), args[1]
-		go func() {
-			res, body, err := get(target)
-			if err != nil {
-				answer.Invoke(http.StatusBadGateway, []any{}, err.Error())
-				return
-			}
-			headers := []any{}
-			for name, values := range res.Header {
-				headers = append(headers, []any{name, strings.Join(values, ", ")})
-			}
-			content := js.Global().Get("Uint8Array").New(len(body))
-			js.CopyBytesToJS(content, body)
-			answer.Invoke(res.StatusCode, headers, content)
-		}()
-		return nil
+}
+
+// answer calls the function of JS with the answer to a request: its status, its
+// headers as pairs, and its body.
+func answer(ctx context.Context, get getFunc, target, byteRange string, tell js.Value) {
+	res, body, err := get(ctx, target, byteRange)
+	if err != nil {
+		tell.Invoke(http.StatusBadGateway, []any{}, err.Error())
+		return
 	}
+	headers := []any{}
+	for name, values := range res.Header {
+		headers = append(headers, []any{name, strings.Join(values, ", ")})
+	}
+	content := js.Global().Get("Uint8Array").New(len(body))
+	js.CopyBytesToJS(content, body)
+	tell.Invoke(res.StatusCode, headers, content)
 }
 
 type compiler interface {
@@ -151,10 +163,12 @@ func (s solid) Compile(ctx context.Context, name string, source []byte) (string,
 	return jsx.Compiler{}.Compile(ctx, name, source)
 }
 
-// noRecord stands for the production compiler, which only a new
-// js.importmap.json needs.
-type noRecord struct{}
+// noPackages refuses what a new js.importmap.json needs: the packages, and the
+// production compiler.
+type noPackages struct{}
 
-func (noRecord) Compile(context.Context, string, []byte) (string, error) {
-	return "", errors.New("js.importmap.json does not cover the app: run udone tidy")
-}
+var errNoPackages = errors.New("js.importmap.json does not cover what the app imports: run udone tidy")
+
+func (noPackages) Fetch(context.Context, string, string, []npm.Package) error { return errNoPackages }
+
+func (noPackages) Compile(context.Context, string, []byte) (string, error) { return "", errNoPackages }

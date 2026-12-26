@@ -19,6 +19,7 @@ export class Files {
   #nodes = new Map([["/", { modified: 0 }]]); // by absolute path; a directory has no content
   #open = new Map();
   #inodes = 0;
+  #modified = 0;
   #lastDescriptor = 2; // after stdin, stdout and stderr
 
   /** Writes a file, or removes it if content is null. */
@@ -27,7 +28,8 @@ export class Files {
       this.#nodes.delete(path);
       return;
     }
-    const modified = Date.now();
+    // Later each time: udone dev tells a change by it.
+    const modified = (this.#modified = Math.max(Date.now(), this.#modified + 1));
     for (let i = path.indexOf("/", 1); i > 0; i = path.indexOf("/", i + 1)) {
       const directory = path.slice(0, i);
       if (!this.#nodes.has(directory)) this.#nodes.set(directory, { inode: ++this.#inodes, modified });
