@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - More errors say where they are and what to do next: `udone dev` names the file and line that import a package missing from `package.json`, a syntax error has its line, a JSON import without `with { type: "json" }` says so in `dev` and `build` too, and a missing `package.json` or `index.html`, a broken `js.lock`, a taken port, no network, a module of Node.js, a `.scss` file and an import with `?react` say what to do (#543).
+### Fixed
+
+- `build` and `dev` of an app from udone 0.4 or older say that it needs its framework's plugin, such as `"react"`, in `udone.plugins`. They said nothing, and the page could stay blank.
 
 ## [v0.8.0] - 2026-12-25
 

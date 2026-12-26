@@ -2,6 +2,7 @@ package importmap
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -105,6 +106,23 @@ func RuntimeOf(specifier string) string {
 	for _, r := range runtimes {
 		if r.imports.MatchString(specifier) {
 			return r.name
+		}
+	}
+	return ""
+}
+
+// RuntimeWarning is a warning for an app that imports a framework with no
+// runtime plugin on, or empty: tidy refuses one, but dev and build take the
+// record that udone 0.4.0 or older wrote, from before the runtimes were
+// plugins. It is no error, as an app whose modules each import React works.
+// imports are the package specifiers the app's modules import.
+func RuntimeWarning(plugins []string, imports map[string]bool) string {
+	if slices.ContainsFunc(runtimes, func(r runtimePlugin) bool { return slices.Contains(plugins, r.name) }) {
+		return ""
+	}
+	for _, specifier := range slices.Sorted(maps.Keys(imports)) {
+		if r := RuntimeOf(specifier); r != "" {
+			return fmt.Sprintf("the app imports %q with no runtime plugin on, so its JSX is not compiled for %s and may fail in the browser; add %q to udone.plugins in package.json and run udone tidy", specifier, r, r)
 		}
 	}
 	return ""
