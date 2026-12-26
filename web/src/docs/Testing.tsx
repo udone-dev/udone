@@ -161,7 +161,7 @@ export default function Testing() {
         has none to download, so do this:
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
-      <p data-since="0.9.0">
+      <p data-since="0.8.1">
         Or let udone start it: set <code>UDONE_BROWSER</code> to its full path, as{" "}
         <code>/usr/bin/chromium</code>.
       </p>

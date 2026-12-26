@@ -150,7 +150,7 @@ export default function Prerendering() {
           <strong>There are no prerendered pages.</strong> Linux on ARM has no such browser, nor
           does the Docker image. Set <code>UDONE_BROWSER</code> to the DevTools address of a
           Chromium of your own.
-          <span data-since="0.9.0">
+          <span data-since="0.8.1">
             {" "}
             It can also be the full path of one you installed. In Docker, use the image whose tag ends
             in <code>-chromium</code>.

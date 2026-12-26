@@ -33,7 +33,7 @@ curl --silent --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.
 for image in node:26-alpine golang:1.26-alpine; do
   docker buildx imagetools create -t "localhost:5000/library/$image" "docker.io/library/$image"
 done
-for image in 0.9:Dockerfile 0.9-chromium:chromium.Dockerfile; do
+for image in 0.8:Dockerfile 0.8-chromium:chromium.Dockerfile; do
   tag=localhost:5000/udone-dev/udone:${image%%:*}
   docker build -f "docker/${image#*:}" -t "$tag" "$dist"
   docker push "$tag"

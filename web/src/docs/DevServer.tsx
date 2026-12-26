@@ -65,7 +65,7 @@ export default function DevServer() {
         A file that does not compile shows its error over the page. Errors while the app runs,
         and what it gives <code>console.error</code>, appear in the terminal, so you, or a coding
         agent, can see them without opening the browser's console.
-        <span data-since="0.9.0">
+        <span data-since="0.8.1">
           {" "}
           Each names the line of your source file. So do the errors that <code>udone test</code> and{" "}
           <code>udone shot</code> print.

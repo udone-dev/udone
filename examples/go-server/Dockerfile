@@ -1,4 +1,4 @@
-FROM ghcr.io/udone-dev/udone:0.9-chromium AS web
+FROM ghcr.io/udone-dev/udone:0.8-chromium AS web
 WORKDIR /app
 COPY web .
 RUN --mount=type=cache,target=/root/.cache/udone udone build

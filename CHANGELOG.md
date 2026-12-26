@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.1] - 2026-12-26
+
+**Update if you use 0.8.0 with React.** Pages of some apps, such as those made from TanStack Router's templates, showed but did not react to clicks. They work now, and so does adding packages like `recharts`, which `udone tidy` could not resolve. Run `udone upgrade`, then `udone build`. Your app needs no change.
+
+Also new:
+
+- Errors name the line in your source file, and more of them say what to do next.
+- Moving from Vite keeps the versions of your packages.
+- A Docker image with a browser, `ghcr.io/udone-dev/udone:0.8-chromium`, builds pages that show before their JavaScript. For a start, copy the [Go server with a React page](https://github.com/udone-dev/udone/tree/v0.8.1/examples/go-server).
+
 ### Added
 
 - The first `udone tidy` in an app that has no `js.lock` takes the versions in its `package-lock.json` or `pnpm-lock.yaml`, where they fit, so that moving from Vite does not upgrade every package.
