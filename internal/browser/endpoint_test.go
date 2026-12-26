@@ -32,7 +32,7 @@ func TestParseEndpoint(t *testing.T) {
 		"a path":         {value: "/usr/bin/chromium", wantErr: `the scheme "" is neither ws nor http`},
 		"no host":        {value: "http:///json", wantErr: "no host"},
 		"another scheme": {value: "ftp://host:21", wantErr: `the scheme "ftp" is neither ws nor http`},
-		"not a URL":      {value: "http://[::1", wantErr: "UDONE_BROWSER=http://[::1 is not a DevTools endpoint"},
+		"not a URL":      {value: "http://[::1", wantErr: "UDONE_BROWSER=http://[::1 is neither the full path of a browser nor a DevTools endpoint"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

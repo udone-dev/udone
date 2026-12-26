@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - More errors say where they are and what to do next: `udone dev` names the file and line that import a package missing from `package.json`, a syntax error has its line, a JSON import without `with { type: "json" }` says so in `dev` and `build` too, and a missing `package.json` or `index.html`, a broken `js.lock`, a taken port, no network, a module of Node.js, a `.scss` file and an import with `?react` say what to do (#543).
+### Added
+
+- A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
+- `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
 
 ## [v0.8.0] - 2026-12-25
 

@@ -1135,8 +1135,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	return nil
 }
 
-// browserOptions are the browser of command: the Chromium whose DevTools
-// endpoint UDONE_BROWSER names, or chrome-headless-shell, kept in cacheDir.
+// browserOptions are the browser of command: the Chromium that UDONE_BROWSER
+// names, by its full path or its DevTools endpoint, or chrome-headless-shell,
+// kept in cacheDir.
 // What the user should know of it goes to stderr.
 func browserOptions(command, cacheDir string) (browser.Options, error) {
 	o := browser.Options{
@@ -1145,7 +1146,9 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 			fmt.Fprintf(os.Stderr, "udone "+command+": "+format+"\n", args...)
 		},
 	}
-	if value := os.Getenv("UDONE_BROWSER"); value != "" {
+	if value := os.Getenv("UDONE_BROWSER"); filepath.IsAbs(value) {
+		o.Program = value
+	} else if value != "" {
 		endpoint, err := browser.ParseEndpoint(value)
 		if err != nil {
 			return browser.Options{}, err
@@ -1161,7 +1164,7 @@ const prerenderWarning = "udone.prerender in package.json is no longer needed, a
 // prerenderPages renders the pages of the site app built into outDir, as cfg
 // says, into their HTML.
 func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string) error {
-	// A UDONE_BROWSER that is no endpoint is only warned of: prerendering
+	// A UDONE_BROWSER that names no browser is only warned of: prerendering
 	// never fails the build.
 	b, noBrowser := browserOptions("build", cacheDir)
 	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b, NoBrowser: noBrowser}
