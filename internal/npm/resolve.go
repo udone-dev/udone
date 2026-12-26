@@ -205,7 +205,13 @@ type resolving struct {
 	// peersLast leaves peers out of the choice of a version that others ask
 	// for: they are only warned of.
 	peersLast bool
-	missing   []wanted // the spared asks of the last walk that no version satisfies
+	// held is the newest version to take of a name, of those stepBack moved to
+	// an older one.
+	held map[string]release
+	// moved are the names whose locked versions leave no version of another, so
+	// that they are chosen as if not locked.
+	moved   map[string]bool
+	missing []wanted // the spared asks of the last walk that no version satisfies
 }
 
 // pin is a version that js.lock has, the hash of its archive there, and the
@@ -229,24 +235,120 @@ type choice struct {
 // in a circle.
 const maxWalks = 50
 
-// run resolves roots. A peer may rule out the version that brought it, so
-// that it goes, and the version comes back: walks that do not settle are
-// taken again with the peers last.
+// maxStepsBack bounds the other versions tried. Each settles one conflict.
+const maxStepsBack = 50
+
+// run resolves roots. When the versions chosen ask for what no single version
+// satisfies, others may not: the newest of those that are locked, or else an
+// older one.
 func (r *resolving) run(ctx context.Context, roots []wanted) (map[string]*choice, error) {
+	for steps := 0; ; steps++ {
+		chosen, asked, err := r.settle(ctx, roots)
+		if err != nil {
+			return nil, err
+		}
+		names := conflicting(chosen)
+		if len(names) == 0 {
+			return chosen, nil
+		}
+		if r.move(names, asked) {
+			continue
+		}
+		if steps == maxStepsBack || !slices.ContainsFunc(names, func(name string) bool { return r.stepBack(name, asked) }) {
+			return nil, conflicts(names, asked)
+		}
+	}
+}
+
+// move lets names, and the packages that ask for them, leave their locked
+// versions, and reports whether any of them had one to leave.
+func (r *resolving) move(names []string, asked map[string][]wanted) bool {
+	had := false
+	leave := func(name string) {
+		if r.pinned[name].version == "" || r.moved[name] {
+			return
+		}
+		if r.moved == nil {
+			r.moved = map[string]bool{}
+		}
+		r.moved[name], had = true, true
+	}
+	for _, name := range names {
+		leave(name)
+		for _, a := range asked[name] {
+			if by, _, ok := splitNameAt(a.by); ok && !a.soft() {
+				leave(by)
+			}
+		}
+	}
+	return had
+}
+
+// stepBack holds one of the packages that ask for name to its newest version
+// that leaves a version of name for all, and reports whether there is one: a
+// package that only packages ask for, or else one that package.json does.
+func (r *resolving) stepBack(name string, asked map[string][]wanted) bool {
+	needed := slices.DeleteFunc(slices.Clone(asked[name]), wanted.soft)
+	inManifest := func(a wanted) bool { return a.by == byManifest }
+	for _, direct := range []bool{false, true} {
+		for i, a := range needed {
+			by, at, _ := splitNameAt(a.by)
+			asks := slices.DeleteFunc(slices.Clone(asked[by]), wanted.soft)
+			current, ok := parseRelease(at)
+			if inManifest(a) || !ok || slices.ContainsFunc(asks, inManifest) != direct {
+				continue
+			}
+			others := slices.Delete(slices.Clone(needed), i, i+1)
+			d := r.documents[by]
+			older, ok := r.newest(d, func(version string) bool {
+				v, ok := parseRelease(version)
+				if !ok || v.compare(current) >= 0 || slices.ContainsFunc(asks, func(a wanted) bool { return !r.takes(d, a, version) }) {
+					return false
+				}
+				edges, err := d.Versions[version].edges(by, version)
+				if err != nil {
+					return false
+				}
+				all := slices.Clone(others)
+				for _, e := range edges {
+					if e.ask.name == name && !e.ask.soft() {
+						all = append(all, e.ask)
+					}
+				}
+				_, ok = r.best(name, r.documents[name], all)
+				return ok || len(all) == 0
+			})
+			if !ok {
+				continue
+			}
+			if r.held == nil {
+				r.held = map[string]release{}
+			}
+			r.held[by], _ = parseRelease(older)
+			return true
+		}
+	}
+	return false
+}
+
+// settle walks roots until the versions chosen ask for nothing else. A peer
+// may rule out the version that brought it, so that it goes, and the version
+// comes back: walks that do not settle are taken again with the peers last.
+func (r *resolving) settle(ctx context.Context, roots []wanted) (map[string]*choice, map[string][]wanted, error) {
 	for _, r.peersLast = range []bool{false, true} {
 		asked := map[string][]wanted{}
 		for range maxWalks {
 			chosen, next, err := r.walk(ctx, roots, asked)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if maps.EqualFunc(asked, next, func(a, b []wanted) bool { return slices.EqualFunc(a, b, sameAsk) }) {
-				return chosen, conflicts(chosen, asked)
+				return chosen, asked, nil
 			}
 			asked = next
 		}
 	}
-	return nil, errors.New("no set of versions settles: each choice asks for another; pin one of the packages in package.json")
+	return nil, nil, errors.New("no set of versions settles: each choice asks for another; pin one of the packages in package.json")
 }
 
 func sameAsk(a, b wanted) bool {
@@ -441,10 +543,14 @@ func (r *resolving) best(name string, d *document, asks []wanted) (string, bool)
 	if len(asks) == 0 {
 		return "", false
 	}
+	held, isHeld := r.held[name]
 	all := func(version string) bool {
+		if v, ok := parseRelease(version); isHeld && (!ok || v.compare(held) > 0) {
+			return false
+		}
 		return d.Versions[version] != nil && !slices.ContainsFunc(asks, func(a wanted) bool { return !r.takes(d, a, version) })
 	}
-	if pinned := r.pinned[name].version; pinned != "" && all(pinned) {
+	if pinned := r.pinned[name].version; pinned != "" && !r.moved[name] && all(pinned) {
 		return pinned, true
 	}
 	if latest := d.Tags["latest"]; all(latest) && r.old(d, latest) {
@@ -501,15 +607,23 @@ func (r *resolving) old(d *document, version string) bool {
 	return err != nil || !published.After(r.before)
 }
 
-// conflicts is the error for the names that no single version satisfies, with
-// who asks for what. A soft ask is none, nor is a package of types.
-func conflicts(chosen map[string]*choice, asked map[string][]wanted) error {
-	var errs []error
+// conflicting lists, sorted, the names that no single version satisfies all
+// asks of. A soft ask is no conflict, nor is a package of types.
+func conflicting(chosen map[string]*choice) []string {
+	var names []string
 	for _, name := range slices.Sorted(maps.Keys(chosen)) {
 		hard := slices.ContainsFunc(chosen[name].refused, func(a wanted) bool { return !a.soft() })
-		if !hard || types(Package{Name: name}) {
-			continue
+		if hard && !types(Package{Name: name}) {
+			names = append(names, name)
 		}
+	}
+	return names
+}
+
+// conflicts is the error for the names of conflicting, with who asks for what.
+func conflicts(names []string, asked map[string][]wanted) error {
+	var errs []error
+	for _, name := range names {
 		var by []string
 		for _, a := range asked[name] {
 			if !a.soft() {
