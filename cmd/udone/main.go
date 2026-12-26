@@ -714,6 +714,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if cfg.update {
 		locked = nil
 	}
+	otherLock := "" // the lock of npm or pnpm that tidy takes the versions of
+	if cfg.command == "tidy" && !cfg.update && locked == nil {
+		if locked, otherLock, err = npm.OtherLock(appDir); err != nil {
+			return err
+		}
+	}
 	declared, err := npm.ParseManifest(content)
 	if err != nil {
 		return err
@@ -794,17 +800,26 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 	}
 	var added, removed, turnedOn []string // what tidy changed in package.json
+	tools, err := declared.NotLocked(oldLock)
+	if err != nil {
+		return err
+	}
+	leftOut, err := tidy.Unused(appDir, declared.Udone.Plugins, tools)
+	if err != nil {
+		return err
+	}
 	if cfg.command == "tidy" {
-		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked)
+		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked, tools)
 		if err != nil {
 			return err
 		}
 		content, locked = result.Manifest, result.Lock
-		added, removed, turnedOn = result.Added, result.Removed, result.TurnedOn
+		added, removed, turnedOn, leftOut = result.Added, result.Removed, result.TurnedOn, result.LeftOut
 		if declared, err = npm.ParseManifest(content); err != nil {
 			return err
 		}
 	}
+	declared = declared.Without(leftOut)
 	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
@@ -1110,8 +1125,14 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	for _, name := range turnedOn {
 		fmt.Printf("turned on the %s plugin\n", name)
 	}
+	if otherLock != "" {
+		fmt.Printf("took the versions in %s that fit; delete it once done with Vite\n", otherLock)
+	}
 	if tools := declared.ViteTools(); len(tools) > 0 {
 		fmt.Printf("left out Vite's %s; remove them from package.json once done with Vite\n", strings.Join(tools, ", "))
+	}
+	if len(leftOut) > 0 {
+		fmt.Printf("left out %s: nothing in src uses them\n", strings.Join(leftOut, ", "))
 	}
 	for _, field := range declared.Gone() {
 		fmt.Printf("udone no longer reads %s in package.json; remove it\n", field)

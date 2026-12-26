@@ -212,6 +212,48 @@ func CheckJSRNames(jsr map[string]string, packages []Package) error {
 	return nil
 }
 
+// NotLocked lists, sorted, the devDependencies of a registry that lock, which
+// may be nil, has under no range, but for Vite's, which it never has. tidy
+// leaves them out if nothing in src uses them, as a linter.
+func (m Manifest) NotLocked(lock []byte) ([]string, error) {
+	var file lockFile
+	if lock != nil {
+		if err := json.Unmarshal(lock, &file); err != nil {
+			return nil, fmt.Errorf("js.lock: %w", err)
+		}
+	}
+	locked := map[string]bool{}
+	for key := range file.Specifiers {
+		if name, _, ok := splitNameAt(strings.TrimPrefix(key, "npm:")); ok {
+			locked[name] = true
+		}
+	}
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(m.DevDependencies)) {
+		declared := m.DevDependencies[name]
+		if _, ok := m.Dependencies[name]; ok || IsViteTool(name) || localpkg.Local(declared) || strings.HasPrefix(declared, "git:") {
+			continue
+		}
+		published := name
+		if _, ok := jsrRange(declared); ok {
+			published = jsrName(name)
+		}
+		if !locked[published] {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// Without returns m without the devDependencies names.
+func (m Manifest) Without(names []string) Manifest {
+	m.DevDependencies = maps.Clone(m.DevDependencies)
+	for _, name := range names {
+		delete(m.DevDependencies, name)
+	}
+	return m
+}
+
 // ViteTools lists, sorted, the dependencies that are Vite's own, such as
 // vite, @vitejs/plugin-react, vite-plugin-solid and @tailwindcss/vite. They
 // run in Node to build the app, which udone does instead, so udone does not
