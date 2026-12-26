@@ -399,6 +399,9 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 			}
 		}
 	}()
+	if w := importmap.RuntimeWarning(m.declared.Udone.Plugins, app.Imports); w != "" {
+		m.log.Warn(w)
+	}
 	var missing []string
 	for specifier := range app.Imports {
 		if _, ok := cur.Imports[specifier]; !ok {

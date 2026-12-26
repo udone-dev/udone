@@ -1,6 +1,7 @@
 package dev
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha512"
 	"encoding/base64"
@@ -78,6 +79,23 @@ func TestMapping_Refresh_Covered(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, updated)
 	assert.EqualValues(t, 1, downloads.Load(), "a covered app needs no packages")
+}
+
+// A record of udone 0.4.0 or older covers an app that has no runtime plugin,
+// which tidy would refuse: dev says what it needs.
+func TestMapping_Refresh_NoRuntime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	m, _ := testMapping(t, `import { useState } from "react"; console.log(useState);`)
+	m.made.Imports = map[string]string{"react": "react@19.0.0/index.js"}
+	var logged bytes.Buffer
+	m.log = slog.New(slog.NewTextHandler(&logged, nil))
+
+	updated, err := m.refresh(ctx)
+
+	require.NoError(t, err)
+	assert.False(t, updated)
+	assert.Contains(t, logged.String(), "no runtime plugin on")
 }
 
 func TestMapping_Refresh_NewImport(t *testing.T) {
