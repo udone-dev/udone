@@ -655,9 +655,9 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		return nil
 	}
 	// The chunks first, for the page's file exports what they import of
-	// its linked modules. A linked module that a chunk imports other than
-	// by name, as by a namespace import, takes a stub after all, and the
-	// chunks are built again.
+	// its linked modules. A linked module that a chunk imports in a way
+	// linkedImports does not read takes a stub after all, and the chunks
+	// are built again.
 	for {
 		for file := 1; file < len(codes); file++ {
 			if err := build(file); err != nil {
