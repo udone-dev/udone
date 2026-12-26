@@ -72,9 +72,12 @@ type styleCompiler interface {
 // and which the output has as index.html: see reach.Site. The output of a
 // site of several holds the packages it reaches, not all of the record.
 //
+// With metafile, not "", it writes there esbuild's metafile of the app's
+// scripts, for its bundle analyzer: see bundled.metafile.
+//
 // It returns what the user should know of the build that did not stop it,
 // and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string) (warnings, leftOut []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string, metafile string) (warnings, leftOut []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -189,6 +192,11 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	outDir = compat.Real(givenOut)
 	if err := scripts.write(outDir); err != nil {
 		return nil, nil, err
+	}
+	if metafile != "" {
+		if err := scripts.writeMetafile(metafile); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := hosted.write(outDir); err != nil {
 		return nil, nil, err

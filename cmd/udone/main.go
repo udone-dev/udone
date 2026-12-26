@@ -186,7 +186,7 @@ var commands = []string{"new", "dev", "build", "check", "test", "shot", "env", "
 
 type config struct {
 	command, app, cache, cdn, addr, out, template          string
-	baseline, run, base                                    string
+	baseline, run, base, metafile                          string
 	page                                                   string // the page of one site, as docs.index.html; "" for every site's
 	minAge, timeout                                        time.Duration
 	parallel                                               int
@@ -413,6 +413,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "build":
 		own.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist, and DIR/docs.dist for docs.index.html)")
 		own.StringVar(&cfg.base, "base", "/", "the path the output is served at, as /app/; ./ writes URLs relative to index.html")
+		own.StringVar(&cfg.metafile, "metafile", "", "also write esbuild's metafile of the app's scripts to this `file`, outside the output, for esbuild's bundle analyzer: the bytes each module takes in each file")
 	case "new":
 		own.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
 	}
@@ -620,6 +621,9 @@ func (cfg config) sites(appDir string) ([]string, error) {
 	}
 	if len(names) > 1 && cfg.out != "" {
 		return nil, fmt.Errorf("-out takes the output of one page, and the app has %d: name one, as udone build -out DIR %s", len(names), site.Page(names[1]))
+	}
+	if len(names) > 1 && cfg.metafile != "" {
+		return nil, fmt.Errorf("-metafile takes the scripts of one page, and the app has %d: name one, as udone build -metafile FILE %s", len(names), site.Page(names[1]))
 	}
 	if len(names) == 0 {
 		names = []string{""} // Build says that index.html is missing
@@ -950,7 +954,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR())
+			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR(), cfg.metafile)
 			if err != nil {
 				return err
 			}

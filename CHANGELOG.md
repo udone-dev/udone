@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `udone build -metafile meta.json` also writes esbuild's metafile of the app's scripts, which esbuild's bundle analyzer (esbuild.github.io/analyze) reads: which of your modules each file the page loads holds, and how many bytes each takes, to find what makes a page heavy. Each file is named as written, as `src/index.1a2b3c4d.js`. Packages, which `build` writes as files of their own, and workers are not in it.
+
 ## [v0.8.1] - 2026-12-26
 
 **Update if you use 0.8.0 with React.** Pages of some apps, such as those made from TanStack Router's templates, showed but did not react to clicks. They work now, and so does adding packages like `recharts`, which `udone tidy` could not resolve. Run `udone upgrade`, then `udone build`. Your app needs no change.

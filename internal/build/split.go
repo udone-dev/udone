@@ -599,6 +599,7 @@ func chunkPackages(plan *splitPlan, codes []string) map[int][]string {
 // with a placer.
 func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.BuildOptions, plugin func(placer) api.Plugin, workers *workerBuilds, appDir string) error {
 	codes := make([]string, len(plan.chunks)+1)
+	metas := make([]string, len(codes))
 	for file := range codes {
 		out := plan.page
 		if file > 0 {
@@ -615,6 +616,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 			return fmt.Errorf("bundling a part of the app made %d files, not one", len(result.OutputFiles))
 		}
 		codes[file] = string(result.OutputFiles[0].Contents)
+		metas[file] = result.Metafile
 	}
 	packages := chunkPackages(plan, codes)
 	finish := func(code, out string) (string, error) {
@@ -653,6 +655,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 	}
 	made.script = contentName(plan.page, code)
 	made.files[made.script] = code
+	made.metas[made.script] = metas[0]
 	// The page's <script> loads the same file, by the same URL (see
 	// copier.page), so the browser runs it once.
 	made.chunks = map[string]string{plan.specifier(0): made.script}
@@ -663,6 +666,7 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 		}
 		file := contentName(name, code)
 		made.files[file] = code
+		made.metas[file] = metas[i+1]
 		made.chunks[plan.specifier(i+1)] = file
 	}
 	made.addWorkers(workers)

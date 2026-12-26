@@ -227,6 +227,13 @@ const flagGroups: readonly FlagGroup[] = [
           "The path the output is served at, which the page's URLs start with, as /app/; ./ writes them relative to index.html. Default: /. See Deploying.",
         since: "0.7.0",
       },
+      {
+        name: "-metafile",
+        value: "file",
+        body:
+          "Also write esbuild's metafile of the app's scripts to file, for esbuild's bundle analyzer (esbuild.github.io/analyze): which modules each file the page loads holds, and how many bytes each takes. Packages, which build writes as files of their own, and workers are not in it. An app of several pages takes one, as DIR/docs.index.html.",
+        since: "0.9.0",
+      },
     ],
   },
   {
