@@ -46,13 +46,14 @@ export default function name() { return "shared's default"; }`,
 		"src/first.ts": `import { runs } from "./state.ts"; runs.push("first");`,
 		"src/big.ts":   `export const big = "` + strings.Repeat("0123456789abcdef", splitAt/16+1) + `";`,
 		"src/Large.ts": `import * as state from "./state.ts";
+import { runs } from "./state.ts";
 import name, { bump, count } from "./shared.ts";
 import "./first.ts";
 import { big } from "./big.ts";
 import { file } from "greet";
 state.runs.push("large");
 bump();
-export const large = () => [count, big.length, file, name()];
+export const large = () => [count, big.length, file, name(), runs === state.runs && runs.length];
 export const work = () => new Worker(new URL("./work.ts", import.meta.url), { type: "module" });`,
 		"src/work.ts": `postMessage("working");`,
 		"src/Small.ts": `import { runs } from "./state.ts";
@@ -83,6 +84,8 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 	assert.Contains(t, main, `"shared"`, "what both import stays in the page's file")
 	assert.NotContains(t, large, `"shared"`)
 	assert.Contains(t, large, `from"@udone/chunk/src/main.js"`, "the chunk takes the page's modules from its file, by the import map")
+	assert.NotContains(t, large, linkMark)
+	assert.Regexp(t, `export\{[^}]*\bas N\d+(_\d+)?\b`, main, "the page's file exports what the chunk takes of state.ts by name")
 	assert.Contains(t, large, `from"greet"`, "the chunk imports its packages itself")
 	assert.NoFileExists(t, filepath.Join(out, "src", "Small.js"))
 	workFile, _ := readHashed(t, out, "src/work.js")
@@ -122,10 +125,11 @@ func TestBuild_SplitsLargeLazyCode(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	assert.Equal(t, []string{"main", "shared", "first", "large", "small"}, got.Runs, "the order the modules run in unbundled")
-	require.Len(t, got.Large, 4)
+	require.Len(t, got.Large, 5)
 	assert.JSONEq(t, `2`, string(got.Large[0]), "Large reads the count Small bumped: one module, live")
 	assert.JSONEq(t, `"greet@1.0.0/index.js"`, string(got.Large[2]))
 	assert.JSONEq(t, `"shared's default"`, string(got.Large[3]))
+	assert.JSONEq(t, `5`, string(got.Large[4]), "Large has the page's state.ts by name and by namespace: one module, as the page ran it")
 	assert.Equal(t, 2, got.Small)
 	var preloaded []string
 	require.NoError(t, p.Eval(ctx, `[...document.querySelectorAll("link[rel=modulepreload]:not([integrity])")].map((l) => l.href.split("/").slice(-3).join("/"))`, &preloaded))
@@ -255,6 +259,7 @@ func TestPlanSplit(t *testing.T) {
 		"src/A.ts": 1, "src/a-big.ts": 1, "src/B.ts": 2, "src/shared.ts": 3,
 	}, plan.home)
 	assert.Equal(t, []string{"src/shared.ts", "src/state.ts"}, plan.stubs, "what the chunks take of the page's file and of the shared chunk")
+	assert.Equal(t, map[string]bool{"src/state.ts": true}, plan.linked, "what the page runs itself, the chunks import by name")
 	assert.Equal(t, map[int][]int{1: {3}, 2: {3}}, plan.needs)
 	assert.ElementsMatch(t, []string{"src/A.ts", "src/B.ts", "src/main.ts"}, slices.Collect(maps.Keys(plan.loaders)), "what another file import()s")
 

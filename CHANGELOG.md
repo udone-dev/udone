@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prerendered page of an app that draws only if its element is empty, `if (!rootElement.innerHTML)`, as those made from TanStack Router's templates do, starts. It showed, but nothing on it worked.
 - `build` and `dev` of an app from udone 0.4 or older say that it needs its framework's plugin, such as `"react"`, in `udone.plugins`. They said nothing, and the page could stay blank.
 
+### Changed
+
+- Once `build` splits an app, a chunk imports what it needs of the modules the page runs at its start by name from the page's file, rather than through a `require()` of each module that the page's file held for it. Those `require()`s had esbuild wrap the module, and everything it imports, in a function, and keep every name it exports, used or not. On qumo-deploy's console, a first visit downloads 115.9 KiB with brotli rather than 118.8 (401.5 KiB raw rather than 410.2), and all its scripts come to 402.9 KiB rather than 413.5. Modules still run once each, in the order they would unbundled.
+
 ## [v0.8.0] - 2026-12-25
 
 Coming from 0.7.0:

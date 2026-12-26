@@ -97,6 +97,17 @@ type splitPlan struct {
 	// for what the page runs itself. A stub runs them at once, so none may await at its top (see
 	// startsAwait).
 	started []string
+	// linked are the stubs that the page's file runs itself, as the page
+	// reaches them by static imports: a chunk, which loads once the page's
+	// file has run, imports what it needs of them by name, as the page's
+	// file exports it (see link), not through a stub. A stub's require()
+	// would have esbuild wrap the module, and all it imports, in a function,
+	// and keep every name it exports.
+	linked map[string]bool
+	// linkedNames gives, for each linked stub by its index in stubs, the
+	// names the chunks import from it, sorted: the page's file exports them
+	// as linkedName names them.
+	linkedNames map[int][]string
 }
 
 // splitMeta is what planSplit reads of esbuild's metafile.
@@ -336,6 +347,12 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 		plan.needs[file] = slices.Sorted(maps.Keys(seen))
 	}
 	plan.stubs = slices.Sorted(maps.Keys(stubs))
+	plan.linked = map[string]bool{}
+	for _, stub := range plan.stubs {
+		if page[stub] {
+			plan.linked[stub] = true
+		}
+	}
 	started := map[string]bool{}
 	for _, stub := range plan.stubs {
 		for _, key := range reach(stub, page) {
@@ -470,6 +487,9 @@ func (p *splitPlan) place(file int) placer {
 			return api.OnResolveResult{}, false
 		case dynamic:
 			return api.OnResolveResult{Path: loadMark + key, External: true}, true
+		case p.linked[key]:
+			k, _ := slices.BinarySearch(p.stubs, key)
+			return api.OnResolveResult{Path: linkMark + strconv.Itoa(k), External: true}, true
 		}
 		// Not as key ends: esbuild reads no CommonJS in a .mjs.
 		return api.OnResolveResult{Path: key + stubExt, Namespace: stubNamespace}, true
@@ -531,6 +551,23 @@ func (p *splitPlan) entryCode(file int) string {
 		code.WriteString("import" + jsString(fileMark+p.entry) + ";\n")
 	}
 	for k, stub := range p.stubs {
+		if p.linked[stub] {
+			if file > 0 {
+				continue
+			}
+			var exports []string
+			for _, name := range p.linkedNames[k] {
+				if name == namespaceName {
+					code.WriteString("export*as " + linkedName(k, nil, name) + " from" + jsString(fileMark+stub) + ";\n")
+				} else {
+					exports = append(exports, name+" as "+linkedName(k, p.linkedNames[k], name))
+				}
+			}
+			if len(exports) > 0 {
+				code.WriteString("export{" + strings.Join(exports, ",") + "}from" + jsString(fileMark+stub) + ";\n")
+			}
+			continue
+		}
 		if p.home[stub] == file {
 			// require, for it runs the module only when the stub is run, in
 			// its place among what the importing module imports.
@@ -599,7 +636,7 @@ func chunkPackages(plan *splitPlan, codes []string) map[int][]string {
 // with a placer.
 func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.BuildOptions, plugin func(placer) api.Plugin, workers *workerBuilds, appDir string) error {
 	codes := make([]string, len(plan.chunks)+1)
-	for file := range codes {
+	build := func(file int) error {
 		out := plan.page
 		if file > 0 {
 			out = plan.chunks[file-1]
@@ -615,6 +652,32 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 			return fmt.Errorf("bundling a part of the app made %d files, not one", len(result.OutputFiles))
 		}
 		codes[file] = string(result.OutputFiles[0].Contents)
+		return nil
+	}
+	// The chunks first, for the page's file exports what they import of
+	// its linked modules. A linked module that a chunk imports other than
+	// by name, as by a namespace import, takes a stub after all, and the
+	// chunks are built again.
+	for {
+		for file := 1; file < len(codes); file++ {
+			if err := build(file); err != nil {
+				return err
+			}
+		}
+		names, unlinked := linkedImports(codes[1:])
+		if len(unlinked) == 0 {
+			plan.linkedNames = names
+			break
+		}
+		for _, k := range unlinked {
+			delete(plan.linked, plan.stubs[k])
+		}
+	}
+	if err := build(0); err != nil {
+		return err
+	}
+	for file := 1; file < len(codes); file++ {
+		codes[file] = plan.link(codes[file])
 	}
 	packages := chunkPackages(plan, codes)
 	finish := func(code, out string) (string, error) {
