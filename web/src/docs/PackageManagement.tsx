@@ -96,6 +96,12 @@ const gitManifest = `{
   "sideEffects": false
 }`;
 
+const versionField = `{
+  "udone": {
+    "version": "0.9"
+  }
+}`;
+
 const jsrExample = `// package.json
 "@qumo/moq": "jsr:^0.31.0"
 
@@ -158,6 +164,20 @@ export default function PackageManagement() {
         A version less than a day old is passed over, since harmful ones are often found within
         hours. To take one sooner, add <code>-min-age 0</code>.
       </p>
+
+      <section data-since="0.9.0">
+        <h2 id="udone-version">Say which udone your app needs</h2>
+        <p>
+          A new app names the udone it was made with in <code>package.json</code>. You can add it to
+          an older app:
+        </p>
+        <CodeBlock code={versionField} label="package.json" />
+        <p>
+          It is the oldest udone the app works with. Someone with an older one is told to run{" "}
+          <code>udone upgrade</code>, and a newer one works as usual. Raise it when the app starts to
+          use something new in udone. Versions before 0.9 ignore it.
+        </p>
+      </section>
 
       <h2 id="jsr-packages">Packages from JSR</h2>
       <p>

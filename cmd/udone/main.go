@@ -667,7 +667,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	if cfg.command == "new" {
-		if err := scaffold.Write(appDir, cfg.template); err != nil {
+		if err := scaffold.Write(appDir, cfg.template, majorMinor(version)); err != nil {
 			return err
 		}
 		fmt.Printf("wrote the %s app in %s\n", cfg.template, appDir)
@@ -701,6 +701,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	manifestPath := filepath.Join(appDir, "package.json")
 	content, err := os.ReadFile(manifestPath)
 	if err != nil {
+		return err
+	}
+	if err := checkAppVersion(content, version); err != nil {
 		return err
 	}
 	lockPath := filepath.Join(appDir, "js.lock")

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An app can say the oldest udone it works with, as `"udone": { "version": "0.9" }` in `package.json`: an older udone, from 0.9.0 on, stops and says to upgrade. `udone new` writes it; an app without it works as before.
+
 ## [v0.8.0] - 2026-12-25
 
 Coming from 0.7.0:
