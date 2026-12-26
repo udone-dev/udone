@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	esbuild "github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/srcmap"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
@@ -254,8 +255,22 @@ func (h *Helper) Close(ctx context.Context) error {
 // Compile turns Solid TSX into browser JavaScript for development: with dev
 // checks and the code that hot module replacement needs.
 func (h *Helper) Compile(ctx context.Context, name string, source []byte) (string, error) {
-	return h.compileSource(ctx, name, source, false)
+	return h.compileSource(ctx, name, source, development)
 }
+
+// CompileMapped is Compile whose output carries its source map (see srcmap).
+func (h *Helper) CompileMapped(ctx context.Context, name string, source []byte) (string, error) {
+	return h.compileSource(ctx, name, source, mapped)
+}
+
+// target is what a file is compiled for.
+type target int
+
+const (
+	development target = iota
+	mapped             // development, with the source map
+	production
+)
 
 // Production compiles for production: no dev checks and no hot module code,
 // and the output is minified.
@@ -266,7 +281,7 @@ func (h *Helper) Production() Production { return Production{h} }
 
 // Compile turns Solid TSX into minified browser JavaScript.
 func (p Production) Compile(ctx context.Context, name string, source []byte) (string, error) {
-	return p.helper.compileSource(ctx, name, source, true)
+	return p.helper.compileSource(ctx, name, source, production)
 }
 
 // CacheKey is all that Compile's output depends on besides the file's name
@@ -333,6 +348,12 @@ func (d *Development) Compile(ctx context.Context, name string, source []byte) (
 		d.append(entry, code)
 	}
 	return code, nil
+}
+
+// CompileMapped is Compile whose output carries its source map (see srcmap).
+// It is not kept.
+func (d *Development) CompileMapped(ctx context.Context, name string, source []byte) (string, error) {
+	return d.helper.CompileMapped(ctx, name, source)
 }
 
 func (d *Development) entry(name string, source []byte) string {
@@ -475,7 +496,7 @@ func esbuildVersion() string {
 // compileSource sends one file to a compile instance. A file already sent is
 // not abandoned on cancellation, since its answer must still be read before
 // the instance takes the next file.
-func (h *Helper) compileSource(ctx context.Context, name string, source []byte, production bool) (string, error) {
+func (h *Helper) compileSource(ctx context.Context, name string, source []byte, to target) (string, error) {
 	if strings.ContainsAny(name, "\t\n\r") {
 		return "", fmt.Errorf("invalid source name %q", name)
 	}
@@ -495,27 +516,34 @@ func (h *Helper) compileSource(ctx context.Context, name string, source []byte, 
 	if err != nil {
 		return "", err
 	}
-	body, err := h.compileWith(in, name, source, production)
+	body, err := h.compileWith(in, name, source, to)
 	h.release(in)
 	if err != nil {
 		return "", err
 	}
-	result := esbuild.Transform(body, transformOptions(name, production))
+	options := transformOptions(name, to == production)
+	if to == mapped {
+		options.Sourcemap = esbuild.SourceMapExternal
+	}
+	result := esbuild.Transform(body, options)
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
+	}
+	if to == mapped {
+		return srcmap.Attach(string(result.Code), result.Map), nil
 	}
 	return string(result.Code), nil
 }
 
 // compileWith compiles one file on the instance. A thrownError is of the
 // file; any other leaves the instance to be started again.
-func (h *Helper) compileWith(in *instance, name string, source []byte, production bool) (code string, err error) {
+func (h *Helper) compileWith(in *instance, name string, source []byte, to target) (code string, err error) {
 	if in.nodeAPI == nil {
 		if in.nodeAPI, err = h.host.start(h.ctx); err != nil {
 			return "", err
 		}
 	}
-	code, err = in.nodeAPI.compile(h.ctx, name, string(source), production)
+	code, err = in.nodeAPI.compile(h.ctx, name, string(source), to)
 	if err != nil && !errors.As(err, new(thrownError)) {
 		err = errors.Join(err, in.nodeAPI.close(context.WithoutCancel(h.ctx)))
 		in.nodeAPI = nil

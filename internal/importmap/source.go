@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path"
@@ -115,6 +116,9 @@ func Entries(appDir string) ([]string, error) {
 func SiteEntries(appDir, name string) ([]string, error) {
 	file := site.Page(name)
 	page, err := os.ReadFile(filepath.Join(appDir, file))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf(`%s has no %s: add the app's page, with <!-- importmap --> in its <head> and <script type="module" src="/src/main.tsx"></script>`, appDir, file)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +149,7 @@ func PageEntries(page []byte) ([]string, error) {
 		switch tt {
 		case html.ErrorToken:
 			if len(entries) == 0 {
-				return nil, errors.New(`index.html has no <script type="module" src="/...">`)
+				return nil, errors.New(`index.html has no <script type="module" src="/...">: add one that loads the app, as <script type="module" src="/src/main.tsx"></script>`)
 			}
 			return entries, nil
 		case html.StartTagToken:

@@ -327,6 +327,14 @@ func TestClient_Resolve_UnknownPackage(t *testing.T) {
 	assert.ErrorContains(t, err, "404", "a client error must fail at once")
 }
 
+func TestClient_Resolve_Workspace(t *testing.T) {
+	registry := npmtest.Registry(t, map[string][]string{"@me/ui": {"1.0.0"}}, nil)
+
+	_, _, err := npmtest.Client(t, registry).Resolve(t.Context(), []string{"@me/ui@workspace:*"}, nil, false)
+
+	assert.ErrorContains(t, err, `name the package's directory instead, as "@me/ui": "file:../ui"`)
+}
+
 const testManifest = `{"dependencies":{"b":"^1"},"devDependencies":{"a":"~2"}}`
 
 const jsrManifest = `{"dependencies":{"b":"^1","@qumo/moq":"jsr:^0.31.0"},"devDependencies":{"@std/assert":"jsr:1","@x/y":"jsr:^1"}}`
@@ -481,7 +489,8 @@ func TestParseManifest_Invalid(t *testing.T) {
 		content string
 		want    string
 	}{
-		"not JSON":           {content: `{"dependencies":`, want: "package.json"},
+		"not JSON":           {content: `{"dependencies":`, want: "package.json:1: unexpected end of JSON input"},
+		"a comma missing":    {content: "{\n  \"private\": true\n  \"type\": \"module\"\n}", want: "package.json:3: invalid character"},
 		"JSR without scope":  {content: `{"dependencies":{"moq":"jsr:^1"}}`, want: `"moq" is declared as a JSR package, whose names are @scope/name`},
 		"JSR under an alias": {content: `{"devDependencies":{"moq":"jsr:@qumo/moq@^1"}}`, want: `"moq" is declared as a JSR package`},
 		"JSR by another name": {

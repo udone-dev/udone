@@ -529,7 +529,7 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was not rendered, so it is written as it was built: %v", c.path, c.err))
 		case c.result.threw != "":
 			threw, _, _ := strings.Cut(strings.TrimSpace(c.result.threw), "\n") // without the stack
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s threw, so it is written as far as it got: %s", c.path, oneLine(threw)))
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s threw, so it is written as far as it got: %s; open it in udone dev to see where", c.path, oneLine(threw)))
 		case c.result.late != "":
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was still busy after %s, so it is written as it was then; it waited for %s", c.path, pageTimeout, c.result.late))
 		}

@@ -658,8 +658,8 @@ func TestWrite_AsFarAsItGot(t *testing.T) {
 
 	assert.Equal(t, 3, rep.Rendered)
 	assert.Equal(t, []string{
-		"prerender: /broken threw, so it is written as far as it got: Error: x",
-		"prerender: /empty-broken threw, so it is written as far as it got: Error: y",
+		"prerender: /broken threw, so it is written as far as it got: Error: x; open it in udone dev to see where",
+		"prerender: /empty-broken threw, so it is written as far as it got: Error: y; open it in udone dev to see where",
 		"prerender: /slow was still busy after 15s, so it is written as it was then; it waited for its DOM to stop changing",
 	}, rep.Warnings)
 	for file, want := range map[string]string{

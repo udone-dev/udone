@@ -29,6 +29,34 @@ interface Release {
 // be unreleased, so the rest show before GitHub says what the latest is.
 const notes: readonly Release[] = [
   {
+    version: "0.8.1",
+    date: "2026-12-26",
+    highlights: () => (
+      <>
+        <p>
+          <strong>Update if you use 0.8.0 with React.</strong> Pages of some apps, such as those made
+          from TanStack Router's templates, showed but did not react to clicks. They work now, and so
+          does adding packages like <code>recharts</code>, which <code>udone tidy</code> could not
+          resolve.
+        </p>
+        <p>
+          Run <code>udone upgrade</code>, then <code>udone build</code>. Your app needs no change.
+        </p>
+        <h3>Also new</h3>
+        <p>
+          Errors name the line in your source file, and more of them say what to do next.
+        </p>
+        <p>
+          <a href="/from-vite">Moving from Vite</a> keeps the versions of your packages.
+        </p>
+        <p>
+          In Docker, a second image has a browser, so pages built in it show before their JavaScript
+          too. <a href="/deploying#docker">Docker</a>
+        </p>
+      </>
+    ),
+  },
+  {
     version: "0.8.0",
     date: "2026-12-25",
     upgrading: () => (

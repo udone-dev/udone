@@ -46,12 +46,12 @@ const docker = import.meta.glob("/src/docs/docker/*", {
 
 const nginx = docker["/src/docs/docker/nginx.conf"]!.trim();
 
-// The image with a browser comes with 0.9.0: until then the Dockerfiles name
+// The image with a browser comes with 0.8.1: until then the Dockerfiles name
 // the one there is. Once it is out, this can go.
-const withBrowser = () => released("0.9.0", latest());
+const withBrowser = () => released("0.8.1", latest());
 const dockerfile = (name: string) => {
   const text = docker[`/src/docs/docker/${name}.Dockerfile`]!.trim();
-  return withBrowser() ? text : text.replace(/udone:0\.9(-chromium)?/, "udone:0.8");
+  return withBrowser() ? text : text.replace("udone:0.8-chromium", "udone:0.8");
 };
 
 export default function Deploying() {
@@ -191,7 +191,7 @@ export default function Deploying() {
         mount makes later builds quick:
       </p>
       <CodeBlock code={dockerfile("web")} label="Dockerfile" />
-      <p data-since="0.9.0">
+      <p data-since="0.8.1">
         This image has a browser, so your pages are <a href="/prerendering">prerendered</a>. It is
         for the build only: the image you deploy has nginx and your files.
       </p>
@@ -199,6 +199,13 @@ export default function Deploying() {
         If your backend is built in a container already, copy udone into that stage instead:
       </p>
       <CodeBlock code={dockerfile("go")} label="Dockerfile" />
+      <p data-since="0.8.1">
+        For a whole app to start from, copy the{" "}
+        <a href="https://github.com/udone-dev/udone/tree/main/examples/go-server">
+          Go server with a React page
+        </a>
+        . Its image holds only the server's binary, with prerendered pages in it.
+      </p>
       <Show
         when={withBrowser()}
         fallback={

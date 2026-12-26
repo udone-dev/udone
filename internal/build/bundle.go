@@ -414,6 +414,8 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 					}
 				}
 				return api.OnResolveResult{Path: file}, nil
+			case path.Ext(rel) == ".json":
+				return api.OnResolveResult{}, fmt.Errorf("%s %w", importer, compat.NeedsJSON(args.Path))
 			}
 			return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)
 		})
@@ -464,6 +466,9 @@ func appModules(ctx context.Context, c compiler, loads bool, env rewriter, files
 				code, err = compat.OwnURL(code, ownMark+builtName(rel))
 			}
 			if err != nil {
+				if strings.HasPrefix(err.Error(), rel+": ") { // the env and glob say it
+					return api.OnLoadResult{}, err
+				}
 				return api.OnLoadResult{}, fmt.Errorf("%s: %w", rel, err)
 			}
 			if code != compiled {
@@ -548,10 +553,14 @@ func bundleError(appDir string, m api.Message) error {
 		return errors.New(text)
 	}
 	file := m.Location.File
+	at := ""
+	if source, err := os.ReadFile(filepath.Join(appDir, file)); err == nil && importmap.LineIs(source, m.Location.Line, m.Location.LineText) {
+		at = fmt.Sprintf(":%d", m.Location.Line)
+	}
 	if rel, err := filepath.Rel(appDir, file); err == nil && filepath.IsLocal(rel) {
 		file = rel
 	}
-	return fmt.Errorf("%s: %s", filepath.ToSlash(file), text)
+	return fmt.Errorf("%s%s: %s", filepath.ToSlash(file), at, text)
 }
 
 // relativePaths replaces each marked app file with its URL relative to dir,
@@ -714,6 +723,9 @@ func (cc *cachedCompiler) keep() {
 // of the app: one that leaves the app names the fix, the package's name for
 // a file of a local package, and #/ for one below src.
 func outsideApp(appDir string, locals []localpkg.Package, args api.OnResolveArgs) error {
+	if file, query, ok := strings.Cut(args.Path, "?"); ok {
+		return fmt.Errorf(`imports %q, but udone reads no ?%s in an import: without it, as %q, an image or the like is imported as its URL; import.meta.glob takes "?raw" and "?url"`, args.Path, query, file)
+	}
 	target := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
 	if rel, err := filepath.Rel(appDir, target); err == nil && filepath.IsLocal(rel) {
 		return fmt.Errorf("imports %q, which is not a file of the app", args.Path)

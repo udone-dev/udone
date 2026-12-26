@@ -52,6 +52,8 @@ func Module(app fs.FS, file, code string) (string, []string, error) {
 		}
 		b.WriteString(code[last:c.start])
 		b.WriteString(expr)
+		// The lines after stay where they are, as a stack names them.
+		b.WriteString(strings.Repeat("\n", strings.Count(code[c.start:c.end+1], "\n")))
 		last = c.end + 1
 		imports = append(imports, imps...)
 		patterns = append(patterns, pats...)
@@ -60,7 +62,7 @@ func Module(app fs.FS, file, code string) (string, []string, error) {
 	if len(imports) == 0 {
 		return b.String(), patterns, nil
 	}
-	return strings.Join(imports, "\n") + "\n" + b.String(), patterns, nil
+	return strings.Join(imports, "") + b.String(), patterns, nil
 }
 
 // options are the second argument of a call, as Vite takes them.

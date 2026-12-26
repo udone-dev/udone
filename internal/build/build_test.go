@@ -547,6 +547,14 @@ func TestBuild_Modules(t *testing.T) {
 			files:   map[string]string{"main.tsx": `import "../../x.ts";`},
 			wantErr: `"../../x.ts"`,
 		},
+		"JSON without its attribute": {
+			files:   map[string]string{"main.tsx": `import data from "./a.json"; console.log(data);`, "a.json": `{}`},
+			wantErr: `src/main.tsx imports "./a.json", which a browser takes only as: with { type: "json" }`,
+		},
+		"a query of Vite's": {
+			files:   map[string]string{"main.tsx": `import A from "./a.svg?react"; console.log(A);`, "a.svg": `<svg/>`},
+			wantErr: `src/main.tsx imports "./a.svg?react", but udone reads no ?react in an import: without it, as "./a.svg"`,
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
