@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The errors that `udone dev`, `udone test` and `udone shot` print name the line and column of your source file, as `src/Counter.tsx:12:5`, not those of the code compiled from it, which were often past the file's end (#543, #469).
+### Added
+
+- A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
+- `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
 
 ## [v0.8.0] - 2026-12-25
 

@@ -1,4 +1,6 @@
+import { Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import { latest, released } from "./release.ts";
 
 const rsync = `rsync -av --delete dist/ user@host:/var/www/my-app/`;
 
@@ -30,34 +32,27 @@ Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…=' (in udone/csp.json
 const cspHeaders = `/*
   Content-Security-Policy: script-src 'self' 'sha256-3Z0gN…='`;
 
-const nginx = `location ~ ^/(src|udone/npm)/ {
-  try_files $uri =404;
-  add_header Cache-Control "public, max-age=31536000, immutable";
-}
-
-location / {
-  try_files $uri $uri/ /200.html;
-}`;
-
 const subdomains = `index.html          example.com        -> dist/
 docs.index.html     docs.example.com   -> docs.dist/
 favicon.ico         both
 src/brand/logo.svg  import logo from "#/brand/logo.svg"`;
 
-const dockerMultiStage = `FROM ghcr.io/udone-dev/udone:0.8 AS frontend
-WORKDIR /app
-COPY . .
-RUN --mount=type=cache,target=/root/.cache/udone udone build
+// CI builds and runs these (docker/test), with the versions they name.
+const docker = import.meta.glob("/src/docs/docker/*", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 
-FROM nginx:alpine
-COPY --from=frontend /app/dist /usr/share/nginx/html`;
+const nginx = docker["/src/docs/docker/nginx.conf"]!.trim();
 
-const dockerCopyFrom = `FROM golang:1.26 AS build
-COPY --from=ghcr.io/udone-dev/udone:0.8 /usr/local/bin/udone /usr/local/bin/udone
-WORKDIR /app
-COPY . .
-RUN --mount=type=cache,target=/root/.cache/udone udone build ./web
-RUN go build -o /server ./cmd/server`;
+// The image with a browser comes with 0.9.0: until then the Dockerfiles name
+// the one there is. Once it is out, this can go.
+const withBrowser = () => released("0.9.0", latest());
+const dockerfile = (name: string) => {
+  const text = docker[`/src/docs/docker/${name}.Dockerfile`]!.trim();
+  return withBrowser() ? text : text.replace(/udone:0\.9(-chromium)?/, "udone:0.8");
+};
 
 export default function Deploying() {
   return (
@@ -137,17 +132,14 @@ export default function Deploying() {
           <strong>nginx</strong>: see the settings under <a href="#caching">Caching</a>.
         </li>
       </ul>
-      <p>
-        If you build where <a href="/prerendering">prerendering</a> has no browser, as in the Docker
-        image, there is no <code>200.html</code>: use <code>index.html</code>.
-      </p>
 
       <h2 id="caching">Caching</h2>
       <p>
         A second visit is fast if browsers keep your files. On your own server, tell them to keep the
-        app's code and packages for good, as a changed file gets a new name:
+        app's code and packages for good, as a changed file gets a new name. With nginx, set{" "}
+        <code>root</code> to where you copy <code>dist</code>:
       </p>
-      <CodeBlock code={nginx} label="nginx" />
+      <CodeBlock code={nginx} label="nginx.conf" />
       <p>
         On another server, keep the same two rules. A missing file below <code>/src/</code> or{" "}
         <code>/udone/npm/</code> must give a 404, not a page, and never with this header. Otherwise a
@@ -194,19 +186,34 @@ export default function Deploying() {
 
       <h2 id="docker">Docker</h2>
       <p>
-        Build the site in one stage, and serve it from another. The cache mount makes later builds
-        quick:
+        Build the site in one stage, and serve it from another. Put the{" "}
+        <a href="#caching">nginx settings above</a> beside it as <code>nginx.conf</code>. The cache
+        mount makes later builds quick:
       </p>
-      <CodeBlock code={dockerMultiStage} label="Dockerfile" />
+      <CodeBlock code={dockerfile("web")} label="Dockerfile" />
+      <p data-since="0.9.0">
+        This image has a browser, so your pages are <a href="/prerendering">prerendered</a>. It is
+        for the build only: the image you deploy has nginx and your files.
+      </p>
       <p>
         If your backend is built in a container already, copy udone into that stage instead:
       </p>
-      <CodeBlock code={dockerCopyFrom} label="Dockerfile" />
-      <p>
-        The image has no browser, so pages built in it are not{" "}
-        <a href="/prerendering">prerendered</a>. To have them prerendered, build outside it and copy{" "}
-        <code>dist</code> in.
-      </p>
+      <CodeBlock code={dockerfile("go")} label="Dockerfile" />
+      <Show
+        when={withBrowser()}
+        fallback={
+          <p>
+            The image has no browser, so pages built in it are not{" "}
+            <a href="/prerendering">prerendered</a>. To have them prerendered, build outside it and
+            copy <code>dist</code> in.
+          </p>
+        }
+      >
+        <p>
+          That stage has no browser, so the pages are not prerendered. To have them prerendered,
+          build the site in a stage of its own, as above, and copy <code>dist</code> from there.
+        </p>
+      </Show>
 
       <h2 id="content-security-policy">Content Security Policy</h2>
       <p>

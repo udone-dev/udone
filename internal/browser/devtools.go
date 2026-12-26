@@ -10,16 +10,19 @@ import (
 	"strings"
 )
 
-// startDevTools starts the Chrome or Edge installed on the machine, in a
-// window, with DevTools open for each page: chrome-headless-shell has no
+// startDevTools starts o.Program, or the Chrome or Edge installed on the
+// machine, in a window, with DevTools open for each page: chrome-headless-shell has no
 // window to open.
 func startDevTools(ctx context.Context, o Options) (*Browser, error) {
 	if err := hasDisplay(runtime.GOOS, os.Getenv); err != nil {
 		return nil, err
 	}
-	exe, err := findChrome(runtime.GOOS, os.Getenv, exists, exec.LookPath)
-	if err != nil {
-		return nil, err
+	exe := o.Program
+	if exe == "" {
+		var err error
+		if exe, err = findChrome(runtime.GOOS, os.Getenv, exists, exec.LookPath); err != nil {
+			return nil, err
+		}
 	}
 	return startBrowser(ctx, exe, append([]string{"--auto-open-devtools-for-tabs"}, o.sandboxArgs()...))
 }

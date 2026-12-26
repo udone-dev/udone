@@ -54,7 +54,7 @@ func shellPlatform(goos, goarch string) (string, error) {
 	case goos == "windows" && (goarch == "amd64" || goarch == "arm64"): // Windows on ARM runs x64
 		return "win64", nil
 	}
-	return "", fmt.Errorf("%w, %s/%s: set UDONE_BROWSER to the DevTools endpoint of a Chromium you start", ErrNoBuild, goos, goarch)
+	return "", fmt.Errorf("%w, %s/%s: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild, goos, goarch)
 }
 
 // shell is where chrome-headless-shell for platform is fetched from and kept.
