@@ -15,7 +15,8 @@ import (
 // one udone started or the one UDONE_BROWSER names, fetches nothing.
 var direct = &http.Client{Transport: &http.Transport{}}
 
-// ParseEndpoint reads UDONE_BROWSER: a browser's DevTools endpoint, either
+// ParseEndpoint reads a UDONE_BROWSER that is not the path of a program: a
+// browser's DevTools endpoint, either
 // its WebSocket URL, ws://host:port/devtools/browser/…, or the address of
 // its HTTP endpoint, http://host:port, which names the WebSocket URL at
 // /json/version.
@@ -30,7 +31,7 @@ func ParseEndpoint(value string) (*url.URL, error) {
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("UDONE_BROWSER=%s is not a DevTools endpoint, ws://host:port/devtools/browser/… or http://host:port: %w", value, err)
+		return nil, fmt.Errorf("UDONE_BROWSER=%s is neither the full path of a browser nor a DevTools endpoint, ws://host:port/devtools/browser/… or http://host:port: %w", value, err)
 	}
 	return u, nil
 }

@@ -2,7 +2,7 @@ name: Release
 
 # A v* tag on a commit of main releases udone: one binary per system,
 # SHA256SUMS and build provenance, as a GitHub
-# release, and the Linux container image at ghcr.io/udone-dev/udone. The
+# release, and the Linux container images at ghcr.io/udone-dev/udone. The
 # installers at udone.dev download from there. See ADR 0008.
 #
 # The binaries are checked on Linux, macOS and Windows before the release is
@@ -108,7 +108,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -118,7 +118,10 @@ jobs:
       - if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: docker
+          sparse-checkout: |
+            docker
+            examples/react
+            web/src/docs/docker
       - name: Make and build an app of each kind
         shell: bash
         env:
@@ -141,12 +144,9 @@ jobs:
             test -f "$RUNNER_TEMP/app-$template/dist/index.html"
             "$udone" check "$RUNNER_TEMP/app-$template"
           done
-      - name: Build and run the container image
+      - name: Build the container images, and what the docs build with them
         if: runner.os == 'Linux'
-        run: |
-          docker build -f docker/Dockerfile -t udone-check "$RUNNER_TEMP/release"
-          docker run --rm udone-check version | grep -qx "udone ${GITHUB_REF_NAME#v} (.*)"
-          docker run --rm --entrypoint sh udone-check -c 'udone new -template solid /app && udone build /app && test -f /app/dist/index.html'
+        run: bash docker/test/test.sh "$RUNNER_TEMP/release"
 
   publish:
     needs: check
@@ -165,10 +165,21 @@ jobs:
           mv dist/notes.md "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "udone ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
 
-  # The container image for linux/amd64 and linux/arm64, built from the
-  # release binaries checked above.
+  # The container images for linux/amd64 and linux/arm64, built from the
+  # release binaries checked above: udone alone, and, with -chromium after the
+  # version, with a browser to prerender in.
   publish-image:
     needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - file: docker/Dockerfile
+            suffix: ""
+            latest: latest
+          - file: docker/chromium.Dockerfile
+            suffix: -chromium
+            latest: chromium
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -185,6 +196,9 @@ jobs:
           path: dist
       - id: meta
         name: Image name and tags
+        env:
+          SUFFIX: ${{ matrix.suffix }}
+          LATEST: ${{ matrix.latest }}
         run: |
           repo="${GITHUB_REPOSITORY,,}"
           version="${GITHUB_REF_NAME#v}"
@@ -193,9 +207,9 @@ jobs:
             echo "repo=$repo"
             echo "version=$version"
             echo "tags<<EOF"
-            echo "ghcr.io/$repo:$version"
-            echo "ghcr.io/$repo:$minor"
-            echo "ghcr.io/$repo:latest"
+            echo "ghcr.io/$repo:$version$SUFFIX"
+            echo "ghcr.io/$repo:$minor$SUFFIX"
+            echo "ghcr.io/$repo:$LATEST"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -209,7 +223,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: dist
-          file: docker/Dockerfile
+          file: ${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: false
@@ -258,15 +272,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh attestation verify "$HOME/.udone/bin/udone" --repo "$GITHUB_REPOSITORY"
-      - name: Verify the container image
+      - name: Verify the container images
         if: runner.os == 'Linux'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:$version"
-          gh attestation verify "oci://$image" --repo "$GITHUB_REPOSITORY"
-          docker run --rm "$image" version | grep -qx "udone $version (.*)"
+          for image in "ghcr.io/${GITHUB_REPOSITORY,,}:$version" "ghcr.io/${GITHUB_REPOSITORY,,}:$version-chromium"; do
+            gh attestation verify "oci://$image" --repo "$GITHUB_REPOSITORY"
+            docker run --rm "$image" version | grep -qx "udone $version (.*)"
+          done
       - name: Make and build an app of each kind
         shell: bash
         run: |

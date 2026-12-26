@@ -60,7 +60,9 @@ func TestPrefix(t *testing.T) {
 	assert.Equal(t, "abcde", p.String())
 }
 
-func TestBrowser_Stop(t *testing.T) {
+// TestLaunch_Program starts the browser at a path, as UDONE_BROWSER gives it,
+// with no cache to keep one in.
+func TestLaunch_Program(t *testing.T) {
 	cache := os.Getenv("UDONE_CACHE")
 	if cache == "" {
 		dir, err := os.UserCacheDir()
@@ -69,11 +71,14 @@ func TestBrowser_Stop(t *testing.T) {
 		}
 		cache = filepath.Join(dir, "udone")
 	}
-	b, err := Launch(t.Context(), Options{CacheDir: cache})
+	exe, err := fetchShell(t.Context(), Options{CacheDir: cache})
 	var netErr net.Error
 	if errors.As(err, &netErr) || errors.Is(err, offline.Err) || errors.Is(err, ErrNoBuild) {
 		t.Skip(err)
 	}
+	require.NoError(t, err)
+
+	b, err := Launch(t.Context(), Options{Program: exe})
 	require.NoError(t, err)
 
 	require.NoError(t, b.Stop())
