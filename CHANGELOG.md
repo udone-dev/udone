@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On Alpine, as in the small Docker image, `build`, `test` and `shot` no longer download a browser, 130 MB, that cannot start there. They say how to use one of your own.
 - `tidy` no longer fails on what linters and other tools in `devDependencies` depend on: those that nothing in `src` mentions, and that `js.lock` does not have already, are left out of it, and `tidy` says which. For the types that such a package adds to your tests, name it in `src`, as `/// <reference types="@vitest/browser-playwright" />`.
 - When the newest versions of two packages need different versions of a third, `tidy` tries older ones that `package.json` allows, or newer ones than `js.lock` has, before it fails. An app with `recharts` could not be resolved since `@reduxjs/toolkit` 2.17.
 - A prerendered page of an app that draws only if its element is empty, `if (!rootElement.innerHTML)`, as those made from TanStack Router's templates do, starts. It showed, but nothing on it worked.
