@@ -80,7 +80,8 @@ jobs:
         with:
           path: ~/.cache/udone/chrome-headless-shell
           key: browser-${{ runner.os }}-${{ hashFiles('internal/browser/shell.go') }}
-      - run: go test -race ./...
+      # The apps job has TestPopular: -race makes it take a minute more.
+      - run: go test -race -skip '^TestPopular$' ./...
       # Only main saves, so the pull requests, which read main's caches, share one.
       - if: github.event_name == 'push'
         name: Drop what this run did not use of the build cache
@@ -130,6 +131,8 @@ jobs:
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
           go build -o "$RUNNER_TEMP/udonels" ./cmd/udonels # beside udone, where it looks first
           "$RUNNER_TEMP/udone" version
+      - name: apps from popular templates work in a browser
+        run: go test ./cmd/udone -run '^TestPopular$' -v
       # Only main saves, so the pull requests, which read main's caches, share one.
       - if: github.event_name == 'push'
         name: Drop what this run did not use of the build cache

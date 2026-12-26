@@ -1,9 +1,8 @@
 name: Smoke
 
-# The git packages' tests serve git http-backend; these reach GitHub, GitLab
-# and Codeberg (internal/ghpkg/smoke_test.go), for what only a real host
-# does. They run every night, and on a change to the package, off CI's way:
-# a host that is down fails this, not a pull request's checks.
+# What others can break with no change in udone, every night and off CI's way:
+# a host that is down, or a release on npm, fails this, not a pull request's
+# checks.
 on:
   schedule:
     - cron: "15 18 * * *" # 03:15 in Japan
@@ -17,6 +16,9 @@ permissions:
   contents: read
 
 jobs:
+  # The git packages' tests serve git http-backend; these reach GitHub, GitLab
+  # and Codeberg (internal/ghpkg/smoke_test.go), for what only a real host
+  # does. They also run on a change to the package.
   ghpkg:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -36,5 +38,29 @@ jobs:
           key: go-${{ runner.os }}-${{ github.sha }}
           restore-keys: go-${{ runner.os }}-
       - run: go test ./internal/ghpkg -run Smoke -v
+        env:
+          UDONE_SMOKE: "1"
+
+  # Apps from popular templates with npm's newest packages; CI has them with
+  # those of their locks (cmd/udone/popular_test.go).
+  popular:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # The paths are those ci.yml saves: with others, the cache is not found.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ github.sha }}
+          restore-keys: go-${{ runner.os }}-
+      - run: go test ./cmd/udone -run Popular_Smoke -v
         env:
           UDONE_SMOKE: "1"
