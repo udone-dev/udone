@@ -4,6 +4,7 @@ import (
 	"flag"
 	"io"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -391,6 +392,27 @@ func TestLeftOutNote(t *testing.T) {
 
 // env, which an editor's udonels starts with, does not need the Tailwind
 // that the plugin runs: it works before tidy has pinned it.
+func TestRun_NoPackageJSON(t *testing.T) {
+	app := filepath.Clean(t.TempDir())
+
+	err := run(t.Context(), config{command: "dev", app: app, cache: t.TempDir()}, slog.New(slog.DiscardHandler))
+
+	assert.EqualError(t, err, app+" has no package.json: name the app's directory, as udone dev DIR, or make a new app with udone new DIR")
+}
+
+func TestRun_PortTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, ln.Close()) }()
+	app := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), []byte(`{}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "js.lock"), []byte(`{"version":"5"}`), 0o644))
+
+	err = run(t.Context(), config{command: "dev", app: app, cache: t.TempDir(), addr: ln.Addr().String()}, slog.New(slog.DiscardHandler))
+
+	assert.ErrorContains(t, err, "cannot listen at "+ln.Addr().String()+"; if another program has the port, as another udone dev, stop it, or take another port with -addr")
+}
+
 func TestRun_EnvWithoutTailwindPin(t *testing.T) {
 	app := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(app, "package.json"), []byte(`{"udone":{"plugins":["tailwind"]}}`), 0o644))

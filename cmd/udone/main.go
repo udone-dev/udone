@@ -700,6 +700,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 
 	manifestPath := filepath.Join(appDir, "package.json")
 	content, err := os.ReadFile(manifestPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s has no package.json: name the app's directory, as udone %s DIR, or make a new app with udone new DIR", appDir, cfg.command)
+	}
 	if err != nil {
 		return err
 	}
@@ -804,10 +807,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	leftOut, err := tidy.Unused(appDir, declared.Udone.Plugins, tools)
-	if err != nil {
-		return err
-	}
+	var leftOut []string // of the tools, those nothing in src uses
 	if cfg.command == "tidy" {
 		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked, tools)
 		if err != nil {
@@ -818,6 +818,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if declared, err = npm.ParseManifest(content); err != nil {
 			return err
 		}
+	} else if leftOut, err = tidy.Unused(appDir, declared.Udone.Plugins, tools); err != nil {
+		return err
 	}
 	declared = declared.Without(leftOut)
 	frozen := cfg.command != "tidy" // new is tidy by now
@@ -1051,7 +1053,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		ln, err := net.Listen("tcp", cfg.addr)
 		if err != nil {
-			return err
+			return fmt.Errorf("cannot listen at %s; if another program has the port, as another udone dev, stop it, or take another port with -addr, as -addr 127.0.0.1:5200: %w", cfg.addr, err)
 		}
 		// Left nil, not a nil pointer, without the plugin.
 		var watched interface {

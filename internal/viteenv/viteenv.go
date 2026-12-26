@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/srcmap"
 )
 
 // Plugin is the name package.json turned it on by before 0.6.1, which only
@@ -177,7 +178,7 @@ func (e Env) WithoutUnset() Env {
 }
 
 // Module gives code, the compiled module of the app file named file, the
-// env.
+// env. A source map that code carries (see srcmap) is kept right.
 func (e Env) Module(file, code string) (string, error) {
 	if !strings.Contains(code, "import.meta.env") {
 		return code, nil
@@ -189,11 +190,19 @@ func (e Env) Module(file, code string) (string, error) {
 		}
 		e.noteUnset(file, reads)
 	}
-	result := api.Transform(code, api.TransformOptions{
+	options := api.TransformOptions{
 		Loader: api.LoaderJS, Format: api.FormatDefault, Charset: api.CharsetUTF8, Define: e.define,
-	})
+	}
+	mapped := srcmap.Attached(code)
+	if mapped {
+		options.Sourcemap = api.SourceMapExternal
+	}
+	result := api.Transform(code, options)
 	if len(result.Errors) > 0 {
 		return "", fmt.Errorf("%s: %s", file, result.Errors[0].Text)
+	}
+	if mapped {
+		return srcmap.Attach(string(result.Code), result.Map), nil
 	}
 	return string(result.Code), nil
 }

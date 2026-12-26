@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/foalk-inc/udone/internal/srcmap"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
@@ -380,30 +381,49 @@ func (n *nodeAPI) call(ctx context.Context, name string, arguments ...any) (valu
 
 // compile compiles one file, as Solid's plugin for Vite has it done: for
 // development with the module code that hot replacement needs.
-func (n *nodeAPI) compile(ctx context.Context, name, source string, production bool) (string, error) {
-	compiled, err := n.transform(ctx, "transform", source, object{
-		"filename": name, "dev": !production,
-		"lowerShow":   production, // dev builds keep <Show> and its stale-read error
+func (n *nodeAPI) compile(ctx context.Context, name, source string, to target) (string, error) {
+	compiled, first, err := n.transform(ctx, "transform", source, object{
+		"filename": name, "dev": to != production,
+		"lowerShow":   to == production, // dev builds keep <Show> and its stale-read error
 		"sourceNames": false,
+		"sourceMap":   to == mapped,
 	})
-	if err != nil || production {
+	if err != nil || to == production {
 		return compiled, err
 	}
-	return n.transform(ctx, "transformRefresh", compiled, object{
+	code, second, err := n.transform(ctx, "transformRefresh", compiled, object{
 		"filename": name, "bundler": "vite", // emits import.meta.hot
 		"importSource": "solid-js/refresh",
+		"sourceMap":    to == mapped,
 	})
-}
-
-func (n *nodeAPI) transform(ctx context.Context, function, source string, options object) (string, error) {
-	result, err := n.call(ctx, function, source, options)
+	if err != nil || to != mapped {
+		return code, err
+	}
+	if code == compiled { // nothing to replace, for which it gives no map
+		return srcmap.Attach(code, []byte(first)), nil
+	}
+	inner, err := srcmap.Parse([]byte(first))
 	if err != nil {
 		return "", err
 	}
+	outer, err := srcmap.Parse([]byte(second))
+	if err != nil {
+		return "", err
+	}
+	return srcmap.Attach(code, outer.Through(inner).JSON()), nil
+}
+
+// transform gives the code and, if options ask for one, its source map.
+func (n *nodeAPI) transform(ctx context.Context, function, source string, options object) (code, m string, err error) {
+	result, err := n.call(ctx, function, source, options)
+	if err != nil {
+		return "", "", err
+	}
 	if o, ok := result.(object); ok {
 		if code, ok := o["code"].(string); ok {
-			return code, nil
+			m, _ := o["map"].(string) // none unless asked for
+			return code, m, nil
 		}
 	}
-	return "", fmt.Errorf("the Solid compiler's %s gave no code", function)
+	return "", "", fmt.Errorf("the Solid compiler's %s gave no code", function)
 }

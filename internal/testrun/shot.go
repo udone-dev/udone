@@ -82,8 +82,11 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	defer cancel(nil)
 	served := make(chan error, 1)
 	base := ""
+	sources := &dev.Sources{}
 	if o.Dev != nil {
-		go func() { served <- dev.Serve(ctx, ln, *o.Dev) }()
+		d := *o.Dev
+		d.Sources = sources
+		go func() { served <- dev.Serve(ctx, ln, d) }()
 	} else {
 		base = builtBase(os.DirFS(o.Built))
 		go func() { served <- serveBuilt(ctx, ln, o.Built, base) }()
@@ -116,7 +119,7 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	for i, route := range o.Routes {
 		start := time.Now()
 		id, pinned := target(route)
-		logged := &pageErrors{}
+		logged := &pageErrors{source: func(text string) string { return sources.Stack(ctx, origin, text) }}
 		pngs, more, err := o.shoot(ctx, b, logged, origin+(&url.URL{Path: base}).EscapedPath()+route, id, pinned)
 		if err != nil {
 			return o.why(ctx, fmt.Errorf("%s: %w", route, err))
@@ -277,7 +280,7 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 	// end, as scrolling runs more of the page.
 	defer func() {
 		for _, e := range logged.said() {
-			o.notef("%s: the page %s", url, e)
+			o.notef("%s: the page %s", url, logged.source(e))
 		}
 	}()
 	scheme := "light"
@@ -473,6 +476,8 @@ func settleError(err error, p *page) error {
 // pageErrors keeps the errors and warnings a page logs, by the console or as
 // the browser's own messages, and the exceptions its scripts do not catch.
 type pageErrors struct {
+	source func(text string) string // puts the places text names in the app's sources
+
 	mu   sync.Mutex
 	errs []pageError
 }

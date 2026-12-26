@@ -1,7 +1,7 @@
 name: Docker
 
-# Builds the images and the Dockerfiles that the docs show, and checks what
-# they serve (docker/test/test.sh). The release does so too, with its own
+# Builds the images, the Dockerfiles that the docs show and that of
+# examples/go-server, and checks what they serve (docker/test/test.sh). The release does so too, with its own
 # binaries, before it publishes them.
 on:
   workflow_dispatch:
@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/docker.yml
       - docker/**
+      - examples/go-server/**
       - web/src/docs/docker/**
 
 permissions:

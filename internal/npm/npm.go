@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -221,7 +222,7 @@ func (c *Client) get(ctx context.Context, url, accept string) ([]byte, error) {
 			return nil, err // asking again gives the same answer
 		}
 		if err != nil {
-			last = fmt.Errorf("GET %s: %w", url, err)
+			last = unreached(url, err)
 			continue
 		}
 		last = fmt.Errorf("GET %s: %w", url, statusError(status))
@@ -230,6 +231,14 @@ func (c *Client) get(ctx context.Context, url, accept string) ([]byte, error) {
 		}
 	}
 	return nil, last
+}
+
+// unreached is err, of a request for address that got no whole answer.
+func unreached(address string, err error) error {
+	if e, ok := errors.AsType[*url.Error](err); ok {
+		err = e.Err // it names the address too
+	}
+	return fmt.Errorf("cannot get %s; check the network connection, and HTTPS_PROXY if there is a proxy: %w", address, err)
 }
 
 func (c *Client) getOnce(ctx context.Context, url, accept string) (body []byte, status int, err error) {

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -493,6 +494,9 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 func (r *resolving) unmatched(name string, d *document, a wanted) error {
 	if r.tooNew(d, a) {
 		return fmt.Errorf("%s asks for %s@%s, whose versions were all published after %s: wait, or set -min-age lower", a.by, name, a.text, r.before.Format(time.DateOnly))
+	}
+	if strings.HasPrefix(a.text, "workspace:") {
+		return fmt.Errorf(`%s asks for %s@%s, the range of a workspace, which udone does not read: name the package's directory instead, as "%s": "file:../%s"`, a.by, name, a.text, name, path.Base(name))
 	}
 	return fmt.Errorf("%s asks for %s@%s, which no version satisfies", a.by, name, a.text)
 }

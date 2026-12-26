@@ -77,7 +77,7 @@ func TestRewrite_Refused(t *testing.T) {
 		code string
 		want string
 	}{
-		"JSON": {code: `import d from "./data.json"; d;`, want: "not a module a browser can run"},
+		"JSON": {code: `import d from "./data.json"; d;`, want: `imports "./data.json", which a browser takes only as: with { type: "json" }`},
 		"a name of a CSS module": {
 			code: `import { title } from "./card.module.css"; title;`,
 			want: `imports "title" from ./card.module.css, but a CSS module exports only its default, the object of its class names: write import styles from it, and use styles.title`,
@@ -125,7 +125,7 @@ func TestImports_Rewrite_AsIs(t *testing.T) {
 		code    string
 		wantErr string
 	}{
-		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: "not a module"},
+		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: `with { type: "json" }`},
 		"a file as written":         {code: `import   "./App.tsx";`},
 		"a style sheet in a string": {code: `const example = 'import "./index.css";';`},
 		"a package":                 {code: `import   "react";`},

@@ -7,18 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.8.1] - 2026-12-26
+
+**Update if you use 0.8.0 with React.** Pages of some apps, such as those made from TanStack Router's templates, showed but did not react to clicks. They work now, and so does adding packages like `recharts`, which `udone tidy` could not resolve. Run `udone upgrade`, then `udone build`. Your app needs no change.
+
+Also new:
+
+- Errors name the line in your source file, and more of them say what to do next.
+- Moving from Vite keeps the versions of your packages.
+- A Docker image with a browser, `ghcr.io/udone-dev/udone:0.8-chromium`, builds pages that show before their JavaScript. For a start, copy the [Go server with a React page](https://github.com/udone-dev/udone/tree/v0.8.1/examples/go-server).
+
 ### Added
 
 - The first `udone tidy` in an app that has no `js.lock` takes the versions in its `package-lock.json` or `pnpm-lock.yaml`, where they fit, so that moving from Vite does not upgrade every package.
 - A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
 - `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
+- An example to copy, [`examples/go-server`](https://github.com/udone-dev/udone/tree/main/examples/go-server): a Go server and its React page, in one image that holds only the binary.
 
 ### Fixed
 
+- On Alpine, as in the small Docker image, `build`, `test` and `shot` no longer download a browser, 130 MB, that cannot start there. They say how to use one of your own.
+- The errors that `udone dev`, `udone test` and `udone shot` print name the line and column of your source file, as `src/Counter.tsx:12:5`, not those of the code compiled from it, which were often past the file's end (#543, #469).
 - `tidy` no longer fails on what linters and other tools in `devDependencies` depend on: those that nothing in `src` mentions, and that `js.lock` does not have already, are left out of it, and `tidy` says which. For the types that such a package adds to your tests, name it in `src`, as `/// <reference types="@vitest/browser-playwright" />`.
 - When the newest versions of two packages need different versions of a third, `tidy` tries older ones that `package.json` allows, or newer ones than `js.lock` has, before it fails. An app with `recharts` could not be resolved since `@reduxjs/toolkit` 2.17.
 - A prerendered page of an app that draws only if its element is empty, `if (!rootElement.innerHTML)`, as those made from TanStack Router's templates do, starts. It showed, but nothing on it worked.
 - `build` and `dev` of an app from udone 0.4 or older say that it needs its framework's plugin, such as `"react"`, in `udone.plugins`. They said nothing, and the page could stay blank.
+
+### Changed
+
+- More errors say where they are and what to do next: `udone dev` names the file and line that import a package missing from `package.json`, a syntax error has its line, a JSON import without `with { type: "json" }` says so in `dev` and `build` too, and a missing `package.json` or `index.html`, a broken `js.lock`, a taken port, no network, a module of Node.js, a `.scss` file and an import with `?react` say what to do (#543).
 
 ## [v0.8.0] - 2026-12-25
 

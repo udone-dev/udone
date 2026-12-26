@@ -102,7 +102,7 @@ export default function FromVite() {
       <p>
         It also names Vite's own packages, which you can now remove.
       </p>
-      <p data-since="0.9.0">
+      <p data-since="0.8.1">
         Your packages stay at the versions in <code>package-lock.json</code> or{" "}
         <code>pnpm-lock.yaml</code> where they can. Linters and other tools in{" "}
         <code>devDependencies</code> that your code does not import are left alone: run them with
