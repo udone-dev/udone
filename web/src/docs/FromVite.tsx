@@ -77,7 +77,8 @@ export default function FromVite() {
       <ul>
         <li>
           <strong>JSON imports</strong> say what they are:{" "}
-          <code>{'import data from "./data.json" with { type: "json" }'}</code>.
+          <code>{'import data from "./data.json" with { type: "json" }'}</code>. Import the whole
+          file, as here: <code>{'import { users } from "./data.json"'}</code> does not work.
         </li>
         <li>
           <strong>
@@ -100,6 +101,12 @@ export default function FromVite() {
       </p>
       <p>
         It also names Vite's own packages, which you can now remove.
+      </p>
+      <p data-since="0.9.0">
+        Your packages stay at the versions in <code>package-lock.json</code> or{" "}
+        <code>pnpm-lock.yaml</code> where they can. Linters and other tools in{" "}
+        <code>devDependencies</code> that your code does not import are left alone: run them with
+        Node.js, as before.
       </p>
 
       <h2>2. Mark where the import map goes</h2>
@@ -136,7 +143,13 @@ export default function FromVite() {
         <li>
           <strong>Plugins</strong> move only if udone has <a href="/plugins">one that does the same</a>.
           Check this first if your app depends on others: <a href="/scope">What udone does</a> lists
-          what it leaves out.
+          what it leaves out. If a plugin only writes files into <code>src</code>, such as TanStack
+          Router's <code>routeTree.gen.ts</code>, commit them, and run its own command when they
+          have to change.
+        </li>
+        <li>
+          <strong>Vitest</strong> still runs your tests, with Node.js.{" "}
+          <a href="/testing">udone test</a> runs only tests written for it.
         </li>
         <li>
           <strong>Decorators</strong> are the standard ones, not{" "}

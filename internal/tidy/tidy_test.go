@@ -44,7 +44,7 @@ func TestTidy_Add(t *testing.T) {
 	content := []byte(`{"name":"app","dependencies":{"parent":"^1.0.0"},"private":true}`)
 
 	client := npmtest.Client(t, after)
-	got, err := Tidy(ctx, wasmtest.Helper(t), client, app, content, lock)
+	got, err := Tidy(ctx, wasmtest.Helper(t), client, app, content, lock, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"fresh@^2.3.0", "held@^1.0.0"}, got.Added)
@@ -76,7 +76,7 @@ func TestTidy_JSR(t *testing.T) {
 			content := []byte(`{"dependencies":{"@qumo/moq":"` + declared + `"}}`)
 			client := npmtest.Client(t, registry)
 
-			got, err := Tidy(ctx, wasmtest.Helper(t), client, app, content, nil)
+			got, err := Tidy(ctx, wasmtest.Helper(t), client, app, content, nil, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, []string{"fresh@^1.0.0"}, got.Added)
@@ -97,7 +97,7 @@ func TestTidy_PreactCompat(t *testing.T) {
 	app := testApp(t, map[string]string{"main.tsx": `import "preact"; import { useState } from "react"; import "react-dom/client"; console.log(useState);`})
 	content := []byte(`{"dependencies":{"preact":"1"},"udone":{"plugins":["preact-compat"]}}`)
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, got.Added, "preact/compat provides react and react-dom")
@@ -116,7 +116,7 @@ func TestTidy_Remove(t *testing.T) {
 	content := []byte(`{"dependencies":{"used":"1","elsewhere":"1","typed-only":"1","styles":"1","unused":"1"},
 		"devDependencies":{"tool":"1"}}`)
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"unused"}, got.Removed)
@@ -124,6 +124,39 @@ func TestTidy_Remove(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"used": "1", "elsewhere": "1", "typed-only": "1", "styles": "1"}, m.Dependencies)
 	assert.Equal(t, map[string]string{"tool": "1"}, m.DevDependencies)
+}
+
+// What runs in Node, such as a linter, is not locked: only what the app, its
+// tests or a plugin uses is, and types.
+func TestTidy_LeftOut(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	registry := npmtest.Registry(t, map[string][]string{
+		"used": {"1.0.0"}, "fresh": {"1.0.0"}, "in-test": {"1.0.0"}, "@types/node": {"1.0.0"}, "preact": {"1.0.0"},
+		"linter": {"1.0.0"}, "a": {"1.0.0"}, "c": {"1.0.0", "2.0.0"},
+	}, map[string]map[string]string{"linter@1.0.0": {"a": "1", "c": "1"}, "a@1.0.0": {"c": "2"}})
+	app := testApp(t, map[string]string{
+		"main.tsx":  `import "used"; import "fresh";`,
+		"a_test.ts": `import "in-test";`,
+	})
+	content := []byte(`{"devDependencies":{"used":"1","in-test":"1","@types/node":"1","preact":"1","linter":"1","vite":"8"},
+		"udone":{"plugins":["preact-compat"]}}`)
+	client := npmtest.Client(t, registry)
+
+	tools := []string{"@types/node", "in-test", "linter", "preact", "used"}
+
+	got, err := Tidy(ctx, wasmtest.Helper(t), client, app, content, nil, tools)
+
+	require.NoError(t, err, "the versions a linter needs are no conflict")
+	assert.Equal(t, []string{"linter"}, got.LeftOut)
+	m, err := npm.ParseManifest(got.Manifest)
+	require.NoError(t, err)
+	assert.Contains(t, m.DevDependencies, "linter", "package.json keeps it")
+	notLocked, err := m.NotLocked(got.Lock)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"linter"}, notLocked, "dev and build know it from the lock")
+	_, _, err = client.Resolve(ctx, m.Without(notLocked).Reqs(), got.Lock, false)
+	assert.NoError(t, err)
 }
 
 // Tests are run by another tool, from packages it may find elsewhere, as Deno
@@ -145,7 +178,7 @@ func TestTidy_Tests(t *testing.T) {
 	content := []byte(`{"dependencies":{"solid-js":"1","@solidjs/testing-library":"1","not-a-test":"1","unused":"1"},
 		"devDependencies":{"vitest":"2"}}`)
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil, nil)
 
 	require.NoError(t, err, "nothing a test imports is resolved")
 	assert.Empty(t, got.Added)
@@ -170,7 +203,7 @@ func TestTidy_DeclarationFile(t *testing.T) {
 	})
 	content := []byte(`{"dependencies":{"typed-in-dts":"1","referenced-in-dts":"1","unused":"1"}}`)
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"unused"}, got.Removed, "what a declaration file names is kept")
@@ -184,7 +217,7 @@ func TestTidy_AppImportsTest(t *testing.T) {
 		"a_test.ts": `export const a = 1;`,
 	})
 
-	_, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, []byte(`{}`), nil)
+	_, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, []byte(`{}`), nil, nil)
 
 	assert.ErrorContains(t, err, `src/main.tsx imports "./a_test.ts", which is a test: tests are not part of the app`)
 }
@@ -201,7 +234,7 @@ func TestTidy_NothingToDo(t *testing.T) {
 	})
 	content := []byte(`{ "dependencies": { "used": "1" } }`)
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, string(content), string(got.Manifest), "an unchanged file must not be reformatted")
@@ -265,7 +298,7 @@ func TestTidy_UnknownPackage(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := Tidy(ctx, wasmtest.Helper(t), client, apptest.App(t, tt.files), []byte(`{}`), nil)
+			_, err := Tidy(ctx, wasmtest.Helper(t), client, apptest.App(t, tt.files), []byte(`{}`), nil, nil)
 
 			for _, want := range tt.want {
 				assert.ErrorContains(t, err, want)
@@ -280,7 +313,7 @@ func TestTidy_ViteTool(t *testing.T) {
 	app := testApp(t, map[string]string{"main.tsx": `import { ViteSSG } from "vite-ssg"; console.log(ViteSSG);`})
 	client := npmtest.Client(t, npmtest.Registry(t, nil, nil))
 
-	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{ "dependencies": { "vite-ssg": "^28" } }`), nil)
+	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{ "dependencies": { "vite-ssg": "^28" } }`), nil, nil)
 
 	assert.ErrorContains(t, err, `the app imports "vite-ssg", a Vite package udone does not run`)
 }
@@ -291,7 +324,7 @@ func TestTidy_Alias(t *testing.T) {
 	app := testApp(t, map[string]string{"main.tsx": `import { cn } from "@/lib/utils"; import { x } from "~/x"; console.log(cn, x);`, "lib/utils.ts": `export const cn = 1;`})
 	client := npmtest.Client(t, npmtest.Registry(t, nil, nil))
 
-	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil)
+	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil, nil)
 
 	assert.ErrorContains(t, err, `the app imports "~/x", an alias: udone has none; import what is in src as "#/...", with "imports": { "#/*": "./src/*" } in package.json`)
 }
@@ -303,7 +336,7 @@ func TestTidy_FromSrc(t *testing.T) {
 	app := testApp(t, map[string]string{"main.tsx": `import { cn } from "@/lib/utils"; console.log(cn);`, "lib/utils.ts": `export const cn = 1;`})
 	client := npmtest.Client(t, npmtest.Registry(t, nil, nil))
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, got.Added)
@@ -371,7 +404,7 @@ func TestTidy_GitPackages(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := testApp(t, map[string]string{"main.ts": tt.mainTS})
 
-			res, err := Tidy(t.Context(), fakeCompiler{}, fakeResolver{}, app, []byte(tt.manifest), nil)
+			res, err := Tidy(t.Context(), fakeCompiler{}, fakeResolver{}, app, []byte(tt.manifest), nil, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantRem, res.Removed)
@@ -402,7 +435,7 @@ func TestTidy_LocalPackage(t *testing.T) {
 		"packages/old/package.json":    `{"main": "mod.js"}`,
 	})
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, registry), filepath.Join(repo, "app"), []byte(content), nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, registry), filepath.Join(repo, "app"), []byte(content), nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"solid-js@^2.1.0"}, got.Added)
@@ -428,7 +461,7 @@ func TestTidy_LocalPackage_JSR(t *testing.T) {
 	})
 	client := npmtest.Client(t, registry)
 
-	got, err := Tidy(ctx, wasmtest.Helper(t), client, filepath.Join(repo, "app"), []byte(content), nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), client, filepath.Join(repo, "app"), []byte(content), nil, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"@qumo/moq@jsr:^0.31.2"}, got.Added)
@@ -469,7 +502,7 @@ func TestTidy_LocalPackageRanges(t *testing.T) {
 				"packages/client/mod.ts":       `import { createSignal } from "solid-js"; export const client = createSignal;`,
 			})
 
-			got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, registry), filepath.Join(repo, "app"), []byte(content), nil)
+			got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, registry), filepath.Join(repo, "app"), []byte(content), nil, nil)
 
 			if strings.HasPrefix(tt.want, "solid-js@") {
 				require.NoError(t, err)
@@ -547,7 +580,7 @@ func TestTidy_Tailwind(t *testing.T) {
 				"src/style.css": `@import "tailwindcss";`,
 			})
 
-			got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, registry), app, []byte(tt.content), nil)
+			got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, registry), app, []byte(tt.content), nil, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantOn, got.TurnedOn)

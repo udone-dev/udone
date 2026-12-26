@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The first `udone tidy` in an app that has no `js.lock` takes the versions in its `package-lock.json` or `pnpm-lock.yaml`, where they fit, so that moving from Vite does not upgrade every package.
+
+### Fixed
+
+- `tidy` no longer fails on what linters and other tools in `devDependencies` depend on: those that nothing in `src` mentions, and that `js.lock` does not have already, are left out of it, and `tidy` says which. For the types that such a package adds to your tests, name it in `src`, as `/// <reference types="@vitest/browser-playwright" />`.
+- When the newest versions of two packages need different versions of a third, `tidy` tries older ones that `package.json` allows, or newer ones than `js.lock` has, before it fails. An app with `recharts` could not be resolved since `@reduxjs/toolkit` 2.17.
+
 ## [v0.8.0] - 2026-12-25
 
 Coming from 0.7.0:
