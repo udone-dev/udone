@@ -157,10 +157,14 @@ export default function Testing() {
       <h2>Using another browser</h2>
       <p>
         udone downloads a Chrome without a window, about 130 MB, the first time. To use a Chromium
-        of your own, start it on the same machine and name its address. On Linux on ARM this is the
-        only way:
+        of your own, start it on the same machine and name its address. On Linux on ARM udone
+        has none to download, so do this:
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
+      <p data-since="0.9.0">
+        Or let udone start it: set <code>UDONE_BROWSER</code> to its full path, as{" "}
+        <code>/usr/bin/chromium</code>.
+      </p>
       <p>
         On Linux systems that forbid it, such as Ubuntu 24.04 and most containers, the browser runs
         without its sandbox, and udone says so. It loads only your tests and the packages you have
