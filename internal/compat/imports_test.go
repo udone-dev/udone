@@ -125,7 +125,7 @@ func TestImports_Rewrite_AsIs(t *testing.T) {
 		code    string
 		wantErr string
 	}{
-		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: "not a module"},
+		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: `with { type: "json" }`},
 		"a file as written":         {code: `import   "./App.tsx";`},
 		"a style sheet in a string": {code: `const example = 'import "./index.css";';`},
 		"a package":                 {code: `import   "react";`},
