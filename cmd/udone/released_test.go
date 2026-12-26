@@ -34,7 +34,8 @@ const (
 // for whoever has one like it.
 //
 // It needs the packages and chrome-headless-shell, from udone's cache or
-// fetched, and is skipped without them.
+// fetched, and is skipped without them, but in CI, where that would hide what
+// it is to find.
 func TestReleased(t *testing.T) {
 	tests := map[string]struct {
 		// The breaks of 0.5.0, in its changelog. broken is what tidy says of
@@ -183,15 +184,16 @@ func TestReleased_Newest(t *testing.T) {
 }
 
 // runUdone runs the udone command on app, with this test's binary as udonels,
-// and returns what it wrote. It skips the test without a browser, or the
-// packages.
+// and returns what it wrote. But in CI, it skips the test without a browser,
+// or the packages.
 func runUdone(t *testing.T, command, app string) (stdout, stderr string, err error) {
 	t.Helper()
 	exe, exeErr := os.Executable()
 	require.NoError(t, exeErr)
 	t.Setenv("UDONELS", exe)
 	t.Setenv("UDONE_TEST_UDONELS_CHECK", "1")
-	if command == "build" {
+	maySkip := os.Getenv("CI") == ""
+	if command == "build" && maySkip {
 		require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without one
 	}
 	wasm, _ := wasmtest.Paths(t)
@@ -203,7 +205,7 @@ func runUdone(t *testing.T, command, app string) (stdout, stderr string, err err
 		stderr = captureStderr(t, func() { err = run(t.Context(), cfg, slog.New(slog.DiscardHandler)) })
 	})
 
-	if browsertest.Unreachable(err) {
+	if browsertest.Unreachable(err) && maySkip {
 		t.Skip(err)
 	}
 	return stdout, stderr, err
