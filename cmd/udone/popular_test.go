@@ -21,9 +21,9 @@ var popularApps = map[string]struct {
 	link, shown string
 	sources     []string
 }{
-	"react-router":    {link: "/about", shown: `document.querySelector("h1")?.textContent === "About"`},
+	"react-router": {link: "/about", shown: `document.querySelector("h1")?.textContent === "About"`},
 	// recharts' decimal.js-light is CommonJS that is not strict (#657).
-	"shadcn": {link: "/chart", shown: `document.querySelectorAll(".recharts-bar-rectangle path").length === 6`, sources: []string{"'unsafe-eval'"}},
+	"shadcn":          {link: "/chart", shown: `document.querySelectorAll(".recharts-bar-rectangle path").length === 6`, sources: []string{"'unsafe-eval'"}},
 	"solid":           {link: "/about", shown: `document.querySelector("h1")?.textContent === "About"`},
 	"tanstack-router": {link: "/about", shown: `document.querySelector("h3")?.textContent === "About"`},
 }
