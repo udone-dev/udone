@@ -27,6 +27,7 @@ import (
 const hostPage = `<!doctype html><iframe></iframe><script type="module">
 import { startDev } from "./host.js";
 const bytes = (text) => new TextEncoder().encode(text);
+const frame = document.querySelector("iframe");
 let app, dev;
 globalThis.open = async (name) => {
 	dev?.stop();
@@ -37,16 +38,18 @@ globalThis.open = async (name) => {
 	} catch (error) {
 		return error.message;
 	}
-	document.querySelector("iframe").src = "/?" + name;
+	frame.src = "/?" + name;
 	return "";
 };
-globalThis.edit = (name, from, to) => dev.write(name, bytes(app[name].replace(from, to)));
-globalThis.app = () => document.querySelector("iframe").contentWindow;
+globalThis.edit = (name, from, to) => {
+	dev.write(name, bytes(app[name].replace(from, to)));
+	frame.contentWindow.location.reload();
+};
+globalThis.app = () => frame.contentWindow;
 </script>`
 
 // TestBrowser opens the example apps with no server but for the files of the
-// host, and edits a component of each: the page takes it in place, as from
-// udone dev, with the state it had.
+// host, and edits a component of each.
 func TestBrowser(t *testing.T) {
 	b := browsertest.Launch(t)
 	t.Cleanup(func() { assert.NoError(t, b.Stop()) })
@@ -104,8 +107,8 @@ func TestBrowser(t *testing.T) {
 
 	// One after the other in one page, as a CMS goes from site to site.
 	for _, tt := range []struct{ name, file, from, to, before, after string }{
-		{"solid", "src/Label.tsx", "clicked", "pressed", "clicked 1 times", "pressed 1 times"},
-		{"react", "src/Counter.tsx", "count: ", "presses: ", "count: 1", "presses: 1"},
+		{"solid", "src/Label.tsx", "clicked", "pressed", "clicked 1 times", "pressed 0 times"},
+		{"react", "src/Counter.tsx", "count: ", "presses: ", "count: 1", "presses: 0"},
 	} {
 		var failed, text string
 		require.NoError(t, page.Eval(ctx, fmt.Sprintf("open(%q)", tt.name), &failed))

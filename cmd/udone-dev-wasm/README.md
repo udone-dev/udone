@@ -1,16 +1,16 @@
 # udone dev in a browser
 
 The dev server, unchanged, in a Web Worker: a page gives it an app's files and
-shows the app, at its own paths, in a frame. An edit reaches the frame as it does
-from `udone dev`. Nothing is served but the files below. UdoneCMS shows a site
+shows the app, at its own paths, in a frame. Nothing is served but the files below. UdoneCMS shows a site
 this way while its content is written.
 
 ```js
 import { startDev } from "/@udone-host/host.js";
 
 const dev = await startDev(files, console.error); // { "package.json": Uint8Array, … }
-document.querySelector("iframe").src = "/news/";
+frame.src = "/news/";
 dev.write("src/content/news/a.md", bytes); // null removes it
+frame.contentWindow.location.reload();
 dev.stop(); // before another app
 ```
 

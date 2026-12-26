@@ -3,14 +3,9 @@
 // but those of the host.
 const host = "/@udone-host/";
 
-// In place of the dev server's socket, which a page cannot open to a worker.
-const socket = `class WebSocket {
-  static OPEN = 1;
-  readyState = 0;
-  constructor() {
-    new BroadcastChannel("@udone/ws").onmessage = ({ data }) => this.onmessage({ data });
-  }
-}`.replaceAll("\n", " "); // on one line, which the client's source map counts
+// In place of the client's WebSocket, which cannot reach a worker: the client
+// would take it for a server that stopped, and load the page again and again.
+const socket = "class WebSocket {} ";
 
 addEventListener("install", () => skipWaiting());
 addEventListener("activate", (event) => event.waitUntil(clients.claim()));

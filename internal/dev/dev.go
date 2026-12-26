@@ -76,9 +76,6 @@ type Options struct {
 	// changed; empty keeps none. WalkKey names what else the walk depends on,
 	// udone and the compiler: a walk kept with another key is not taken.
 	WalkCache, WalkKey string
-	// Updates, if not nil, is also told each update that the pages are, as the
-	// JSON their client reads: where they cannot open its WebSocket.
-	Updates func(message []byte)
 	// Tests, when not nil, make this the server of udone test.
 	Tests *Tests
 }
@@ -214,7 +211,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	s := &server{
 		c: c, dir: o.AppDir, site: o.Site, locals: locals, app: files, imports: imports, prefix: prefix,
 		plugins: o.Declared.Udone.Plugins,
-		clients: &hub{log: o.Log, out: o.Out, updates: o.Updates, conns: map[*websocket.Conn]bool{}}, log: o.Log,
+		clients: &hub{log: o.Log, out: o.Out, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 		checks:  make(chan struct{}, 1),
 		tests:   o.Tests,

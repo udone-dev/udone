@@ -27,7 +27,6 @@ globalThis.udoneHost = {
     started.resolve(request);
     postMessage({ type: "ready" });
   },
-  update: (message) => postMessage({ type: "update", message }),
   failed: end,
 };
 

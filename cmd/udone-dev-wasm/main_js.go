@@ -78,7 +78,6 @@ func serve(ctx context.Context, host js.Value) error {
 		CacheDir: "/cache", // which is not there, nor needed but to make a record
 		LockID:   importmap.LockID(lock), Packages: packages, Declared: declared,
 		CDN: "https://cdn.jsdelivr.net/npm/", Log: log, Out: os.Stdout,
-		Updates: func(message []byte) { host.Call("update", string(message)) },
 	})
 }
 
