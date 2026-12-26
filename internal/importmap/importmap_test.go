@@ -1251,10 +1251,11 @@ func TestWalkApp_ErrorIn(t *testing.T) {
 	}
 }
 
-func TestWalkApp_NoSuchEntry(t *testing.T) {
+func TestEntries_NoSuchFile(t *testing.T) {
 	app := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(`<script type="module" src="/src/main.tsx"></script>`), 0o644))
 
-	_, err := importmap.WalkApp(t.Context(), jsx.Compiler{}, compat.NewResolver(app), []string{filepath.Join(app, "src", "main.tsx")})
+	_, err := importmap.Entries(app)
 
 	assert.EqualError(t, err, "the page loads /src/main.tsx, which the app does not have: add the file, or fix the src of the script in index.html")
 }
