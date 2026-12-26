@@ -371,13 +371,15 @@ func TestDev_TellsUpdateErrors(t *testing.T) {
 	require.True(t, lines.Scan(), lines.Err())
 	require.Equal(t, "/ logged an error: loaded", lines.Text())
 
-	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte("import.meta.hot.accept(); throw new Error(\"broke\");"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte("type T = 1;\n\nimport.meta.hot.accept();\n  throw new Error(\"broke\");"), 0o644))
 
 	require.True(t, lines.Scan(), lines.Err())
 	for strings.HasPrefix(lines.Text(), "  ") { // the stack of the first
 		require.True(t, lines.Scan(), lines.Err())
 	}
 	assert.Equal(t, "/ threw: Error: broke", lines.Text())
+	require.True(t, lines.Scan(), lines.Err())
+	assert.Equal(t, "      at src/main.ts:4:9", lines.Text(), "the line in the file as edited")
 }
 
 // Under dev, the page's own errors reach the terminal it runs in, by the
@@ -388,7 +390,10 @@ func TestShot_DevTellsErrors(t *testing.T) {
 	b := testBrowser(t)
 	app := apptest.App(t, map[string]string{
 		"index.html": `<!doctype html><html><head><!-- importmap --><script type="module" src="/src/main.ts"></script></head><body></body></html>`,
-		"src/main.ts": `for (const _ of [1, 2]) console.error("%s is%c odd\x1b[2J", "it", "color: red", { a: 1 });
+		"src/main.ts": `type T = {
+	a: number;
+};
+for (const _ of [1, 2]) console.error("%s is%c odd\x1b[2J", "it", "color: red", { a: 1 });
 Promise.reject(new Error("no answer"));
 throw new Error("the app broke");`,
 	})
@@ -422,8 +427,8 @@ throw new Error("the app broke");`,
 		"/login threw: Error: the app broke",
 	}, slices.DeleteFunc(slices.Clone(got), func(line string) bool { return strings.HasPrefix(line, "  ") }), "%q", got)
 	assert.Condition(t, func() bool {
-		return slices.ContainsFunc(got, func(line string) bool { return strings.Contains(line, "at src/main.ts:") })
-	}, "the module and line: %q", got)
+		return slices.ContainsFunc(got, func(line string) bool { return strings.HasSuffix(line, "at src/main.ts:6:7") })
+	}, "the line of the source: %q", got)
 }
 
 func TestShot_NotFound(t *testing.T) {

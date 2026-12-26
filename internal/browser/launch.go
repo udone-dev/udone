@@ -53,7 +53,7 @@ func Launch(ctx context.Context, o Options) (*Browser, error) {
 // fetchShell is the chrome-headless-shell in o.CacheDir, fetched if it is not
 // there.
 func fetchShell(ctx context.Context, o Options) (string, error) {
-	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH)
+	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, exists)
 	if err != nil {
 		return "", err
 	}

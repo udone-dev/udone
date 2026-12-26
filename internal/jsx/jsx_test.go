@@ -125,7 +125,7 @@ func TestCompiler_Bundle_Decorators(t *testing.T) {
 }
 
 func TestCompiler_Compile_Error(t *testing.T) {
-	_, err := jsx.Compiler{ImportSource: "react"}.Compile(t.Context(), "App.tsx", []byte(`<p>`))
+	_, err := jsx.Compiler{ImportSource: "react"}.Compile(t.Context(), "App.tsx", []byte("type A = 1;\n\nconst a = ;"))
 
-	assert.Error(t, err)
+	assert.EqualError(t, err, `line 3: Unexpected ";"`)
 }

@@ -230,9 +230,9 @@ func TestTidy_AppImportsTest(t *testing.T) {
 func TestTidy_NothingToDo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
-	// URLs, node: and paths in CSS are not packages.
+	// URLs and paths in CSS are not packages.
 	app := testApp(t, map[string]string{
-		"main.tsx": `import "used"; import "https://example.test/x.js"; import "node:fs"; import "./a.css";`,
+		"main.tsx": `import "used"; import "https://example.test/x.js"; import "./a.css";`,
 		"a.css":    `@import "b.css"; p { background: url(c.png) }`,
 		"b.css":    ``,
 		"c.png":    ``,

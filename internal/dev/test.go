@@ -124,6 +124,11 @@ func (s *server) handleTests(mux *http.ServeMux, t *Tests, prefix string) {
 				t.Report(file, testapi.Event{Type: "closed"})
 				return
 			}
+			origin := r.Header.Get("Origin")
+			e.Text = s.stack(r.Context(), origin, e.Text)
+			if e.Error != nil {
+				e.Error.Stack = s.stack(r.Context(), origin, e.Error.Stack)
+			}
 			t.Report(file, e)
 		}
 	})

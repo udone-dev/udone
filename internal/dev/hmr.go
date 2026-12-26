@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,8 @@ type message struct {
 type hub struct {
 	log *slog.Logger
 	out io.Writer // for the pages' errors; nil to leave them
+	// source puts the places a stack names in the app's sources (server.stack).
+	source func(ctx context.Context, origin, text string) string
 
 	mu    sync.Mutex
 	conns map[*websocket.Conn]bool
@@ -69,15 +72,23 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := wsjson.Read(r.Context(), conn, &m); err != nil {
 			return // the page has gone
 		}
-		h.tell(m)
+		h.tell(r.Context(), r.Header.Get("Origin"), m)
 	}
 }
 
-// tell prints an error that a page sent.
-func (h *hub) tell(m message) {
+// version is what the URL of a module updated on the page has at its end.
+var version = regexp.MustCompile(`\?t=[\d-]+`)
+
+// tell prints an error that a page at origin sent, with the URLs of the
+// app's modules as their paths in the app.
+func (h *hub) tell(ctx context.Context, origin string, m message) {
 	if h.out == nil {
 		return
 	}
+	if origin != "" { // as every browser sends it
+		m.Message = strings.ReplaceAll(h.source(ctx, origin, m.Message), origin+"/", "")
+	}
+	m.Message = version.ReplaceAllString(m.Message, "")
 	text := strings.Map(func(r rune) rune { // what a page says is not for the terminal to obey
 		if r != '\n' && !unicode.IsPrint(r) {
 			return ' '

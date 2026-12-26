@@ -71,9 +71,11 @@ func TestInlineModules(t *testing.T) {
 }
 
 func TestEntries_NoPage(t *testing.T) {
-	_, err := importmap.Entries(t.TempDir())
+	dir := t.TempDir()
 
-	assert.Error(t, err)
+	_, err := importmap.Entries(dir)
+
+	assert.ErrorContains(t, err, dir+" has no index.html: add the app's page, with <!-- importmap -->")
 }
 
 func TestCompiled(t *testing.T) {

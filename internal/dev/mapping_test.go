@@ -291,7 +291,7 @@ func TestMapping_Refresh_Undeclared(t *testing.T) {
 
 	updated, err := m.refresh(ctx)
 
-	assert.ErrorContains(t, err, "nope is not in package.json")
+	assert.ErrorContains(t, err, `imports "nope", but nope is not in package.json; run udone tidy and start dev again`)
 	assert.False(t, updated)
 	assert.NoFileExists(t, m.path())
 	assert.Zero(t, downloads.Load())

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -167,7 +168,7 @@ func Read(name string) (Record, error) {
 		return r, err
 	}
 	if err := json.Unmarshal(content, &r); err != nil {
-		return r, fmt.Errorf("%s: %w", filepath.Base(name), err)
+		return r, fmt.Errorf("%s: %w; delete it and run udone tidy, which makes it again", filepath.Base(name), err)
 	}
 	return r, nil
 }
@@ -384,7 +385,7 @@ func MakeTests(ctx context.Context, c compiler, appDir, pkgDir string, packages 
 // FileError is an error of a walk in a file of the app or of a local package.
 type FileError struct {
 	File string // as compat.Name names it
-	Line int    // of the import that failed; 0 if unknown
+	Line int    // of what failed; 0 if unknown
 	Text string
 }
 
@@ -427,16 +428,61 @@ func buildError(appDir, dir string, msg api.Message) error {
 		return errors.New(msg.Text)
 	}
 	failed := &FileError{File: name, Text: strings.TrimPrefix(msg.Text, name+" ")}
-	// The location is in the module as compiled, whose lines are not the
-	// file's: the import it holds is looked for in the file.
 	at := msg.Location
+	specifier := ""
 	if end := at.Column + at.Length; end <= len(at.LineText) {
-		specifier := strings.Trim(at.LineText[at.Column:end], `"'`)
-		if source, err := os.ReadFile(file); err == nil && specifier != "" { // else only the line is lost
-			failed.Line = ImportLine(source, specifier)
-		}
+		specifier = strings.Trim(at.LineText[at.Column:end], `"'`)
+	}
+	if strings.HasPrefix(msg.Text, "No loader is configured") {
+		failed.Text = notCompiled(specifier)
+	}
+	source, err := os.ReadFile(file)
+	if err != nil {
+		return failed // only the line is lost
+	}
+	// The location may be in the module as compiled, whose lines are not the
+	// file's: the import it holds is looked for in the file.
+	if specifier != "" {
+		failed.Line = ImportLine(source, specifier)
+	}
+	if failed.Line == 0 && LineIs(source, at.Line, at.LineText) {
+		failed.Line = at.Line
 	}
 	return failed
+}
+
+// LineIs reports whether text is the line of source at line, counted from 1:
+// whether a place in what esbuild read is one in source, not in what a
+// compiler made of it.
+func LineIs(source []byte, line int, text string) bool {
+	lines := strings.Split(string(source), "\n")
+	return line >= 1 && line <= len(lines) && strings.TrimSuffix(lines[line-1], "\r") == text
+}
+
+// notCompiled says that udone cannot read the file specifier imports.
+func notCompiled(specifier string) string {
+	ext := path.Ext(specifier)
+	instead := "a browser runs JavaScript, and udone compiles .ts, .tsx and .jsx to it"
+	if slices.Contains([]string{".scss", ".sass", ".less", ".styl"}, ext) {
+		instead = "write it as .css, or compile it to a .css file with its own tool, and import that"
+	}
+	return fmt.Sprintf("imports %q, but udone does not compile %s files: %s", specifier, ext, instead)
+}
+
+// ImportOf says which of the files a walked imports specifier, and the first
+// line that looks like it, as: src/main.ts:3 imports "clsx". The app is at
+// appDir, and locals are its local packages.
+func (a *App) ImportOf(appDir string, locals []localpkg.Package, specifier string) string {
+	for _, name := range slices.Sorted(maps.Keys(a.Files)) {
+		content, err := os.ReadFile(compat.File(appDir, locals, name))
+		if err != nil {
+			continue // only the place is lost
+		}
+		if line := ImportLine(content, specifier); line > 0 {
+			return fmt.Sprintf(`%s:%d imports "%s"`, name, line, specifier)
+		}
+	}
+	return fmt.Sprintf(`the app imports "%s"`, specifier)
 }
 
 // makeMap walks the app once for the development or the production build:
@@ -814,7 +860,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			if target, ok := appName(imp.Path); ofApp && ok {
 				with := len(imp.With) > 0
 				if path.Ext(target) == ".json" && !with {
-					return nil, fmt.Errorf(`%s imports %q, which a browser takes only as: with { type: "json" }`, importer, imp.Original)
+					return nil, fmt.Errorf("%s %w", importer, compat.NeedsJSON(imp.Original))
 				}
 				continue
 			}
@@ -1082,6 +1128,15 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 		return nil, err
 	}
 	var mu sync.Mutex
+	for _, entry := range entries {
+		if _, err := os.Stat(entry); errors.Is(err, fs.ErrNotExist) {
+			name, ok := compat.Name(appDir, locals, entry)
+			if !ok {
+				name = entry
+			}
+			return nil, fmt.Errorf("the page loads /%s, which the app does not have: add the file, or fix the src of the script in index.html", name)
+		}
+	}
 	found := map[string]bool{}
 	native, isNative := c.(esbuildCompiler)
 	options := api.BuildOptions{
@@ -1121,6 +1176,9 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 						return api.OnResolveResult{}, compat.RootOfApp(args.Path)
 					}
 					return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
+				}
+				if strings.HasPrefix(args.Path, "node:") {
+					return api.OnResolveResult{}, fmt.Errorf("imports %q, a module of Node.js, which a browser does not have: remove the import, or do its work on a server", args.Path)
 				}
 				if strings.HasPrefix(args.Path, "#/") {
 					return api.OnResolveResult{}, fmt.Errorf(`imports %q, which names no file: write its extension, and have "imports" in package.json map it, as "#/*": "./src/*"`, args.Path)
