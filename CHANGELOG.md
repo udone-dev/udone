@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A prerendered page of an app that draws only if its element is empty, `if (!rootElement.innerHTML)`, as those made from TanStack Router's templates do, starts. It showed, but nothing on it worked.
 - `build` and `dev` of an app from udone 0.4 or older say that it needs its framework's plugin, such as `"react"`, in `udone.plugins`. They said nothing, and the page could stay blank.
 
 ## [v0.8.0] - 2026-12-25

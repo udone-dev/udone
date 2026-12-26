@@ -431,6 +431,43 @@ func TestBuild_Prerender_Runtimes(t *testing.T) {
 	}
 }
 
+// TestBuild_Prerender_OnlyWhenEmpty builds apps that draw only if their
+// element is empty, as TanStack Router's templates do: they must start on a
+// prerendered page too.
+func TestBuild_Prerender_OnlyWhenEmpty(t *testing.T) {
+	tests := map[string]string{
+		"react": `import { useState } from "react";
+import { createRoot } from "react-dom/client";
+
+function App() {
+  const [n, setN] = useState(0);
+  return <section><button onClick={() => setN(n + 1)}>{n}</button></section>;
+}
+
+const root = document.getElementById("root")!;
+if (!root.innerHTML) createRoot(root).render(<App />);
+`,
+		"solid": `import { createSignal } from "solid-js";
+import { render } from "@solidjs/web";
+
+function App() {
+  const [n, setN] = createSignal(0);
+  return <section><button onClick={() => setN(n() + 1)}>{n()}</button></section>;
+}
+
+const root = document.getElementById("root")!;
+if (!root.innerHTML) render(() => <App />, root);
+`,
+	}
+	for example, main := range tests {
+		t.Run(example, func(t *testing.T) {
+			out := buildPrerendered(t, example, main)
+
+			assertTakesOver(t, staticHost(t, out, ""), "/", "#root > section")
+		})
+	}
+}
+
 // The heads of two pages, written in components as each framework has it:
 // React moves <title>, <meta> and <link> to the head, and Solid has useHead.
 // React leaves structured data where it is, so an effect adds that to the head.
