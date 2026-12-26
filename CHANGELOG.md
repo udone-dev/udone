@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
+- `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
+
 ## [v0.8.0] - 2026-12-25
 
 Coming from 0.7.0:

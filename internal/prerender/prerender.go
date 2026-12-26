@@ -53,7 +53,7 @@ type Options struct {
 	React   bool
 	Browser browser.Options
 	// NoBrowser, if not nil, says why Browser names no browser, as of a
-	// UDONE_BROWSER that is no endpoint: the pages are written as built.
+	// UDONE_BROWSER that is neither a path nor an endpoint: the pages are written as built.
 	NoBrowser error
 }
 

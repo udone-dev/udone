@@ -28,7 +28,7 @@ func TestShellPlatform(t *testing.T) {
 		"mac on Intel":     {goos: "darwin", goarch: "amd64", want: "mac-x64"},
 		"windows":          {goos: "windows", goarch: "amd64", want: "win64"},
 		"windows on ARM":   {goos: "windows", goarch: "arm64", want: "win64"},
-		"linux on ARM":     {goos: "linux", goarch: "arm64", wantErr: "no build for this platform, linux/arm64: set UDONE_BROWSER"},
+		"linux on ARM":     {goos: "linux", goarch: "arm64", wantErr: "no build for this platform, linux/arm64: install Chromium and set UDONE_BROWSER"},
 		"another platform": {goos: "freebsd", goarch: "amd64", wantErr: "no build for this platform, freebsd/amd64"},
 	}
 	for name, tt := range tests {
