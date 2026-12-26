@@ -313,6 +313,9 @@ type rendered struct {
 	Tags    int            `json:"tags"`
 	Changed map[int]string `json:"changed"`
 	Added   []string       `json:"added"`
+	// FoundEmpty says that the app read innerHTML of an element it renders
+	// into while that was empty, as one does that draws only then.
+	FoundEmpty bool `json:"foundEmpty"`
 }
 
 // localAddress matches host, an address with its port where the pages are
@@ -597,7 +600,8 @@ func oneLine(s string) string {
 // r's content in its elements and r's head. takeOver is the URL of the
 // script, from the output or from the root of the host, that removes what was
 // written once the app adds its own: the content, for frameworks that add to
-// what an element holds, and the head's elements.
+// what an element holds, and the head's elements. It also has an app that
+// draws only into an empty element find it so.
 // The preloads are linked at the end of the head. The comments are still to be
 // put back.
 func (s shell) write(depth int, r rendered, takeOver string, preloads []preload) string {
@@ -606,15 +610,21 @@ func (s shell) write(depth int, r rendered, takeOver string, preloads []preload)
 		open := page[t[0] : t[0]+strings.Index(page[t[0]:t[1]], ">")+1]
 		page = page[:t[0]] + open + html.EscapeString(r.Title) + "</title>" + page[t[1]:]
 	}
-	marked := !s.inPlace && len(r.Mounts) > 0
+	mark := " data-udone-prerendered"
+	if s.inPlace {
+		mark = ""
+		if r.FoundEmpty {
+			mark = ` data-udone-prerendered="in-place"`
+		}
+	}
 	for _, id := range s.mounts {
 		content, ok := r.Mounts[id]
 		if !ok {
 			continue
 		}
-		page = fill(page, id, content, marked)
+		page = fill(page, id, content, mark)
 	}
-	if marked || len(r.Added) > 0 {
+	if mark != "" && len(r.Mounts) > 0 || len(r.Added) > 0 {
 		if i := moduleScript.FindStringIndex(page); i != nil {
 			page = page[:i[0]] + `<script type="module" src="` + html.EscapeString(fromPage(depth, takeOver)) + `"></script>` + page[i[0]:]
 		}
@@ -777,7 +787,7 @@ func setRootAttr(page, name string, value *string) string {
 
 // fill puts content into the empty element with the id, marking it as
 // prerendered if marked.
-func fill(page, id, content string, marked bool) string {
+func fill(page, id, content, mark string) string {
 	body := findBody(page)
 	for _, m := range emptyElement.FindAllStringSubmatchIndex(page[body[0]:], -1) {
 		if page[body[0]+m[4]:body[0]+m[5]] != id {
@@ -786,9 +796,7 @@ func fill(page, id, content string, marked bool) string {
 		start, end := body[0]+m[0], body[0]+m[1]
 		element := page[start:end]
 		open := element[:strings.Index(element, ">")]
-		if marked {
-			open += " data-udone-prerendered"
-		}
+		open += mark
 		closing := element[strings.LastIndex(element, "</"):]
 		return page[:start] + open + ">" + content + closing + page[end:]
 	}
