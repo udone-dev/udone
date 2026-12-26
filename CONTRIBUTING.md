@@ -32,6 +32,7 @@ The first run downloads the Solid compiler and a headless browser. Tests that ne
 | `internal/wasm/` | Runs the compiler that Solid publishes, in wazero |
 | `cmd/udone/` | The command (Go) |
 | `cmd/udone-wasm/` | Browser WASM entrypoint for the playground |
+| `cmd/udone-dev-wasm/` | `udone dev` in a browser, for UdoneCMS |
 | `internal/` | The steps the commands run: resolving and fetching packages, the import map, `tidy`, `build`, the dev server and HMR, and more |
 | `install/` | The installers udone.dev serves |
 | `examples/` | Small apps to try it with: `solid`, `react`, `preact` |

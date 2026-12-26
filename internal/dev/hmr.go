@@ -52,6 +52,8 @@ type message struct {
 type hub struct {
 	log *slog.Logger
 	out io.Writer // for the pages' errors; nil to leave them
+	// updates is Options.Updates.
+	updates func(message []byte)
 
 	mu    sync.Mutex
 	conns map[*websocket.Conn]bool
@@ -104,6 +106,10 @@ func (h *hub) remove(conn *websocket.Conn) {
 }
 
 func (h *hub) send(ctx context.Context, m message) {
+	if h.updates != nil {
+		text, _ := json.Marshal(m) // not actionable: strings always marshal
+		h.updates(text)
+	}
 	h.mu.Lock()
 	conns := make([]*websocket.Conn, 0, len(h.conns))
 	for conn := range h.conns {

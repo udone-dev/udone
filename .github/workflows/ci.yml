@@ -123,7 +123,7 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: GOOS=js GOARCH=wasm go vet ./cmd/udone-wasm
+      - run: GOOS=js GOARCH=wasm go vet ./cmd/udone-wasm ./cmd/udone-dev-wasm
       # Built the way the release builds it, with the WASM inside.
       - name: Build udone
         run: |
