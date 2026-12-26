@@ -1,0 +1,22 @@
+{
+  "private": true,
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "udone": {
+    "plugins": [
+      "commonjs",
+      "react",
+      "react-refresh"
+    ]
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-refresh": "^0.19.0"
+  }
+}

@@ -20,9 +20,16 @@ import (
 // its meta and link elements, and all of them, to tell those the app adds.
 // It also makes document.prerendering true, as in a page a browser prerenders,
 // so the app can keep what depends on the visitor out of the HTML: nobody
-// visits this page, so prerenderingchange never comes.
+// visits this page, so prerenderingchange never comes. And it notes the ids of
+// the elements whose innerHTML a script read while they were empty.
 const watchScript = `(() => {
-  const w = { errors: [], changed: 0, built: null };
+  const w = { errors: [], changed: 0, built: null, foundEmpty: new Set() };
+  const { get, ...inner } = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+  Object.defineProperty(Element.prototype, "innerHTML", { ...inner, get() {
+    const html = get.call(this);
+    if (html === "") w.foundEmpty.add(this.id);
+    return html;
+  } });
   Object.defineProperty(window, "__udonePrerender", { value: w });
   Object.defineProperty(document, "prerendering", { value: true });
   addEventListener("error", (e) => { w.errors.push(String((e.error && e.error.stack) || e.message)); });
@@ -70,7 +77,7 @@ const collectScript = `((ids) => {
   // An SVG <a>'s href is no string: its attribute, read against the page.
   const resolve = (a) => { try { return new URL(a.getAttribute("href"), document.baseURI).href; } catch { return ""; } };
   const links = [...document.querySelectorAll("a[href]")].filter((a) => !a.hasAttribute("download")).map(resolve).filter((href) => href !== "");
-  const { built } = window.__udonePrerender;
+  const { built, foundEmpty } = window.__udonePrerender;
   const { lang, dir } = document.documentElement;
   const changed = {};
   built.tags.forEach(({ el, html }, i) => {
@@ -82,7 +89,7 @@ const collectScript = `((ids) => {
     rendered: {
       mounts, title: document.title,
       lang: lang === built.lang ? null : lang, dir: dir === built.dir ? null : dir,
-      tags: built.tags.length, changed, added,
+      tags: built.tags.length, changed, added, foundEmpty: ids.some((id) => foundEmpty.has(id)),
     },
     links,
   };

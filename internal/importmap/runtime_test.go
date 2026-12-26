@@ -72,3 +72,28 @@ func TestRendersInPlace(t *testing.T) {
 		})
 	}
 }
+
+func TestRuntimeWarning(t *testing.T) {
+	tests := map[string]struct {
+		plugins []string
+		imports map[string]bool
+		want    string // a part of it, or empty for no warning
+	}{
+		"no plugin":              {imports: map[string]bool{"react": true, "react-dom/client": true}, want: `imports "react" with no runtime plugin on`},
+		"another plugin":         {plugins: []string{"commonjs"}, imports: map[string]bool{"@solidjs/web": true}, want: `add "solid" to udone.plugins`},
+		"its plugin":             {plugins: []string{"react"}, imports: map[string]bool{"react": true}},
+		"react by preact-compat": {plugins: []string{"preact", "preact-compat"}, imports: map[string]bool{"react": true}},
+		"no framework":           {imports: map[string]bool{"greet": true, "hono/client": true}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := RuntimeWarning(tt.plugins, tt.imports)
+
+			if tt.want == "" {
+				assert.Empty(t, got)
+			} else {
+				assert.Contains(t, got, tt.want)
+			}
+		})
+	}
+}
