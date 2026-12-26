@@ -667,7 +667,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	if cfg.command == "new" {
-		if err := scaffold.Write(appDir, cfg.template); err != nil {
+		if err := scaffold.Write(appDir, cfg.template, majorMinor(version)); err != nil {
 			return err
 		}
 		fmt.Printf("wrote the %s app in %s\n", cfg.template, appDir)
@@ -704,6 +704,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return fmt.Errorf("%s has no package.json: name the app's directory, as udone %s DIR, or make a new app with udone new DIR", appDir, cfg.command)
 	}
 	if err != nil {
+		return err
+	}
+	if err := checkAppVersion(content, version); err != nil {
 		return err
 	}
 	lockPath := filepath.Join(appDir, "js.lock")
