@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An app can say the oldest udone it works with, as `"udone": { "version": "0.9" }` in `package.json`: an older udone, from 0.9.0 on, stops and says to upgrade. `udone new` writes it; an app without it works as before.
+
 ## [v0.8.1] - 2026-12-26
 
 **Update if you use 0.8.0 with React.** Pages of some apps, such as those made from TanStack Router's templates, showed but did not react to clicks. They work now, and so does adding packages like `recharts`, which `udone tidy` could not resolve. Run `udone upgrade`, then `udone build`. Your app needs no change.
