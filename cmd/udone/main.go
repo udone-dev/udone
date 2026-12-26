@@ -807,10 +807,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	leftOut, err := tidy.Unused(appDir, declared.Udone.Plugins, tools)
-	if err != nil {
-		return err
-	}
+	var leftOut []string // of the tools, those nothing in src uses
 	if cfg.command == "tidy" {
 		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked, tools)
 		if err != nil {
@@ -821,6 +818,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if declared, err = npm.ParseManifest(content); err != nil {
 			return err
 		}
+	} else if leftOut, err = tidy.Unused(appDir, declared.Udone.Plugins, tools); err != nil {
+		return err
 	}
 	declared = declared.Without(leftOut)
 	frozen := cfg.command != "tidy" // new is tidy by now
