@@ -22,6 +22,11 @@ To release, rename that heading to the version and date, such as
 `## [v0.4.0] - 2026-12-11`, add an empty `[Unreleased]` above it, merge, and
 push the `v0.4.0` tag. Without the section the release fails.
 
+The first release of a minor version, such as v0.9.0, also adds an app that it
+wrote to `cmd/udone/testdata/released`; a test fails until it is there and says
+how to make it. Never change the apps of older releases: they are what people
+have.
+
 Open the section, before its first `###`, with a few sentences for the release
 page on GitHub: what users gain, the main thing first, and what upgrading needs.
 The page shows that and links to the rest. A section with no opening, as of a
