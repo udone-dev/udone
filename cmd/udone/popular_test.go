@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -86,8 +87,13 @@ func usePopular(t *testing.T, name, app string) {
 	stdout, _, err := runUdone(t, "check", app)
 	assert.NoError(t, err)
 	assert.Empty(t, stdout)
-	_, stderr, err := runUdone(t, "build", app)
+	stdout, stderr, err := runUdone(t, "build", app)
 	require.NoError(t, err)
+	if slices.Contains(popularApps[name].sources, "'unsafe-eval'") {
+		assert.Contains(t, stdout, "without it, the browser blocks decimal.js-light\n")
+	} else {
+		assert.NotContains(t, stdout, "'unsafe-eval'")
+	}
 	assert.NotContains(t, stderr, "warning: prerender")
 
 	b := browsertest.Launch(t)

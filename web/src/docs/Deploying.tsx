@@ -233,7 +233,11 @@ export default function Deploying() {
         The hashes can change with each build, so have your deploy read them from{" "}
         <code>dist/udone/csp.json</code> instead of copying them once. Add what your own app needs,
         such as a payment provider's address. If a CommonJS package is blocked, it needs{" "}
-        <code>'unsafe-eval'</code>.
+        <code>'unsafe-eval'</code>.{" "}
+        <span data-since="0.9.0">
+          The build names such packages below the policy, and leaves{" "}
+          <code>'unsafe-eval'</code> for you to add, as it lets the page run any text as code.
+        </span>
       </p>
 
       <h2 id="what-build-writes">If a file is missing from dist</h2>
