@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Once `build` splits an app, a chunk imports what it needs of the modules the page runs at its start by name from the page's file, rather than through a `require()` of each module that the page's file held for it. Those `require()`s had esbuild wrap the module, and everything it imports, in a function, and keep every name it exports, used or not. On qumo-deploy's console, a first visit downloads 115.9 KiB with brotli rather than 118.8 (401.5 KiB raw rather than 410.2), and all its scripts come to 402.9 KiB rather than 413.5. Modules still run once each, in the order they would unbundled.
+
 ## [v0.8.1] - 2026-12-26
 
 **Update if you use 0.8.0 with React.** Pages of some apps, such as those made from TanStack Router's templates, showed but did not react to clicks. They work now, and so does adding packages like `recharts`, which `udone tidy` could not resolve. Run `udone upgrade`, then `udone build`. Your app needs no change.
@@ -35,7 +39,6 @@ Also new:
 
 ### Changed
 
-- Once `build` splits an app, a chunk imports what it needs of the modules the page runs at its start by name from the page's file, rather than through a `require()` of each module that the page's file held for it. Those `require()`s had esbuild wrap the module, and everything it imports, in a function, and keep every name it exports, used or not. On qumo-deploy's console, a first visit downloads 115.9 KiB with brotli rather than 118.8 (401.5 KiB raw rather than 410.2), and all its scripts come to 402.9 KiB rather than 413.5. Modules still run once each, in the order they would unbundled.
 - More errors say where they are and what to do next: `udone dev` names the file and line that import a package missing from `package.json`, a syntax error has its line, a JSON import without `with { type: "json" }` says so in `dev` and `build` too, and a missing `package.json` or `index.html`, a broken `js.lock`, a taken port, no network, a module of Node.js, a `.scss` file and an import with `?react` say what to do (#543).
 
 ## [v0.8.0] - 2026-12-25
