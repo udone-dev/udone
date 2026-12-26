@@ -120,6 +120,7 @@ jobs:
         with:
           sparse-checkout: |
             docker
+            examples/go-server
             examples/react
             web/src/docs/docker
       - name: Make and build an app of each kind

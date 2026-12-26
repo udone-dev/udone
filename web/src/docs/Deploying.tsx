@@ -199,6 +199,13 @@ export default function Deploying() {
         If your backend is built in a container already, copy udone into that stage instead:
       </p>
       <CodeBlock code={dockerfile("go")} label="Dockerfile" />
+      <p data-since="0.9.0">
+        For a whole app to start from, copy the{" "}
+        <a href="https://github.com/udone-dev/udone/tree/main/examples/go-server">
+          Go server with a React page
+        </a>
+        . Its image holds only the server's binary, with prerendered pages in it.
+      </p>
       <Show
         when={withBrowser()}
         fallback={

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds both images from the udone-linux-* in the directory $1, and with them
-# the Dockerfiles that the docs show (web/src/docs/docker) around a small app.
-# Then it runs those and checks what they serve. It pushes nothing.
+# the Dockerfiles that the docs show (web/src/docs/docker) around small apps,
+# and that of examples/go-server. Then it runs those and checks what they
+# serve. It pushes nothing.
 set -euo pipefail
 
 dist=$(cd "$1" && pwd)
@@ -27,6 +28,21 @@ get() {
 }
 has() { grep -qF -- "$1" "$work/body" || fail "the page lacks $1"; }
 cached() { grep -qi '^cache-control:.*immutable' "$work/head"; }
+# hashed checks that browsers keep the files that the page just got from port
+# $1 names, and no missing one.
+hashed() {
+  local file files
+  files=$(grep -oE '/(src|udone/npm)/[^"]+\.js' "$work/body" | sort -u)
+  grep -q ^/src/ <<<"$files" && grep -q ^/udone/npm/ <<<"$files" || fail "the page names no files to check"
+  for file in $files; do
+    get "$1" "$file" 200
+    cached || fail "$file is not kept"
+  done
+  for file in /src/missing.js /udone/npm/missing.js; do
+    get "$1" "$file" 404
+    ! cached || fail "the 404 of $file is kept"
+  done
+}
 
 # The images have the names by which the docs' Dockerfiles take them.
 image() { grep -o 'ghcr\.io[^ ]*' "$docs/$1"; }
@@ -42,29 +58,31 @@ cp docker/test/main.tsx "$work/web/src/main.tsx"
 cp "$docs/nginx.conf" "$work/web/"
 docker build -f "$docs/web.Dockerfile" -t udone-test-web "$work/web"
 
-cp -r docker/test/server "$work/server"
-cp -r "$work/web/." "$work/server/web/"
-docker build -f "$docs/go.Dockerfile" -t udone-test-go "$work/server"
+docker build -f "$docs/go.Dockerfile" -t udone-test-go examples/go-server
+docker build -t udone-test-example examples/go-server
 
 echo "nginx, with prerendered pages"
 containers+=("$(docker run -d -p 127.0.0.1:8081:80 udone-test-web)")
 get 8081 / 200
 has '<h1>Home</h1>'
-files=$(grep -oE '/(src|udone/npm)/[^"]+\.js' "$work/body" | sort -u)
-grep -q ^/src/ <<<"$files" && grep -q ^/udone/npm/ <<<"$files" || fail "the page names no files to check"
-for file in $files; do
-  get 8081 "$file" 200
-  cached || fail "$file is not kept"
-done
+hashed 8081
 get 8081 /about 200
 has '<h1>About</h1>'
 get 8081 /users/123 200
 has '<div id="root"></div>'
 ! cached || fail "a page is kept"
-for file in /src/missing.js /udone/npm/missing.js; do
-  get 8081 "$file" 404
-  ! cached || fail "the 404 of $file is kept"
-done
+
+echo "examples/go-server"
+containers+=("$(docker run -d -p 127.0.0.1:8083:8080 udone-test-example)")
+get 8083 / 200
+has '<h1>Books</h1>'
+hashed 8083
+get 8083 /books/2 200
+has '<div id="root"></div>'
+! cached || fail "a page is kept"
+get 8083 /api/books/2 200
+has '"Frankenstein"'
+get 8083 /api/missing 404
 
 echo "a Go server, in a stage without a browser"
 containers+=("$(docker run -d -p 127.0.0.1:8082:8080 udone-test-go /server)")

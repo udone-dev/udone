@@ -146,7 +146,7 @@ jobs:
           ! go list -deps ./cmd/udone | grep -q internal/tsgo
       - name: dev serves the examples and writes nothing
         run: |
-          for app in examples/*/; do
+          for app in $(dirname examples/*/{,web/}index.html); do
             "$RUNNER_TEMP/udone" dev "$app" &
             page=$(curl --fail --silent --retry 60 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/)
             grep -q importmap <<<"$page"
@@ -159,13 +159,13 @@ jobs:
       - name: check finds no type errors in the examples and the sites, and writes nothing
         run: |
           before=$(git status --porcelain --ignored -- examples web)
-          for app in examples/*/ web; do
+          for app in $(dirname examples/*/{,web/}index.html) web; do
             "$RUNNER_TEMP/udone" check "$app"
           done
           test "$before" = "$(git status --porcelain --ignored -- examples web)"
       - name: build the examples, the demos and the sites
         run: |
-          for app in examples/*/; do
+          for app in $(dirname examples/*/{,web/}index.html); do
             "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/$(basename "$app")" "$app"
           done
           "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/site" web/index.html
@@ -218,7 +218,7 @@ jobs:
           # Four at a time, as many as the runner has cores.
           failed=0 pids=()
           finish() { for pid in "${pids[@]}"; do wait "$pid" || failed=1; done; pids=(); }
-          for app in react preact solid demo-react demo-preact demo-solid demo-lit demo-vanilla site docs play; do
+          for app in react preact solid web demo-react demo-preact demo-solid demo-lit demo-vanilla site docs play; do
             port=$((port + 1))
             render "$RUNNER_TEMP/$app" "$port" & pids+=($!)
             [ "${#pids[@]}" -lt 4 ] || finish
@@ -236,7 +236,7 @@ jobs:
             -solid-wasm web/src/play/wasm/solid.wasm
       - name: tidy keeps the committed package.json and lock
         run: |
-          for app in examples/*/; do
+          for app in $(dirname examples/*/{,web/}index.html); do
             "$RUNNER_TEMP/udone" tidy -cache "$RUNNER_TEMP/cache" "$app"
           done
           git diff --exit-code -- examples
