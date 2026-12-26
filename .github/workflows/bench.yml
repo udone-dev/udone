@@ -125,6 +125,14 @@ jobs:
             -n "$PLAY_RUNS" -edits "$PLAY_EDITS" \
             -commit "$(git rev-parse --short HEAD)" \
             -json "$RUNNER_TEMP/playground.json"
+      - name: An image of a Go server with its page, against Node.js and Vite
+        if: inputs.only == '' || inputs.only == 'docker'
+        env:
+          BUILDS: ${{ inputs.runs && '10' || '1' }}
+        run: |
+          mkdir "$RUNNER_TEMP/dist"
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/dist/udone-linux-$(go env GOARCH)" ./cmd/udone
+          bash bench/docker/bench.sh "$RUNNER_TEMP/dist" "$BUILDS" "$RUNNER_TEMP/docker.json"
       - name: Which replica
         env:
           REPLICA: ${{ matrix.replica }}
