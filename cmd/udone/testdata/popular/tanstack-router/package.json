@@ -1,0 +1,28 @@
+{
+  "name": "tanstack-router-react-example-basic-react-query-file-based",
+  "private": true,
+  "type": "module",
+  "udone": {
+    "plugins": [
+      "commonjs",
+      "react",
+      "react-refresh",
+      "tailwind"
+    ]
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.102.0",
+    "@tanstack/react-query-devtools": "~5.102.0",
+    "@tanstack/react-router": "^1.172.1",
+    "@tanstack/react-router-devtools": "^1.167.7",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-refresh": "^0.19.0",
+    "tailwindcss": "^4.2.2"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "typescript": "^6.0.2"
+  }
+}

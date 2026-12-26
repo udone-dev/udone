@@ -837,9 +837,9 @@ func buildApp(t *testing.T, app string, flags ...string) error {
 // staticHost serves the output out at the path root, as "/app", or at the
 // root of the host for "", as a static host does with a single-page
 // application fallback: a file as it is, a directory's index.html, and
-// index.html for any other page, under the script-src the build wrote. It
-// returns the host's URL.
-func staticHost(t *testing.T, out, root string) string {
+// index.html for any other page, under the script-src the build wrote and
+// sources. It returns the host's URL.
+func staticHost(t *testing.T, out, root string, sources ...string) string {
 	t.Helper()
 	content, err := os.ReadFile(filepath.Join(out, "udone", "csp.json"))
 	require.NoError(t, err)
@@ -852,7 +852,7 @@ func staticHost(t *testing.T, out, root string) string {
 		} else if err == nil && info.IsDir() && !strings.HasSuffix(r.URL.Path, "/") {
 			r.URL.Path += "/"
 		}
-		w.Header().Set("Content-Security-Policy", "script-src "+strings.Join(policy["script-src"], " "))
+		w.Header().Set("Content-Security-Policy", "script-src "+strings.Join(slices.Concat(policy["script-src"], sources), " "))
 		// Whatever Windows' table says: it has .mjs, as Preact's files are,
 		// as text/plain, which a browser will not run as a module.
 		if ext := path.Ext(r.URL.Path); ext == ".js" || ext == ".mjs" {
