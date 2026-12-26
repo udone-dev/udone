@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -45,7 +44,7 @@ func explainUnknown(err error, appDir string, locals []localpkg.Package, walked 
 		return err // a dependency of a package, or one only package.json names
 	}
 	if !aliased {
-		err = fmt.Errorf("%s: %w", importOf(appDir, locals, walked, first), err)
+		err = fmt.Errorf("%s: %w", walked.ImportOf(appDir, locals, first), err)
 		if configs, globErr := filepath.Glob(filepath.Join(appDir, "vite.config.*")); globErr == nil && len(configs) > 0 {
 			err = fmt.Errorf("%w\nif it is an alias of %s, which udone does not read, %s", err, filepath.Base(configs[0]), insteadOfAlias)
 		}
@@ -54,7 +53,7 @@ func explainUnknown(err error, appDir string, locals []localpkg.Package, walked 
 	var imports []string
 	for _, s := range specifiers {
 		if alias.Matches(s) {
-			imports = append(imports, importOf(appDir, locals, walked, s))
+			imports = append(imports, walked.ImportOf(appDir, locals, s))
 		}
 	}
 	return fmt.Errorf("%s\nnpm has no package %s: %s maps \"%s\" to \"%s\", which udone does not read; %s",
@@ -85,19 +84,4 @@ func insteadOf(alias compat.Alias) string {
 		return "import the package from npm or JSR instead, declared in package.json"
 	}
 	return insteadOfAlias
-}
-
-// importOf names the import of specifier and the first line that looks like
-// it, in the files walked.
-func importOf(appDir string, locals []localpkg.Package, walked *importmap.App, specifier string) string {
-	for _, name := range slices.Sorted(maps.Keys(walked.Files)) {
-		content, err := os.ReadFile(compat.File(appDir, locals, name))
-		if err != nil {
-			continue // only the place is lost
-		}
-		if line := importmap.ImportLine(content, specifier); line > 0 {
-			return fmt.Sprintf(`%s:%d imports "%s"`, name, line, specifier)
-		}
-	}
-	return fmt.Sprintf(`the app imports "%s"`, specifier)
 }

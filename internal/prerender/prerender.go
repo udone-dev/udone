@@ -53,7 +53,7 @@ type Options struct {
 	React   bool
 	Browser browser.Options
 	// NoBrowser, if not nil, says why Browser names no browser, as of a
-	// UDONE_BROWSER that is no endpoint: the pages are written as built.
+	// UDONE_BROWSER that is neither a path nor an endpoint: the pages are written as built.
 	NoBrowser error
 }
 
@@ -85,18 +85,29 @@ type Report struct {
 
 // takeOverScript removes what was prerendered into an element once the app
 // adds to it what it draws, before the browser paints: Solid's render, for
-// one, adds to an element rather than draw in place of what it holds. An
-// element of the head goes once the app adds one of its kind, as React does;
-// one the app takes for its own, as Solid's useHead does, stays. Structured
-// data is all of one kind, as an app that adds one adds all it had; but
-// useHead, whose elements have data-dh, takes those of a page one by one, and
-// there only the same text is a copy. It runs before the app's own scripts.
+// one, adds to an element rather than draw in place of what it holds. The
+// first read of the element's innerHTML before that finds it empty, as it is in
+// index.html: an app that draws only into an empty element, as those of
+// TanStack Router do, would never start. An element of the head goes once the
+// app adds one of its kind, as React does; one the app takes for its own, as
+// Solid's useHead does, stays. Structured data is all of one kind, as an app
+// that adds one adds all it had; but useHead, whose elements have data-dh,
+// takes those of a page one by one, and there only the same text is a copy. It
+// runs before the app's own scripts.
 const takeOverScript = `for (const el of document.querySelectorAll("body [data-udone-prerendered]")) {
+  const inPlace = el.dataset.udonePrerendered === "in-place";
   el.removeAttribute("data-udone-prerendered");
   const prerendered = [...el.childNodes];
+  const { set } = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML");
+  Object.defineProperty(el, "innerHTML", { configurable: true, set, get() {
+    delete el.innerHTML;
+    return el.lastChild === prerendered.at(-1) ? "" : el.innerHTML;
+  } });
   const o = new MutationObserver((records) => {
     if (!records.some((r) => [...r.addedNodes].some((n) => !prerendered.includes(n)))) return;
     o.disconnect();
+    delete el.innerHTML;
+    if (inPlace) return;
     for (const n of prerendered) if (n.parentNode === el) n.remove();
   });
   o.observe(el, { childList: true });
@@ -518,7 +529,7 @@ func write(o Options, s shell, results []crawled, at string, rep *Report) error 
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was not rendered, so it is written as it was built: %v", c.path, c.err))
 		case c.result.threw != "":
 			threw, _, _ := strings.Cut(strings.TrimSpace(c.result.threw), "\n") // without the stack
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s threw, so it is written as far as it got: %s", c.path, oneLine(threw)))
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s threw, so it is written as far as it got: %s; open it in udone dev to see where", c.path, oneLine(threw)))
 		case c.result.late != "":
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("prerender: %s was still busy after %s, so it is written as it was then; it waited for %s", c.path, pageTimeout, c.result.late))
 		}

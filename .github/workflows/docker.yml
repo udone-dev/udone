@@ -1,0 +1,33 @@
+name: Docker
+
+# Builds the images, the Dockerfiles that the docs show and that of
+# examples/go-server, and checks what they serve (docker/test/test.sh). The release does so too, with its own
+# binaries, before it publishes them.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/docker.yml
+      - docker/**
+      - examples/go-server/**
+      - web/src/docs/docker/**
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: mkdir "$RUNNER_TEMP/dist" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/dist/udone-linux-$(go env GOARCH)" ./cmd/udone
+      - run: bash docker/test/test.sh "$RUNNER_TEMP/dist"

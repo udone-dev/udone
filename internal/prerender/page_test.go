@@ -310,6 +310,11 @@ func TestShell_Write_Head(t *testing.T) {
 			inPlace:  true,
 			wantNot:  []string{`prerender.js`, `data-udone-prerendered`},
 		},
+		"drawn in place, only when empty": {
+			rendered: rendered{Tags: 3, Mounts: mounts, FoundEmpty: true},
+			inPlace:  true,
+			want:     []string{`<div id="root" data-udone-prerendered="in-place"><p>shop</p></div>`, `src="/udone/prerender.js"`},
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

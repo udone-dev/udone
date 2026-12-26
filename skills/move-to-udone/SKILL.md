@@ -89,7 +89,9 @@ work, in this order of preference:
    script.
 3. `udone tidy`: it resolves, writes `js.lock` and `js.importmap.json`, and
    names what is missing. Repeat until it passes. It names Vite's own
-   packages: leave them while Vite still builds the app.
+   packages: leave them while Vite still builds the app. Run it before you
+   delete `package-lock.json` or `pnpm-lock.yaml`: from udone 0.8.1 it keeps
+   their versions.
 4. `udone check`: type errors, as `go vet` reports them.
 5. `udone build`, then serve `dist` and load the page in a browser: no errors
    in the console, and the pages look as Vite's build does.

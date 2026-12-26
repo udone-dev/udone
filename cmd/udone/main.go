@@ -700,6 +700,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 
 	manifestPath := filepath.Join(appDir, "package.json")
 	content, err := os.ReadFile(manifestPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s has no package.json: name the app's directory, as udone %s DIR, or make a new app with udone new DIR", appDir, cfg.command)
+	}
 	if err != nil {
 		return err
 	}
@@ -716,6 +719,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	locked := oldLock
 	if cfg.update {
 		locked = nil
+	}
+	otherLock := "" // the lock of npm or pnpm that tidy takes the versions of
+	if cfg.command == "tidy" && !cfg.update && locked == nil {
+		if locked, otherLock, err = npm.OtherLock(appDir); err != nil {
+			return err
+		}
 	}
 	declared, err := npm.ParseManifest(content)
 	if err != nil {
@@ -797,17 +806,25 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 	}
 	var added, removed, turnedOn []string // what tidy changed in package.json
+	tools, err := declared.NotLocked(oldLock)
+	if err != nil {
+		return err
+	}
+	var leftOut []string // of the tools, those nothing in src uses
 	if cfg.command == "tidy" {
-		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked)
+		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked, tools)
 		if err != nil {
 			return err
 		}
 		content, locked = result.Manifest, result.Lock
-		added, removed, turnedOn = result.Added, result.Removed, result.TurnedOn
+		added, removed, turnedOn, leftOut = result.Added, result.Removed, result.TurnedOn, result.LeftOut
 		if declared, err = npm.ParseManifest(content); err != nil {
 			return err
 		}
+	} else if leftOut, err = tidy.Unused(appDir, declared.Udone.Plugins, tools); err != nil {
+		return err
 	}
+	declared = declared.Without(leftOut)
 	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
@@ -1039,7 +1056,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		ln, err := net.Listen("tcp", cfg.addr)
 		if err != nil {
-			return err
+			return fmt.Errorf("cannot listen at %s; if another program has the port, as another udone dev, stop it, or take another port with -addr, as -addr 127.0.0.1:5200: %w", cfg.addr, err)
 		}
 		// Left nil, not a nil pointer, without the plugin.
 		var watched interface {
@@ -1113,8 +1130,14 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	for _, name := range turnedOn {
 		fmt.Printf("turned on the %s plugin\n", name)
 	}
+	if otherLock != "" {
+		fmt.Printf("took the versions in %s that fit; delete it once done with Vite\n", otherLock)
+	}
 	if tools := declared.ViteTools(); len(tools) > 0 {
 		fmt.Printf("left out Vite's %s; remove them from package.json once done with Vite\n", strings.Join(tools, ", "))
+	}
+	if len(leftOut) > 0 {
+		fmt.Printf("left out %s: nothing in src uses them\n", strings.Join(leftOut, ", "))
 	}
 	for _, field := range declared.Gone() {
 		fmt.Printf("udone no longer reads %s in package.json; remove it\n", field)
@@ -1135,8 +1158,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	return nil
 }
 
-// browserOptions are the browser of command: the Chromium whose DevTools
-// endpoint UDONE_BROWSER names, or chrome-headless-shell, kept in cacheDir.
+// browserOptions are the browser of command: the Chromium that UDONE_BROWSER
+// names, by its full path or its DevTools endpoint, or chrome-headless-shell,
+// kept in cacheDir.
 // What the user should know of it goes to stderr.
 func browserOptions(command, cacheDir string) (browser.Options, error) {
 	o := browser.Options{
@@ -1145,7 +1169,9 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 			fmt.Fprintf(os.Stderr, "udone "+command+": "+format+"\n", args...)
 		},
 	}
-	if value := os.Getenv("UDONE_BROWSER"); value != "" {
+	if value := os.Getenv("UDONE_BROWSER"); filepath.IsAbs(value) {
+		o.Program = value
+	} else if value != "" {
 		endpoint, err := browser.ParseEndpoint(value)
 		if err != nil {
 			return browser.Options{}, err
@@ -1161,7 +1187,7 @@ const prerenderWarning = "udone.prerender in package.json is no longer needed, a
 // prerenderPages renders the pages of the site app built into outDir, as cfg
 // says, into their HTML.
 func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string) error {
-	// A UDONE_BROWSER that is no endpoint is only warned of: prerendering
+	// A UDONE_BROWSER that names no browser is only warned of: prerendering
 	// never fails the build.
 	b, noBrowser := browserOptions("build", cacheDir)
 	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b, NoBrowser: noBrowser}

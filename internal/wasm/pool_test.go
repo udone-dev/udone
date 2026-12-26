@@ -88,7 +88,7 @@ func TestHelper_Close_WaitsForCompiles(t *testing.T) {
 	}, time.Minute, time.Millisecond)
 	_, err = h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
 	assert.ErrorIs(t, err, errClosed)
-	code, err := h.compileWith(held, "a.tsx", []byte(`export const a = 1;`), false)
+	code, err := h.compileWith(held, "a.tsx", []byte(`export const a = 1;`), development)
 	assert.NoError(t, err, "the compile in flight finishes")
 	assert.Contains(t, code, "export const a = 1;")
 	h.release(held)

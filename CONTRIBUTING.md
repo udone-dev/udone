@@ -34,7 +34,7 @@ The first run downloads the Solid compiler and a headless browser. Tests that ne
 | `cmd/udone-wasm/` | Browser WASM entrypoint for the playground |
 | `internal/` | The steps the commands run: resolving and fetching packages, the import map, `tidy`, `build`, the dev server and HMR, and more |
 | `install/` | The installers udone.dev serves |
-| `examples/` | Small apps to try it with: `solid`, `react`, `preact` |
+| `examples/` | Small apps to try it with: `solid`, `react`, `preact`, and `go-server`, a Go server with its page in one image |
 | `bench/` | Benchmarks |
 | `web/` | udone.dev (`index.html`), docs.udone.dev (`docs.index.html`) and play.udone.dev (`play.index.html`), one app built with udone. `web/cloudflare/` says how each is served |
 | `demos/` | The same task app in React, Solid and Preact, shown on udone.dev under `/demo/` |

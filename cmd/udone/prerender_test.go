@@ -302,21 +302,30 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 }
 
 // TestBuild_Prerender_BadBrowser builds an app with a UDONE_BROWSER that is
-// no DevTools endpoint: the build warns, and writes the pages as they were
+// no browser: the build warns, and writes the pages as they were
 // built.
 func TestBuild_Prerender_BadBrowser(t *testing.T) {
-	app := exampleApp(t, "react", "")
-	t.Setenv("UDONE_BROWSER", "nowhere")
+	missing := filepath.Join(t.TempDir(), "chromium")
+	tests := map[string]struct{ browser, want string }{
+		"neither a path nor an endpoint": {browser: "nowhere", want: "UDONE_BROWSER=nowhere is neither the full path of a browser nor a DevTools endpoint"},
+		"a path with no program":         {browser: missing, want: "start " + missing + ": "},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := exampleApp(t, "react", "")
+			t.Setenv("UDONE_BROWSER", tt.browser)
 
-	var err error
-	stderr := captureStderr(t, func() { err = buildApp(t, app) })
+			var err error
+			stderr := captureStderr(t, func() { err = buildApp(t, app) })
 
-	require.NoError(t, err)
-	assert.Contains(t, stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: UDONE_BROWSER=nowhere is not a DevTools endpoint")
-	home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
-	require.NoError(t, err)
-	assert.Contains(t, string(home), `<div id="root"></div>`)
-	assert.FileExists(t, filepath.Join(app, "dist", "200.html"), "the host may be set to answer with it")
+			require.NoError(t, err)
+			assert.Contains(t, stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: "+tt.want)
+			home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+			require.NoError(t, err)
+			assert.Contains(t, string(home), `<div id="root"></div>`)
+			assert.FileExists(t, filepath.Join(app, "dist", "200.html"), "the host may be set to answer with it")
+		})
+	}
 }
 
 // TestBuild_Prerender_TrailingSlash builds an app that shows the address of
@@ -417,6 +426,43 @@ func TestBuild_Prerender_Runtimes(t *testing.T) {
 			home, err := os.ReadFile(filepath.Join(out, "index.html"))
 			require.NoError(t, err)
 			assert.Regexp(t, `<div id="root"[^>]*><section class="counter"[^>]*><h1>`, string(home))
+			assertTakesOver(t, staticHost(t, out, ""), "/", "#root > section")
+		})
+	}
+}
+
+// TestBuild_Prerender_OnlyWhenEmpty builds apps that draw only if their
+// element is empty, as TanStack Router's templates do: they must start on a
+// prerendered page too.
+func TestBuild_Prerender_OnlyWhenEmpty(t *testing.T) {
+	tests := map[string]string{
+		"react": `import { useState } from "react";
+import { createRoot } from "react-dom/client";
+
+function App() {
+  const [n, setN] = useState(0);
+  return <section><button onClick={() => setN(n + 1)}>{n}</button></section>;
+}
+
+const root = document.getElementById("root")!;
+if (!root.innerHTML) createRoot(root).render(<App />);
+`,
+		"solid": `import { createSignal } from "solid-js";
+import { render } from "@solidjs/web";
+
+function App() {
+  const [n, setN] = createSignal(0);
+  return <section><button onClick={() => setN(n() + 1)}>{n()}</button></section>;
+}
+
+const root = document.getElementById("root")!;
+if (!root.innerHTML) render(() => <App />, root);
+`,
+	}
+	for example, main := range tests {
+		t.Run(example, func(t *testing.T) {
+			out := buildPrerendered(t, example, main)
+
 			assertTakesOver(t, staticHost(t, out, ""), "/", "#root > section")
 		})
 	}

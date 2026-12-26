@@ -1251,6 +1251,34 @@ func TestWalkApp_ErrorIn(t *testing.T) {
 	}
 }
 
+func TestEntries_NoSuchFile(t *testing.T) {
+	app := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(`<script type="module" src="/src/main.tsx"></script>`), 0o644))
+
+	_, err := importmap.Entries(app)
+
+	assert.EqualError(t, err, "the page loads /src/main.tsx, which the app does not have: add the file, or fix the src of the script in index.html")
+}
+
+// esbuild reads the files itself for jsx.Compiler, so it knows the line.
+func TestWalkApp_SyntaxErrorLine(t *testing.T) {
+	app := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(app, "main.tsx"), []byte("type A = 1;\r\n\r\nconst a = ;\r\n"), 0o644))
+
+	_, err := importmap.WalkApp(t.Context(), jsx.Compiler{}, compat.NewResolver(app), []string{filepath.Join(app, "main.tsx")})
+
+	assert.EqualError(t, err, `main.tsx:3: Unexpected ";"`)
+}
+
+func TestApp_ImportOf(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.ts"), []byte("\nimport \"clsx\";"), 0o644))
+	app := &importmap.App{Files: map[string]bool{"a.ts": true, "gone.ts": true}}
+
+	assert.Equal(t, `a.ts:2 imports "clsx"`, app.ImportOf(dir, nil, "clsx"))
+	assert.Equal(t, `the app imports "react"`, app.ImportOf(dir, nil, "react"))
+}
+
 func TestWalkApp_NoSuchFile(t *testing.T) {
 	const imports = `{"imports": {"#/*": "./src/*"}}`
 	tests := map[string]struct {
@@ -1259,6 +1287,9 @@ func TestWalkApp_NoSuchFile(t *testing.T) {
 		want      string
 	}{
 		"relative":             {specifier: "./utli.ts", manifest: imports, want: `src/main.ts:2: Could not resolve "./utli.ts"`},
+		"of Node.js":           {specifier: "node:fs", manifest: imports, want: `src/main.ts:2: imports "node:fs", a module of Node.js, which a browser does not have`},
+		"a Sass sheet":         {specifier: "./a.scss", manifest: imports, want: `src/main.ts:2: imports "./a.scss", but udone does not compile .scss files: write it as .css`},
+		"a Vue component":      {specifier: "./a.vue", manifest: imports, want: `src/main.ts:2: imports "./a.vue", but udone does not compile .vue files`},
 		"by @/":                {specifier: "@/utli", manifest: imports, want: `src/main.ts:2: imports "@/utli", which is not a file of the app`},
 		"by #/":                {specifier: "#/utli.ts", manifest: imports, want: `src/main.ts:2: imports "#/utli.ts", which names no file: write its extension`},
 		"by #/, no extension":  {specifier: "#/util", manifest: imports, want: `src/main.ts:2: imports "#/util", which names no file: write its extension`},
@@ -1272,6 +1303,8 @@ func TestWalkApp_NoSuchFile(t *testing.T) {
 			for file, content := range map[string]string{
 				"package.json": tt.manifest,
 				"src/util.ts":  "export const a = 1;",
+				"src/a.scss":   "",
+				"src/a.vue":    "",
 				"src/main.ts":  "// the app\nimport { a } from \"" + tt.specifier + "\"; console.log(a);",
 			} {
 				require.NoError(t, os.WriteFile(filepath.Join(app, file), []byte(content), 0o644))

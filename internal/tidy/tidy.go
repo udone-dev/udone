@@ -38,6 +38,7 @@ type Result struct {
 	Added    []string // "name@range"
 	Removed  []string // names
 	TurnedOn []string // plugins
+	LeftOut  []string // of the tools, those nothing in src uses, which Lock lacks
 }
 
 // tailwindPackage is what the tailwind plugin runs, of the version declared.
@@ -52,12 +53,14 @@ var npmName = regexp.MustCompile(`^(@[a-z0-9-][a-z0-9._-]*/)?[a-z0-9-][A-Za-z0-9
 // declared at that version, and another one at the newest version r allows,
 // within the range a local package that imports it gives, of JSR when that
 // range is "jsr:". devDependencies are left alone, and so are local packages,
-// which only the app's author can declare. What only tests import is not
-// added, as the tool that runs them may find it elsewhere, but a dependency a
-// test still mentions is kept. A style sheet that uses Tailwind turns on the
-// tailwind plugin, and adds tailwindcss 4 to devDependencies unless declared.
+// which only the app's author can declare. Of tools, the devDependencies not
+// locked before, those that nothing in src uses, such as a linter, are not
+// locked. What only tests import is not added, as the tool that runs them may
+// find it elsewhere, but a dependency a test still mentions is kept. A style
+// sheet that uses Tailwind turns on the tailwind plugin, and adds tailwindcss
+// 4 to devDependencies unless declared.
 // content and lock are package.json and js.lock as they are.
-func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, lock []byte) (Result, error) {
+func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, lock []byte, tools []string) (Result, error) {
 	unchanged := Result{Manifest: content, Lock: lock}
 	m, err := npm.ParseManifest(content)
 	if err != nil {
@@ -127,6 +130,8 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 		}
 	}
 
+	unchanged.LeftOut = slices.DeleteFunc(unused(text, m.Udone.Plugins, tools), func(name string) bool { return used[name] })
+
 	deps := maps.Clone(m.Dependencies)
 	if deps == nil {
 		deps = map[string]string{}
@@ -166,7 +171,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 			}
 			updated.DevDependencies[tailwindPackage] = "^4" // the plugin compiles Tailwind 4
 		}
-		packages, resolved, err := r.Resolve(ctx, updated.Reqs(), lock, false)
+		packages, resolved, err := r.Resolve(ctx, updated.Without(unchanged.LeftOut).Reqs(), lock, false)
 		if err != nil {
 			return Result{}, explainUnknown(err, appDir, locals, walked)
 		}
@@ -202,6 +207,38 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	}
 	result.TurnedOn = turnedOn
 	return result, nil
+}
+
+// Unused lists which of tools, devDependencies that js.lock lacks, tidy left
+// out of it as nothing in src uses them. Any other was declared since.
+func Unused(appDir string, plugins, tools []string) ([]string, error) {
+	if len(tools) == 0 {
+		return nil, nil
+	}
+	_, text, err := sources(appDir)
+	return unused(text, plugins, tools), err
+}
+
+// unused lists which of tools neither text, all of src, nor plugins use.
+func unused(text string, plugins, tools []string) []string {
+	if text == "" {
+		return nil // a package, whose modules are not in src
+	}
+	var names []string
+	for _, name := range tools {
+		if !mentions(text, name) && !implied(plugins, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// implied reports whether the package name is used though no module of the app
+// says so: by a plugin of plugins, or as types, which TypeScript finds.
+func implied(plugins []string, name string) bool {
+	return strings.HasPrefix(name, "@types/") ||
+		name == tailwindPackage && slices.Contains(plugins, tailwind.Plugin) ||
+		name == "preact" && slices.Contains(plugins, importmap.PreactCompatPlugin)
 }
 
 // wanted is the range to resolve name in: the first that a local package

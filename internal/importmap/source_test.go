@@ -38,7 +38,11 @@ func TestEntries(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			app := apptest.App(t, map[string]string{"index.html": tt.page})
+			files := map[string]string{"index.html": tt.page}
+			for _, w := range tt.want {
+				files[w] = ""
+			}
+			app := apptest.App(t, files)
 
 			got, err := importmap.Entries(app)
 
@@ -71,9 +75,11 @@ func TestInlineModules(t *testing.T) {
 }
 
 func TestEntries_NoPage(t *testing.T) {
-	_, err := importmap.Entries(t.TempDir())
+	dir := t.TempDir()
 
-	assert.Error(t, err)
+	_, err := importmap.Entries(dir)
+
+	assert.ErrorContains(t, err, dir+" has no index.html: add the app's page, with <!-- importmap -->")
 }
 
 func TestCompiled(t *testing.T) {

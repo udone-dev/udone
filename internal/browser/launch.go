@@ -1,8 +1,8 @@
 // Package browser is the headless browser udone drives: chrome-headless-shell,
-// which it fetches into its cache and starts, or the Chromium whose DevTools
-// endpoint UDONE_BROWSER names, or, for udone test -inspect, a Chrome or
-// Edge installed on the machine, in a window. build prerenders the pages in
-// it.
+// which it fetches into its cache and starts, or the Chromium that
+// UDONE_BROWSER names, by its path or its DevTools endpoint, or, for udone
+// test -inspect, a Chrome or Edge installed on the machine, in a window. build
+// prerenders the pages in it.
 package browser
 
 import (
@@ -17,6 +17,9 @@ type Options struct {
 	// ParseEndpoint reads UDONE_BROWSER. nil: chrome-headless-shell, which
 	// is kept in CacheDir.
 	Endpoint *url.URL
+	// Program, without Endpoint, is the path of the Chromium to start, in
+	// place of chrome-headless-shell or, with DevTools, of the one found.
+	Program  string
 	CacheDir string
 	// DevTools, without Endpoint, starts the Chrome or Edge installed on
 	// the machine in place of chrome-headless-shell, which has no window,
@@ -28,8 +31,8 @@ type Options struct {
 }
 
 // Launch connects to the browser at o.Endpoint, or, if it is nil, starts
-// chrome-headless-shell, fetching it first if the cache lacks it, or, with
-// o.DevTools, the installed Chrome. Stop ends what it gives.
+// o.Program, or chrome-headless-shell, fetching it first if the cache lacks
+// it, or, with o.DevTools, the installed Chrome. Stop ends what it gives.
 func Launch(ctx context.Context, o Options) (*Browser, error) {
 	if o.Endpoint != nil {
 		return connectBrowser(ctx, o.Endpoint)
@@ -37,18 +40,27 @@ func Launch(ctx context.Context, o Options) (*Browser, error) {
 	if o.DevTools {
 		return startDevTools(ctx, o)
 	}
-	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH)
-	if err != nil {
-		return nil, err
-	}
-	s := shell{base: shellBase, version: shellVersion, platform: platform, sha256: shellSHA256[platform]}
-	exe, err := s.fetch(ctx, o.CacheDir, func() {
-		o.notef("downloading chrome-headless-shell %s for %s (about 130 MB, once)", s.version, s.platform)
-	})
-	if err != nil {
-		return nil, err
+	exe := o.Program
+	if exe == "" {
+		var err error
+		if exe, err = fetchShell(ctx, o); err != nil {
+			return nil, err
+		}
 	}
 	return startBrowser(ctx, exe, append([]string{"--headless"}, o.sandboxArgs()...))
+}
+
+// fetchShell is the chrome-headless-shell in o.CacheDir, fetched if it is not
+// there.
+func fetchShell(ctx context.Context, o Options) (string, error) {
+	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, exists)
+	if err != nil {
+		return "", err
+	}
+	s := shell{base: shellBase, version: shellVersion, platform: platform, sha256: shellSHA256[platform]}
+	return s.fetch(ctx, o.CacheDir, func() {
+		o.notef("downloading chrome-headless-shell %s for %s (about 130 MB, once)", s.version, s.platform)
+	})
 }
 
 // sandboxArgs are sandboxArgs on this machine, telling why the browser runs

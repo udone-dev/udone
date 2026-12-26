@@ -162,6 +162,36 @@ func TestResolving(t *testing.T) {
 			},
 			reqs: []string{"a@1", "b@1"}, wantErr: []string{"no version of c", "a@1.0.0 asks for ^1.0.0", "b@1.0.0 asks for ^2.0.0"},
 		},
+		"an older version of what asks, when the newest leaves no version": {
+			registry: fakeRegistry{
+				"chart": {"1.0.0": deps(`"kit":"^1.0.0","c":"1.2.0"`)},
+				"kit":   {"1.0.0": deps(`"c":"^1.1.0"`), "1.1.0": deps(`"c":"^1.2.0"`), "1.2.0": deps(`"c":"^1.4.0"`)},
+				"c":     {"1.2.0": "", "1.4.0": ""},
+			},
+			reqs: []string{"chart@1"}, want: []string{"chart@1.0.0", "kit@1.1.0", "c@1.2.0"},
+		},
+		"an older version of what package.json asks for, only when no other helps": {
+			registry: fakeRegistry{
+				"a": {"1.0.0": deps(`"c":"^1.0.0"`), "1.1.0": deps(`"c":"^2.0.0"`)}, "b": {"1.0.0": deps(`"c":"^1.0.0"`)},
+				"c": {"1.0.0": "", "2.0.0": ""},
+			},
+			reqs: []string{"a@^1.0.0", "b@1"}, want: []string{"a@1.0.0", "b@1.0.0", "c@1.0.0"},
+		},
+		"an older version is out of the range asked for": {
+			registry: fakeRegistry{
+				"a": {"1.0.0": "", "1.1.0": deps(`"c":"^2.0.0"`)}, "b": {"1.0.0": deps(`"c":"^1.0.0"`)},
+				"c": {"1.0.0": "", "2.0.0": ""},
+			},
+			reqs: []string{"a@^1.1.0", "b@1"}, wantErr: []string{"no version of c", "a@1.1.0 asks for ^2.0.0"},
+		},
+		"locked versions move when they leave no version": {
+			registry: fakeRegistry{
+				"a": {"1.0.0": deps(`"c":"1.0.0"`), "1.1.0": deps(`"c":"2.0.0"`)}, "b": {"1.0.0": deps(`"c":"2.0.0"`)},
+				"c": {"1.0.0": "", "2.0.0": ""}, "d": {"1.0.0": "", "1.1.0": ""},
+			},
+			reqs: []string{"a@^1.0.0", "b@1", "d@1"}, want: []string{"a@1.1.0", "b@1.0.0", "c@2.0.0", "d@1.0.0"},
+			pinned: map[string]pin{"a": {version: "1.0.0"}, "c": {version: "1.0.0"}, "d": {version: "1.0.0"}},
+		},
 		"types may differ": {
 			registry: fakeRegistry{
 				"@types/a": {"1.0.0": deps(`"c":"^1.0.0","@types/b":"1"`)}, "@types/b": {"1.0.0": "", "2.0.0": ""},

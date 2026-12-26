@@ -245,7 +245,11 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	if err != nil {
 		return nil, nil, err
 	}
-	return slices.Concat(links, env.env.Unset(), unjoined, workers.warnings, rooted), leftOut, nil
+	var noRuntime []string
+	if w := importmap.RuntimeWarning(plugins, scripts.imports); w != "" {
+		noRuntime = []string{w}
+	}
+	return slices.Concat(noRuntime, links, env.env.Unset(), unjoined, workers.warnings, rooted), leftOut, nil
 }
 
 // siteSheets are the style sheets that the files of a site refer to: its

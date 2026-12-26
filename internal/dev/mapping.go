@@ -39,6 +39,9 @@ type mapping struct {
 	// walks keeps the walk at the start of dev, which the page waits for. A
 	// walk after an edit is neither kept nor taken from it.
 	walks walkCache
+	// warned is whether the app was told that it has no runtime plugin: once,
+	// not at every edit. With refreshMu held.
+	warned bool
 
 	mu        sync.Mutex
 	refreshMu sync.Mutex
@@ -399,11 +402,19 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 			}
 		}
 	}()
+	if w := importmap.RuntimeWarning(m.declared.Udone.Plugins, app.Imports); w != "" && !m.warned {
+		m.warned = true
+		m.log.Warn(w)
+	}
 	var missing []string
 	for specifier := range app.Imports {
 		if _, ok := cur.Imports[specifier]; !ok {
 			if _, ok := m.declared.DeclaredPackage(specifier); !ok && !importmap.Provided(m.declared.Udone.Plugins, specifier) {
-				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, importmap.PackageName(specifier))
+				locals, err := localpkg.Read(m.appDir)
+				if err != nil {
+					return false, err
+				}
+				return false, fmt.Errorf("%s, but %s is not in package.json; run udone tidy and start dev again", app.ImportOf(m.appDir, locals, specifier), importmap.PackageName(specifier))
 			}
 			missing = append(missing, specifier)
 		}
