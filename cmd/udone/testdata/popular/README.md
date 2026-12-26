@@ -18,8 +18,7 @@ are gone from `package.json`, `udone` is there, and `index.html` has
 
 Some things differ because udone cannot do them yet. Put them back when it can:
 
-- `tanstack-router` holds `@tanstack/react-query-devtools` at 5.102 (#23),
-  and has no npm aliases for TypeScript (#656).
+- `tanstack-router` holds `@tanstack/react-query-devtools` at 5.102 (#23).
 - `shadcn` does not import `shadcn/tailwind.css` (#655), and has Radix, not Base
   UI, beside recharts (#23).
 

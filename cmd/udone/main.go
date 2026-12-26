@@ -825,6 +825,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	declared = declared.Without(leftOut)
+	if err := declared.CheckAliases(); err != nil {
+		return err
+	}
 	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
