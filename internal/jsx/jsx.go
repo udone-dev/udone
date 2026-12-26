@@ -35,7 +35,11 @@ func (c Compiler) Compile(ctx context.Context, name string, source []byte) (stri
 	options := c.options(name)
 	result := api.Transform(string(source), options)
 	if len(result.Errors) > 0 {
-		return "", errors.New(result.Errors[0].Text)
+		e := result.Errors[0]
+		if e.Location == nil {
+			return "", errors.New(e.Text)
+		}
+		return "", fmt.Errorf("line %d: %s", e.Location.Line, e.Text)
 	}
 	if c.Refresh && !c.Production {
 		return withRefresh(string(result.Code)), nil

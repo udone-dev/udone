@@ -403,7 +403,11 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 	for specifier := range app.Imports {
 		if _, ok := cur.Imports[specifier]; !ok {
 			if _, ok := m.declared.DeclaredPackage(specifier); !ok && !importmap.Provided(m.declared.Udone.Plugins, specifier) {
-				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, importmap.PackageName(specifier))
+				locals, err := localpkg.Read(m.appDir)
+				if err != nil {
+					return false, err
+				}
+				return false, fmt.Errorf("%s, but %s is not in package.json; run udone tidy and start dev again", app.ImportOf(m.appDir, locals, specifier), importmap.PackageName(specifier))
 			}
 			missing = append(missing, specifier)
 		}

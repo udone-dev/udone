@@ -1,7 +1,9 @@
 package npm
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -44,6 +46,11 @@ type Manifest struct {
 func ParseManifest(content []byte) (Manifest, error) {
 	var m Manifest
 	if err := json.Unmarshal(content, &m); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			line := bytes.Count(content[:syntax.Offset], []byte("\n")) + 1
+			return m, fmt.Errorf("package.json:%d: %w", line, err)
+		}
 		return m, fmt.Errorf("package.json: %w", err)
 	}
 	slices.Sort(m.Udone.Plugins)

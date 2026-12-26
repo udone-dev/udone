@@ -45,10 +45,13 @@ type lockPackage struct {
 func readLock(reqs []string, lock []byte, jsrRegistry string, frozen bool) (packages []Package, written []byte, err error) {
 	var file lockFile
 	if err := json.Unmarshal(lock, &file); err != nil {
-		return nil, nil, fmt.Errorf("js.lock: %w", err)
+		if bytes.Contains(lock, []byte("<<<<<<<")) {
+			return nil, nil, errors.New("js.lock has the conflict of a merge in it: take the file of either side, then run udone tidy")
+		}
+		return nil, nil, fmt.Errorf("js.lock: %w; restore it from version control, or run udone tidy -u, which makes it again with the newest versions", err)
 	}
 	if file.Version != "5" {
-		return nil, nil, fmt.Errorf("js.lock: unsupported version %q", file.Version)
+		return nil, nil, fmt.Errorf("js.lock: unsupported version %q; run udone tidy -u, which makes it again with the newest versions", file.Version)
 	}
 	roots, err := file.declare(reqs, frozen)
 	if err != nil {

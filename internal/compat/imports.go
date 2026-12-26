@@ -181,6 +181,12 @@ type pointed struct {
 	cssModule bool   // a CSS module's
 }
 
+// NeedsJSON is the error of an import of a JSON file without the attribute
+// that a browser takes it with.
+func NeedsJSON(specifier string) error {
+	return fmt.Errorf(`imports %q, which a browser takes only as: with { type: "json" }`, specifier)
+}
+
 // point says what the import of args, from the module named file, with
 // attributes or not, becomes, given what files resolves it to: target, if
 // found. An import that a browser could not load is an error.
@@ -222,6 +228,8 @@ func point(files *Resolver, file string, args api.OnResolveArgs, attributes bool
 		return pointed{specifier: specifier, asset: true}, nil
 	case ext == ".css" && !attributes:
 		return pointed{specifier: specifier + ".js", cssModule: IsCSSModule(specifier)}, nil
+	case ext == ".json" && !attributes:
+		return asWritten, NeedsJSON(args.Path)
 	case !slices.Contains(moduleExts, ext) && !attributes:
 		return asWritten, fmt.Errorf("imports %q, which is not a module a browser can run", args.Path)
 	}
