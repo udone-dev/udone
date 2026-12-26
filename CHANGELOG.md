@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The first `udone tidy` in an app that has no `js.lock` takes the versions in its `package-lock.json` or `pnpm-lock.yaml`, where they fit, so that moving from Vite does not upgrade every package.
 - A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
 - `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
+- `udone build -metafile meta.json` also writes esbuild's metafile of the app's scripts, which esbuild's bundle analyzer (esbuild.github.io/analyze) reads: which of your modules each file the page loads holds, and how many bytes each takes, to find what makes a page heavy. Each file is named as written, as `src/index.1a2b3c4d.js`. Packages, which `build` writes as files of their own, and workers are not in it.
 
 ### Fixed
 
