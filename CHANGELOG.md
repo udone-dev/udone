@@ -10,13 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The first `udone tidy` in an app that has no `js.lock` takes the versions in its `package-lock.json` or `pnpm-lock.yaml`, where they fit, so that moving from Vite does not upgrade every package.
+- A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
+- `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
 
 ### Fixed
 
 - `tidy` no longer fails on what linters and other tools in `devDependencies` depend on: those that nothing in `src` mentions, and that `js.lock` does not have already, are left out of it, and `tidy` says which. For the types that such a package adds to your tests, name it in `src`, as `/// <reference types="@vitest/browser-playwright" />`.
 - When the newest versions of two packages need different versions of a third, `tidy` tries older ones that `package.json` allows, or newer ones than `js.lock` has, before it fails. An app with `recharts` could not be resolved since `@reduxjs/toolkit` 2.17.
-- A second Docker image, `ghcr.io/udone-dev/udone:<version>-chromium`, has a browser, so `udone build` in it prerenders, on `linux/amd64` and `linux/arm64`. The small one stays as it is.
-- `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
 
 ## [v0.8.0] - 2026-12-25
 
