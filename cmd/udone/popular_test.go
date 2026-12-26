@@ -122,10 +122,11 @@ func usePopular(t *testing.T, name, app string) {
 	host := staticHost(t, filepath.Join(app, "dist"), "", popularApps[name].sources...)
 
 	require.NoError(t, p.Navigate(t.Context(), host+"/"))
-	waitFor(t, p, button)
+	// For a moment, as the app takes its element over, there is no button: the
+	// text is read once, and none is not another.
+	waitFor(t, p, "window.__unclicked = "+button)
 	var unclicked string
-	require.NoError(t, p.Eval(t.Context(), button, &unclicked))
-	// Not while the page has no button, as when the app takes its element over.
+	require.NoError(t, p.Eval(t.Context(), "window.__unclicked", &unclicked))
 	clicked := button + "?.replace(" + strconvQuote(t, unclicked) + `, "")`
 	// Clicked until it counts: the app may start after the page shows.
 	click := clicked + ` || document.querySelector("button")?.click()`

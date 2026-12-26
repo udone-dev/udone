@@ -80,7 +80,7 @@ jobs:
         with:
           path: ~/.cache/udone/chrome-headless-shell
           key: browser-${{ runner.os }}-${{ hashFiles('internal/browser/shell.go') }}
-      # The apps job has TestPopular: -race makes it four times as long.
+      # The apps job has TestPopular: -race makes it take a minute more.
       - run: go test -race -skip '^TestPopular$' ./...
       # Only main saves, so the pull requests, which read main's caches, share one.
       - if: github.event_name == 'push'
