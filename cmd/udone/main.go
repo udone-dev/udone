@@ -956,7 +956,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR())
+			warnings, left, evals, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR())
 			if err != nil {
 				return err
 			}
@@ -972,6 +972,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			fmt.Printf("built %s\n", outDir)
 			fmt.Printf("Content-Security-Policy: script-src %s (in udone/csp.json)\n", strings.Join(sources, " "))
+			if len(evals) > 0 {
+				fmt.Printf("to use this policy, add 'unsafe-eval' to script-src, or the page may show but not work: without it, the browser blocks %s\n", strings.Join(evals, ", "))
+			}
 			if i == 0 {
 				leftOut = left
 			} else {
