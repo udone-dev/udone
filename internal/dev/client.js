@@ -77,8 +77,9 @@ function tell(what, values) {
   const text = asText(values);
   if (text.startsWith("ResizeObserver loop")) return; // no fault of the page's
   const message = `${what}: ${text}`.slice(0, 4000);
-  if (told.has(message)) return;
-  told.add(message);
+  const key = message.replace(/\?t=[\d-]+/g, ""); // the same, from a module updated since
+  if (told.has(key)) return;
+  told.add(key);
   untold.push(JSON.stringify({ id: location.pathname, message }));
   sendUntold();
 }
@@ -109,8 +110,7 @@ function asText([first, ...rest]) {
       return at === "%c" ? "" : one(v);
     });
   }
-  // A module's URL as its path in the app.
-  return [first, ...rest].map(one).join(" ").replaceAll(location.origin + "/", "").replace(/\?t=[\d-]+/g, "");
+  return [first, ...rest].map(one).join(" ");
 }
 
 let queue = Promise.resolve();

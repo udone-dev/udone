@@ -14,17 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `UDONE_BROWSER` can be the full path of a Chromium you installed, which udone then starts, as on Linux on ARM.
 - An example to copy, [`examples/go-server`](https://github.com/udone-dev/udone/tree/main/examples/go-server): a Go server and its React page, in one image that holds only the binary.
 
-### Changed
-
-- More errors say where they are and what to do next: `udone dev` names the file and line that import a package missing from `package.json`, a syntax error has its line, a JSON import without `with { type: "json" }` says so in `dev` and `build` too, and a missing `package.json` or `index.html`, a broken `js.lock`, a taken port, no network, a module of Node.js, a `.scss` file and an import with `?react` say what to do (#543).
-
 ### Fixed
 
 - On Alpine, as in the small Docker image, `build`, `test` and `shot` no longer download a browser, 130 MB, that cannot start there. They say how to use one of your own.
+- The errors that `udone dev`, `udone test` and `udone shot` print name the line and column of your source file, as `src/Counter.tsx:12:5`, not those of the code compiled from it, which were often past the file's end (#543, #469).
 - `tidy` no longer fails on what linters and other tools in `devDependencies` depend on: those that nothing in `src` mentions, and that `js.lock` does not have already, are left out of it, and `tidy` says which. For the types that such a package adds to your tests, name it in `src`, as `/// <reference types="@vitest/browser-playwright" />`.
 - When the newest versions of two packages need different versions of a third, `tidy` tries older ones that `package.json` allows, or newer ones than `js.lock` has, before it fails. An app with `recharts` could not be resolved since `@reduxjs/toolkit` 2.17.
 - A prerendered page of an app that draws only if its element is empty, `if (!rootElement.innerHTML)`, as those made from TanStack Router's templates do, starts. It showed, but nothing on it worked.
 - `build` and `dev` of an app from udone 0.4 or older say that it needs its framework's plugin, such as `"react"`, in `udone.plugins`. They said nothing, and the page could stay blank.
+
+### Changed
+
+- More errors say where they are and what to do next: `udone dev` names the file and line that import a package missing from `package.json`, a syntax error has its line, a JSON import without `with { type: "json" }` says so in `dev` and `build` too, and a missing `package.json` or `index.html`, a broken `js.lock`, a taken port, no network, a module of Node.js, a `.scss` file and an import with `?react` say what to do (#543).
 
 ## [v0.8.0] - 2026-12-25
 

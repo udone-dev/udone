@@ -31,6 +31,7 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/site"
+	"github.com/foalk-inc/udone/internal/srcmap"
 )
 
 // HiddenAppPath reports whether a slash-separated path relative to the app
@@ -244,7 +245,7 @@ func rewriteBuild(files *Resolver, file, code string, minify bool) (string, erro
 	tsconfig := Tsconfig(appDir)
 	var changed atomic.Bool    // whether an import is rewritten
 	var cssModules atomic.Bool // whether a CSS module is imported
-	result := api.Build(api.BuildOptions{
+	options := api.BuildOptions{
 		Stdin:         &api.StdinOptions{Contents: code, ResolveDir: dir, Sourcefile: path.Base(file), Loader: api.LoaderJS},
 		AbsWorkingDir: appDir,
 		Bundle:        true, Write: false, TreeShaking: api.TreeShakingFalse,
@@ -281,7 +282,12 @@ func rewriteBuild(files *Resolver, file, code string, minify bool) (string, erro
 				return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
 			})
 		}}},
-	})
+	}
+	mapped := srcmap.Attached(code)
+	if mapped {
+		options.Sourcemap, options.Outfile = api.SourceMapExternal, filepath.Join(dir, "out.js")
+	}
+	result := api.Build(options)
 	for _, e := range result.Errors {
 		if e.PluginName == "compat" {
 			return "", errors.New(e.Text)
@@ -297,6 +303,9 @@ func rewriteBuild(files *Resolver, file, code string, minify bool) (string, erro
 		if err := checkCSSModuleImports(appDir, dir, path.Base(file), code, tsconfig); err != nil {
 			return "", err
 		}
+	}
+	if mapped { // esbuild gives the map first
+		return srcmap.Attach(string(result.OutputFiles[1].Contents), result.OutputFiles[0].Contents), nil
 	}
 	return string(result.OutputFiles[0].Contents), nil
 }
