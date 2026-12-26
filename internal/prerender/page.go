@@ -785,8 +785,8 @@ func setRootAttr(page, name string, value *string) string {
 	return page[:m[0]] + tag + page[m[1]:]
 }
 
-// fill puts content into the empty element with the id, marking it as
-// prerendered if marked.
+// fill puts content into the empty element with the id, and mark, an attribute
+// for the take-over script or nothing, into its tag.
 func fill(page, id, content, mark string) string {
 	body := findBody(page)
 	for _, m := range emptyElement.FindAllStringSubmatchIndex(page[body[0]:], -1) {
