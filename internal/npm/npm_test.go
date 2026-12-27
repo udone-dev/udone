@@ -507,7 +507,7 @@ func TestParseManifest_Invalid(t *testing.T) {
 		},
 		"npm alias of another package": {
 			content: `{"dependencies":{"react18":"npm:react@^18.3.0"}}`,
-			want:    `"react18": "npm:react@^18.3.0": udone reads no npm aliases but those of JSR packages; declare react by its own name, as "react": "^18.3.0"`,
+			want:    `"react18": "npm:react@^18.3.0": udone reads no npm aliases but those of JSR packages; declare react by its own name, as "react": "^18.3.0", and import it by that name`,
 		},
 		"npm alias of another package without a range": {
 			content: `{"dependencies":{"react18":"npm:react"}}`,
@@ -517,15 +517,52 @@ func TestParseManifest_Invalid(t *testing.T) {
 			content: `{"dependencies":{"moq":"npm:@jsr/qumo__moq"}}`,
 			want:    `as "@qumo/moq": "jsr:<range>" or "@qumo/moq": "npm:@jsr/qumo__moq@<range>"`,
 		},
-		"npm alias of a scoped package": {
-			content: `{"devDependencies":{"@x/y":"npm:@other/y@2"}}`,
-			want:    `udone reads no npm aliases but those of JSR packages; declare @other/y by its own name`,
-		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			_, err := npm.ParseManifest([]byte(tt.content))
 
+			assert.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+func TestManifest_CheckAliases(t *testing.T) {
+	tests := map[string]struct {
+		content string
+		want    string // of the error; "" for none
+	}{
+		"a scoped package": {
+			content: `{"devDependencies":{"@x/y":"npm:@other/y@2"}}`,
+			want:    `package.json: "@x/y": "npm:@other/y@2": udone reads no npm aliases but those of JSR packages; declare @other/y by its own name, as "@other/y": "2", and import it by that name`,
+		},
+		"a package declared too": {
+			content: `{"dependencies":{"react":"^19"},"devDependencies":{"react18":"npm:react@^18"}}`,
+			want:    `package.json has react too: import that, and remove react18`,
+		},
+		"a package whose name is an alias too": {
+			content: `{"devDependencies":{"@typescript/native":"npm:typescript@^7.0.2","typescript":"npm:@typescript/typescript6@^6.0.2"}}`,
+			want:    `declare typescript by its own name, as "typescript": "^7.0.2"`,
+		},
+		"types": {
+			content: `{"devDependencies":{"@types/react":"npm:types-react@rc"}}`,
+			want:    `declare a version of its own, as "@types/react": "*"`,
+		},
+		"JSR as npx jsr add writes it": {content: npmJSRManifest},
+		"Vite's":                       {content: `{"devDependencies":{"vite":"npm:rolldown-vite@latest"}}`},
+		"a dependency wins":            {content: `{"dependencies":{"a":"1"},"devDependencies":{"a":"npm:b@1"}}`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			m, err := npm.ParseManifest([]byte(tt.content))
+			require.NoError(t, err)
+
+			err = m.CheckAliases()
+
+			if tt.want == "" {
+				assert.NoError(t, err)
+				return
+			}
 			assert.ErrorContains(t, err, tt.want)
 		})
 	}

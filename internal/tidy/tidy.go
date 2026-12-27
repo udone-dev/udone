@@ -131,6 +131,9 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	}
 
 	unchanged.LeftOut = slices.DeleteFunc(unused(text, m.Udone.Plugins, tools), func(name string) bool { return used[name] })
+	if err := m.Without(unchanged.LeftOut).CheckAliases(); err != nil {
+		return Result{}, err
+	}
 
 	deps := maps.Clone(m.Dependencies)
 	if deps == nil {

@@ -1,0 +1,27 @@
+{
+  "name": "vite-react-typescript-starter",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "udone": {
+    "plugins": [
+      "commonjs",
+      "react",
+      "react-refresh"
+    ]
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-refresh": "^0.19.0",
+    "react-router": "^8.5.5",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2"
+  }
+}

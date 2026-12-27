@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Once `build` splits an app, a chunk imports what it needs of the modules the page runs at its start by name from the page's file, rather than through a `require()` of each module that the page's file held for it. Those `require()`s had esbuild wrap the module, and everything it imports, in a function, and keep every name it exports, used or not. On qumo-deploy's console, a first visit downloads 115.9 KiB with brotli rather than 118.8 (401.5 KiB raw rather than 410.2), and all its scripts come to 402.9 KiB rather than 413.5. Modules still run once each, in the order they would unbundled.
+### Added
+
+- An app can say the oldest udone it works with, as `"udone": { "version": "0.9" }` in `package.json`: an older udone, from 0.9.0 on, stops and says to upgrade. `udone new` writes it; an app without it works as before.
+- `build` says below the Content Security Policy it prints which packages, as `decimal.js-light` of `recharts`, need `'unsafe-eval'` in `script-src`. Without it, a page under that policy showed but did nothing (#657).
+
+### Fixed
+
+- An npm alias in `devDependencies` that nothing in `src` uses, as `"typescript": "npm:@typescript/typescript6@^6.0.2"` in TanStack Router's examples, no longer stops every command: `tidy` leaves it out of `js.lock`, as it does other tools, and says so (#656).
 
 ## [v0.8.1] - 2026-12-26
 

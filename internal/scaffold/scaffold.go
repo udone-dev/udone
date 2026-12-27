@@ -48,8 +48,10 @@ func Describe(name string) string {
 
 // Write writes the template named name into dir, which must be missing or
 // empty, so that nothing of the user's is ever overwritten. Of a directory
-// that holds an app already, the error says what to do instead.
-func Write(dir, name string) error {
+// that holds an app already, the error says what to do instead. The app states
+// version, such as 0.9, as the oldest udone it works with, or none if version
+// is empty.
+func Write(dir, name, version string) error {
 	if !slices.Contains(Templates(), name) {
 		return fmt.Errorf("unknown template %q; the templates are: %s", name, strings.Join(Templates(), ", "))
 	}
@@ -82,10 +84,25 @@ func Write(dir, name string) error {
 		if err != nil {
 			return err
 		}
+		if name == "package.json" && version != "" {
+			content = withVersion(content, version)
+		}
 		target := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
+}
+
+// withVersion is manifest, a template's package.json, with version first in
+// its "udone" field, which it adds to a template that has none.
+func withVersion(manifest []byte, version string) []byte {
+	const udone = `"udone": {`
+	field := fmt.Sprintf("%s\n    \"version\": %q", udone, version)
+	if before, after, ok := strings.Cut(string(manifest), udone); ok {
+		return []byte(before + field + "," + after)
+	}
+	fields := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(string(manifest)), "}"))
+	return []byte(fields + ",\n  " + field + "\n  }\n}\n")
 }
