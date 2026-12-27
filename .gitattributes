@@ -1,3 +1,4 @@
 internal/tsgo/patches/*.patch text eol=lf
 # As udone writes them, on Windows too.
 cmd/udone/testdata/released/** text eol=lf
+cmd/udone/testdata/popular/** text eol=lf

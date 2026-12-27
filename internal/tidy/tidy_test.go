@@ -164,6 +164,42 @@ func TestTidy_LeftOut(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// An npm alias that nothing in src uses is left out as any tool, also when
+// js.lock has the package of its name. One in use is an error, as npm may have
+// someone else's package under its name.
+func TestTidy_LeftOut_Alias(t *testing.T) {
+	tests := map[string]struct {
+		main    string
+		wantErr string
+	}{
+		"unused": {main: `import "used";`},
+		"used":   {main: `import "used"; import "alias/sub";`, wantErr: `declare real by its own name, as "real": "^1", and import it by that name`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+			defer cancel()
+			app := testApp(t, map[string]string{"main.tsx": tt.main})
+			content := []byte(`{"dependencies":{"used":"1"},"devDependencies":{"alias":"npm:real@^1"}}`)
+			lock := []byte(`{"version":"5","specifiers":{"npm:used@1":"1.0.0","npm:alias@1":"1.0.0"},"npm":{"used@1.0.0":{},"alias@1.0.0":{}}}`)
+			m, err := npm.ParseManifest(content)
+			require.NoError(t, err)
+			tools, err := m.NotLocked(lock)
+			require.NoError(t, err)
+
+			got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, lock, tools)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, []string{"alias"}, got.LeftOut)
+			assert.Equal(t, string(content), string(got.Manifest), "package.json keeps it")
+		})
+	}
+}
+
 // Tests are run by another tool, from packages it may find elsewhere, as Deno
 // finds @std/assert on JSR: what only they import is not added, but what they
 // mention is kept, as for the app.

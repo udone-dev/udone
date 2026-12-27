@@ -76,8 +76,9 @@ type styleCompiler interface {
 // scripts, for its bundle analyzer: see bundled.metafile.
 //
 // It returns what the user should know of the build that did not stop it,
-// and what it left out at the top of the app.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string, metafile string) (warnings, leftOut []string, err error) {
+// what it left out at the top of the app, and the packages that a Content
+// Security Policy blocks without 'unsafe-eval' (see hostedPackages.evals).
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string, metafile string) (warnings, leftOut, evals []string, err error) {
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -102,11 +103,11 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	app := reach.Site(os.DirFS(appDir), name)
 	made, entries, err := builtRecord(appDir, name, lockID, plugins)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	links, err := pageLinks(app)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The packages are minified and joined meanwhile, and what they take of
 	// each other read: they need nothing of the bundle, which leaves cores
@@ -115,20 +116,20 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	// them to stop.
 	page, err := fs.ReadFile(app, "index.html")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	names, err := site.Names(os.DirFS(appDir))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(names) > 1 {
 		sheets, err := siteSheets(ctx, c, app, appDir, entries)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		alone, err := made.MakeSite(ctx, c, appDir, pkgDir, locked, jsr, name, sheets)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		made.Production = *alone
 	}
@@ -161,16 +162,16 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	if bundleErr != nil || !scripts.covers(files, &made.Production) {
 		if err := walkedRecord(ctx, c, files, entries, made); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	cc.keep()
 	if bundleErr != nil {
-		return nil, nil, bundleErr
+		return nil, nil, nil, bundleErr
 	}
 	minifying.Wait()
 	if hostErr != nil {
-		return nil, nil, hostErr
+		return nil, nil, nil, hostErr
 	}
 	// The packages are shaken with what the app's scripts take of them.
 	var appScripts [][]byte
@@ -179,32 +180,32 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	hosted.workers = workers.legal
 	if err := hosted.shake(appScripts); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	pageStyles, err := hosted.preload(scripts.files[scripts.script])
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// Only a build that got this far replaces the last one.
 	if err := clearOut(givenApp, givenOut); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	outDir = compat.Real(givenOut)
 	if err := scripts.write(outDir); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if metafile != "" {
 		if err := scripts.writeMetafile(metafile); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if err := hosted.write(outDir); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	dir, packages := hosted.dir, hosted.made
 	own, err := writeModules(outDir, dir, packages)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	packageURL := func(file string) string { return href(base, dir+file) }
 	ownURL := func(path string) string { return own.url(base, path) }
@@ -215,7 +216,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	head, err := pageMap.Head(packageURL, ownURL)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	head += preloads(base, packageURL, scripts, packages, pageStyles, own)
 	sheetOf := func(specifier string) (url, integrity string, ok bool) {
@@ -234,7 +235,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	locals, err := localpkg.Read(appDir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	sheets := sheetJoiner{appDir: appDir, pkgDir: pkgDir, dir: dir, made: &made.Production, locals: locals}
 	var unjoined []string
@@ -251,13 +252,13 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	leftOut, rooted, err := copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var noRuntime []string
 	if w := importmap.RuntimeWarning(plugins, scripts.imports); w != "" {
 		noRuntime = []string{w}
 	}
-	return slices.Concat(noRuntime, links, env.env.Unset(), unjoined, workers.warnings, rooted), leftOut, nil
+	return slices.Concat(noRuntime, links, env.env.Unset(), unjoined, workers.warnings, rooted), leftOut, hosted.evals, nil
 }
 
 // siteSheets are the style sheets that the files of a site refer to: its

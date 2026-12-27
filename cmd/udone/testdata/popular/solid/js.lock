@@ -1,0 +1,59 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:@solidjs/router@^2.0.1": "2.0.1",
+    "npm:@solidjs/web@^2.0.5": "2.0.6",
+    "npm:@types/node@^26.6.12": "26.6.12",
+    "npm:solid-js@^2.0.5": "2.0.6"
+  },
+  "npm": {
+    "@solidjs/router@2.0.1": {
+      "integrity": "sha512-XFmb2A08mcvSnhKoM4x16Kt6olZMlnDUlzHA3w8nX3gpxPxOs40YP07rH2uNuTliTU7lavkcKIlpQzWzRi4yDw==",
+      "dependencies": [
+        "@solidjs/web",
+        "solid-js"
+      ]
+    },
+    "@solidjs/signals@2.0.6": {
+      "integrity": "sha512-AY8ZIcCPLAuS0MBX0QhDUtZmrah6rvfqIoUYoepDhugQG2IcCJ/qLpmwl+6uilF9K6Rn4ZT1OMqtq1ucgqJ2Dg=="
+    },
+    "@solidjs/web@2.0.6": {
+      "integrity": "sha512-UqhMQIU38ErYq4hGEVnGNzXCkr0I3uOJ4lSEtg2nnd4U9Zi7KkBoxrSZi38AZ1SlZSEKzrbCNcNqAF9BkeDPYQ==",
+      "dependencies": [
+        "csstype",
+        "seroval",
+        "seroval-plugins",
+        "solid-js"
+      ]
+    },
+    "@types/node@26.6.12": {
+      "integrity": "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==",
+      "dependencies": [
+        "undici-types"
+      ]
+    },
+    "csstype@3.2.4": {
+      "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="
+    },
+    "seroval-plugins@1.9.2": {
+      "integrity": "sha512-om5I0C5EGnCLYNjUbuP52vQjjP+3HPoeaw8WB2U6lmdbAY9SW9g7DyZVEzdJr60yzImfDSdEVwmE/cfB5G9S5w==",
+      "dependencies": [
+        "seroval"
+      ]
+    },
+    "seroval@1.9.7": {
+      "integrity": "sha512-Ddr2ZJrkw5jaec8bUkbzuIsc6i2Rp8Jgy8azLD5TfmDlPMxivxpLQb+XkDBomUFe/AlwCVxpCS7eNCQ/MVBZSw=="
+    },
+    "solid-js@2.0.6": {
+      "integrity": "sha512-DhF2/EuNONgW5WLzfqnNC6mdCD5ubSjBZjnj1SW5/8U+B+pPRL6jg6pv82uJHRjtyOT05otgF1vzai9SHk6Lxg==",
+      "dependencies": [
+        "@solidjs/signals",
+        "seroval",
+        "seroval-plugins"
+      ]
+    },
+    "undici-types@8.9.0": {
+      "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
+    }
+  }
+}

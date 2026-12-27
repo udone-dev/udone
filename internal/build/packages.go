@@ -131,6 +131,7 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 	hosted := withoutForwarders(made, bodies)
 	required := requiredFiles(hosted)
 	modules := joinedFiles(hosted)
+	var evals []string
 	for _, file := range slices.Sorted(maps.Keys(modules)) {
 		var err error
 		var comments []string
@@ -138,6 +139,10 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 			return nil, err
 		}
 		legal[packageDir(file)] = append(legal[packageDir(file)], comments...)
+		if slices.ContainsFunc(append([]string{file}, modules[file]...), func(f string) bool { return !importmap.Strict(bodies[f]) }) {
+			name, _, _ := strings.Cut(file[1:], "@") // a scope starts with @ too
+			evals = append(evals, file[:1]+name)
+		}
 	}
 	// A file joined to another's module is no file of the output.
 	for _, joined := range modules {
@@ -159,7 +164,7 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 	for _, code := range importmap.InlineModules(page) {
 		inline = append(inline, []byte(code))
 	}
-	return &hostedPackages{made: hosted, codes: codes, legal: legal, removed: removed, shaker: shake, inline: inline}, nil
+	return &hostedPackages{made: hosted, codes: codes, legal: legal, removed: removed, shaker: shake, inline: inline, evals: slices.Compact(evals)}, nil
 }
 
 // hostedPackages is what hostPackages made.
@@ -180,6 +185,10 @@ type hostedPackages struct {
 	// each is written as.
 	workers  map[string][]string
 	licenses []byte
+
+	// evals names, sorted, the packages with a CommonJS file that is not
+	// strict, which commonJSModule runs by new Function.
+	evals []string
 
 	removed []string // the files written into others' modules
 	shaker  *shaker

@@ -42,7 +42,9 @@ type Manifest struct {
 	} `json:"udone"`
 }
 
-// ParseManifest reads package.json content.
+// ParseManifest reads package.json content. It accepts any npm alias in
+// devDependencies, which may be of a tool that udone does not read: see
+// CheckAliases.
 func ParseManifest(content []byte) (Manifest, error) {
 	var m Manifest
 	if err := json.Unmarshal(content, &m); err != nil {
@@ -54,9 +56,12 @@ func ParseManifest(content []byte) (Manifest, error) {
 		return m, fmt.Errorf("package.json: %w", err)
 	}
 	slices.Sort(m.Udone.Plugins)
-	for _, deps := range []map[string]string{m.Dependencies, m.DevDependencies} {
+	for i, deps := range []map[string]string{m.Dependencies, m.DevDependencies} {
 		for _, name := range slices.Sorted(maps.Keys(deps)) {
-			if err := checkDeclaration(name, deps[name]); err != nil {
+			if i == 1 && strings.HasPrefix(deps[name], npmPrefix) {
+				continue
+			}
+			if err := m.checkDeclaration(name, deps[name]); err != nil {
 				return m, fmt.Errorf("package.json: %w", err)
 			}
 		}
@@ -64,10 +69,27 @@ func ParseManifest(content []byte) (Manifest, error) {
 	return m, nil
 }
 
+// CheckAliases reports an npm alias in devDependencies that udone does not
+// read. Call it on a manifest without the tools that nothing in src uses: one
+// that is used would otherwise be resolved as the package npm has under the
+// alias's name, which may be someone else's.
+func (m Manifest) CheckAliases() error {
+	for _, name := range slices.Sorted(maps.Keys(m.DevDependencies)) {
+		declared := m.DevDependencies[name]
+		if _, ok := m.Dependencies[name]; ok || IsViteTool(name) || !strings.HasPrefix(declared, npmPrefix) {
+			continue
+		}
+		if err := m.checkDeclaration(name, declared); err != nil {
+			return fmt.Errorf("package.json: %w", err)
+		}
+	}
+	return nil
+}
+
 // checkDeclaration reports a declaration that udone does not read: a JSR
 // package under another name than its own, and an npm alias of anything but
 // a JSR package under its own name.
-func checkDeclaration(name, declared string) error {
+func (m Manifest) checkDeclaration(name, declared string) error {
 	if version, ok := strings.CutPrefix(declared, jsrPrefix); ok {
 		if !jsrNamed(name) {
 			return fmt.Errorf("%q is declared as a JSR package, whose names are @scope/name", name)
@@ -95,7 +117,18 @@ func checkDeclaration(name, declared string) error {
 	if isJSR {
 		return fmt.Errorf(`%q: %q: declare a JSR package by its own name, as "%s": "jsr:%s" or "%s": "npm:%s@%s"`, name, declared, own, version, own, published, version)
 	}
-	return fmt.Errorf(`%q: %q: udone reads no npm aliases but those of JSR packages; declare %s by its own name, as "%s": "%s"`, name, declared, published, published, version)
+	advice := fmt.Sprintf(`declare %s by its own name, as "%s": "%s", and import it by that name`, published, published, version)
+	own, ok = m.Dependencies[published]
+	if !ok {
+		own, ok = m.DevDependencies[published]
+	}
+	switch {
+	case strings.HasPrefix(name, "@types/"): // which nothing imports
+		advice = fmt.Sprintf(`declare a version of its own, as "%s": "*"`, name)
+	case ok && !strings.HasPrefix(own, npmPrefix):
+		advice = fmt.Sprintf(`package.json has %s too: import that, and remove %s`, published, name)
+	}
+	return fmt.Errorf(`%q: %q: udone reads no npm aliases but those of JSR packages; %s`, name, declared, advice)
 }
 
 // splitAlias splits what follows "npm:" into the package's name and range,
@@ -221,7 +254,8 @@ func CheckJSRNames(jsr map[string]string, packages []Package) error {
 
 // NotLocked lists, sorted, the devDependencies of a registry that lock, which
 // may be nil, has under no range, but for Vite's, which it never has. tidy
-// leaves them out if nothing in src uses them, as a linter.
+// leaves them out if nothing in src uses them, as a linter. An npm alias is
+// among them whatever lock has under its name, which is another package.
 func (m Manifest) NotLocked(lock []byte) ([]string, error) {
 	var file lockFile
 	if lock != nil {
@@ -242,10 +276,11 @@ func (m Manifest) NotLocked(lock []byte) ([]string, error) {
 			continue
 		}
 		published := name
-		if _, ok := jsrRange(declared); ok {
+		_, isJSR := jsrRange(declared)
+		if isJSR {
 			published = jsrName(name)
 		}
-		if !locked[published] {
+		if !locked[published] || !isJSR && strings.HasPrefix(declared, npmPrefix) {
 			names = append(names, name)
 		}
 	}

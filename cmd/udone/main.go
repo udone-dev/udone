@@ -671,7 +671,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	if cfg.command == "new" {
-		if err := scaffold.Write(appDir, cfg.template); err != nil {
+		if err := scaffold.Write(appDir, cfg.template, majorMinor(version)); err != nil {
 			return err
 		}
 		fmt.Printf("wrote the %s app in %s\n", cfg.template, appDir)
@@ -708,6 +708,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return fmt.Errorf("%s has no package.json: name the app's directory, as udone %s DIR, or make a new app with udone new DIR", appDir, cfg.command)
 	}
 	if err != nil {
+		return err
+	}
+	if err := checkAppVersion(content, version); err != nil {
 		return err
 	}
 	lockPath := filepath.Join(appDir, "js.lock")
@@ -826,6 +829,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	declared = declared.Without(leftOut)
+	if err := declared.CheckAliases(); err != nil {
+		return err
+	}
 	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
@@ -954,7 +960,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR(), cfg.metafile)
+			warnings, left, evals, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR(), cfg.metafile)
 			if err != nil {
 				return err
 			}
@@ -970,6 +976,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			fmt.Printf("built %s\n", outDir)
 			fmt.Printf("Content-Security-Policy: script-src %s (in udone/csp.json)\n", strings.Join(sources, " "))
+			if len(evals) > 0 {
+				fmt.Printf("to use this policy, add 'unsafe-eval' to script-src, or the page may show but not work: without it, the browser blocks %s\n", strings.Join(evals, ", "))
+			}
 			if i == 0 {
 				leftOut = left
 			} else {
