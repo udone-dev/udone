@@ -47,6 +47,11 @@ func TestBuild_Sites(t *testing.T) {
 			wantNot:  []string{"x", "dist", "docs.dist"},
 			wantCode: 1, wantErr: "-out takes the output of one page, and the app has 2",
 		},
+		"the metafile of every page": {
+			args:     func(app string) []string { return []string{"-metafile", filepath.Join(app, "meta.json"), app} },
+			wantNot:  []string{"meta.json", "dist", "docs.dist"},
+			wantCode: 1, wantErr: "-metafile takes the scripts of one page, and the app has 2",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

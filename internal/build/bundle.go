@@ -99,6 +99,9 @@ type bundled struct {
 	// chunks map the specifier of each file of a split bundle, the page's and
 	// the chunks', to its file, relative to the output, for the import map.
 	chunks map[string]string
+	// metas are esbuild's metafiles of the builds that made the app's
+	// files, each by the file it made, relative to the output: see metafile.
+	metas map[string]string
 }
 
 // write writes the files of b into outDir.
@@ -180,6 +183,7 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 	made := &bundled{
 		entries: map[string]string{}, files: map[string]string{}, imports: map[string]bool{},
 		compiled: map[string]string{}, resolved: map[string]map[string]bool{},
+		metas: map[string]string{},
 	}
 	relEntries := make([]string, len(entries))
 	for i, entry := range entries {
@@ -261,6 +265,7 @@ func bundle(ctx context.Context, c compiler, env rewriter, files *compat.Resolve
 	made.addWorkers(workers)
 	made.script = contentName(script, code)
 	made.files[made.script] = code
+	made.metas[made.script] = result.Metafile
 	if len(entries) == 1 {
 		made.entries[relEntries[0]] = made.script
 		return made, nil
