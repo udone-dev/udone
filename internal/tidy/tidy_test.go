@@ -641,3 +641,27 @@ func TestTidy_Tailwind(t *testing.T) {
 		})
 	}
 }
+
+func TestImports(t *testing.T) {
+	tests := map[string]bool{
+		`import "a";`:                    true,
+		`import x from 'a';`:             true,
+		`import { b } from "a/sub";`:     true,
+		`export * from "a";`:             true,
+		`await import( "a" );`:           true,
+		`const x = require('a');`:        true,
+		`@import "a";`:                   true,
+		`const lang = "a";`:              false,
+		`<Code lang="a" />`:              false,
+		`import "ab";`:                   false,
+		`import "@x/a";`:                 false,
+		`import "./a";`:                  false,
+		`// from a`:                      false,
+		`import x from "a" + something;`: true,
+	}
+	for text, want := range tests {
+		t.Run(text, func(t *testing.T) {
+			assert.Equal(t, want, imports(text, "a"))
+		})
+	}
+}

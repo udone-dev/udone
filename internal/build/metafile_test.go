@@ -93,3 +93,20 @@ func TestBuild_MetafileUnwritableKeepsLastBuild(t *testing.T) {
 	require.ErrorContains(t, err, "write the metafile")
 	assert.FileExists(t, filepath.Join(out, "index.html"), "the last build")
 }
+
+// A metafile inside the output would be cleared with it, so it is an error,
+// before anything is cleared.
+func TestBuild_MetafileInsideOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":  `<!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"src/main.ts": `console.log(1);`,
+	})
+	out := filepath.Join(app, "dist")
+
+	_, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil, filepath.Join(out, "meta.json"))
+
+	require.ErrorContains(t, err, "is inside the output")
+	assert.NoDirExists(t, out, "nothing written")
+}

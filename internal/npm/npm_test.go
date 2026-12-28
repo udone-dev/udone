@@ -568,6 +568,25 @@ func TestManifest_CheckAliases(t *testing.T) {
 	}
 }
 
+func TestManifest_NPMAlias(t *testing.T) {
+	m, err := npm.ParseManifest([]byte(`{"dependencies":{"b":"^1"},"devDependencies":{
+		"alias":"npm:other@1","@std/assert":"npm:@jsr/std__assert@1","@std/path":"jsr:^1","plain":"^1","b":"npm:c@1"}}`))
+	require.NoError(t, err)
+	tests := map[string]bool{
+		"alias":       true,
+		"b":           true, // the devDependency's, not the dependency's
+		"@std/assert": false,
+		"@std/path":   false,
+		"plain":       false,
+		"undeclared":  false,
+	}
+	for name, want := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, want, m.NPMAlias(name))
+		})
+	}
+}
+
 // TestParseManifest_Prerender reads udone.prerender in any form, which only
 // a warning says is no longer needed.
 func TestParseManifest_Prerender(t *testing.T) {
