@@ -584,6 +584,35 @@ func TestShot_ScreensLazyImage(t *testing.T) {
 
 // TestShot_Still takes a page whose animations ignore reduced motion as
 // it shows once they end, and as it shows without those that never do.
+// TestShot_StillUnderCSP hides the caret in a page whose Content Security
+// Policy refuses inline styles: the page's own script paints a square
+// black once its input's caret is transparent.
+func TestShot_StillUnderCSP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{
+		"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<meta http-equiv="Content-Security-Policy" content="style-src 'self'; script-src 'self'">
+<link rel="stylesheet" href="/page.css"><script src="/caret.js" defer></script></head>
+<body><input><div></div></body></html>`,
+		"dist/page.css": `html, body { margin: 0; background: #fff; } div { position: absolute; top: 0; left: 0; width: 100px; height: 100px; }`,
+		"dist/caret.js": `const input = document.querySelector("input"), div = document.querySelector("div");
+(function check() {
+	if (getComputedStyle(input).caretColor === "rgba(0, 0, 0, 0)") div.style.background = "#000";
+	requestAnimationFrame(check);
+})();`,
+	})
+	file := filepath.Join(t.TempDir(), "index.png")
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: file, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, isDark(decodePNG(t, file), 50, 50), "the caret hidden despite the policy")
+}
+
 func TestShot_Still(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()

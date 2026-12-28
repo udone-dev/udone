@@ -292,9 +292,6 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 		params any
 	}{
 		{"Page.enable", nil},
-		// So that a page's Content Security Policy lets in the style that
-		// hides the caret.
-		{"Page.setBypassCSP", map[string]any{"enabled": true}},
 		{"Page.setLifecycleEventsEnabled", map[string]any{"enabled": true}},
 		{"Log.enable", nil},
 		{"Runtime.enable", nil},
@@ -381,11 +378,12 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 // the page shows without them. Then it waits until that is painted. It runs
 // before each shot, as scrolling may start more.
 const still = `(() => {
-	if (!document.querySelector("style[data-udone-shot]")) {
-		const style = document.createElement("style");
-		style.dataset.udoneShot = "";
-		style.textContent = "*, *::before, *::after { caret-color: transparent !important; }";
-		document.head.append(style);
+	// A constructed sheet, which a page's Content Security Policy lets in
+	// as it would not a <style>, so the page is shot under its own policy.
+	if (!window.udoneShotSheet) {
+		window.udoneShotSheet = new CSSStyleSheet();
+		window.udoneShotSheet.replaceSync("*, *::before, *::after { caret-color: transparent !important; }");
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, window.udoneShotSheet];
 	}
 	for (const a of document.getAnimations()) {
 		if (a.effect?.getComputedTiming().endTime === Infinity) a.cancel();
