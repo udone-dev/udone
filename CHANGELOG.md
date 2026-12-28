@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.9.0] - 2026-12-28
+
+**`udone shot -compare` tells which pages a change reached.** It compares each shot with an earlier one and says which routes differ, by how many pixels and where, and exits with 1 if any does, so CI can fail on it. Shots hold still for it: the caret and animations stop before each.
+
+Also new:
+
+- `udone build -metafile` writes esbuild's metafile, for its bundle analyzer.
+- An app can state the oldest udone it works with; `udone new` writes it.
+- Biome runs beside udone, with no Node.js: udone no longer serves its config, and a new app passes its recommended rules.
+- udone downloads packages on a machine with no CA certificates of its own, as the `denoland/deno` image.
+
 ### Changed
 
 - Once `build` splits an app, a chunk imports what it needs of the modules the page runs at its start by name from the page's file, rather than through a `require()` of each module that the page's file held for it. Those `require()`s had esbuild wrap the module, and everything it imports, in a function, and keep every name it exports, used or not. On qumo-deploy's console, a first visit downloads 115.9 KiB with brotli rather than 118.8 (401.5 KiB raw rather than 410.2), and all its scripts come to 402.9 KiB rather than 413.5. Modules still run once each, in the order they would unbundled.

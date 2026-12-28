@@ -36,6 +36,12 @@ const notHandled: readonly NotHandled[] = [
       "In CSS modules, Tailwind and composes from another file. Also packages whose code imports its own style sheet.",
   },
   {
+    name: "Lint rules a linter already has",
+    body:
+      "udone check reports type errors and what only udone can see, such as web features beyond your Baseline. For rules such as accessibility, run Biome beside udone: it needs no Node.js either.",
+    link: { href: `${repo}/issues/561`, label: "Why" },
+  },
+  {
     name: "Two versions of one package",
     body: "An app has one version of each package, for now.",
     link: { href: `${repo}/issues/23`, label: "Issue" },
