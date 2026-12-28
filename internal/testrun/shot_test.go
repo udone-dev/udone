@@ -796,8 +796,7 @@ func TestShot_CompareNoDirectory(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			err := Shot(t.Context(), ShotOptions{Built: t.TempDir(), Routes: []string{"/"}, Out: t.TempDir(), Compare: tt.compare})
 
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.wantErr)
+			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
 }

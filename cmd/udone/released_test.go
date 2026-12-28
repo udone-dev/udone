@@ -85,6 +85,8 @@ func TestReleased(t *testing.T) {
 		"v0.7.0/react": {warnings: []string{oldExperimentWarning, oldPrerenderListWarning}, heading: "udone + React"},
 		"v0.8.0/react": {heading: "udone + React"},
 		"v0.8.0/solid": {heading: "udone"},
+		"v0.9.0/react": {heading: "udone + React"},
+		"v0.9.0/solid": {heading: "udone"},
 	}
 	kept, err := filepath.Glob("testdata/released/*/*")
 	require.NoError(t, err)
