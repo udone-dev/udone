@@ -69,6 +69,15 @@ func ParseManifest(content []byte) (Manifest, error) {
 	return m, nil
 }
 
+// NPMAlias reports whether m declares name in devDependencies as an npm
+// alias of another package than JSR's under its own name, as
+// "typescript": "npm:@typescript/typescript6@^6".
+func (m Manifest) NPMAlias(name string) bool {
+	declared := m.DevDependencies[name]
+	_, isJSR := jsrRange(declared)
+	return strings.HasPrefix(declared, npmPrefix) && !isJSR
+}
+
 // CheckAliases reports an npm alias in devDependencies that udone does not
 // read. Call it on a manifest without the tools that nothing in src uses: one
 // that is used would otherwise be resolved as the package npm has under the

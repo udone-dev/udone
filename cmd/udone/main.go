@@ -834,7 +834,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if declared, err = npm.ParseManifest(content); err != nil {
 			return err
 		}
-	} else if leftOut, err = tidy.Unused(appDir, declared.Udone.Plugins, tools); err != nil {
+	} else if leftOut, err = tidy.Unused(appDir, declared, tools); err != nil {
 		return err
 	}
 	declared = declared.Without(leftOut)
