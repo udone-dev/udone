@@ -23,7 +23,7 @@ interface Milestone {
 }
 
 // released is the version out now, the start of the road: a release changes it.
-const released = { version: "0.8.0", date: "2026-12-25" };
+const released = { version: "0.8.1", date: "2026-12-26" };
 
 // milestones is written by hand, from what the team has decided, not from the
 // issue tracker: an item appears here once it is a plan, and moves when the
@@ -39,6 +39,16 @@ const milestones: readonly Milestone[] = [
       { name: "Every 0.x app still builds", issues: [540] },
       { name: "A second app from Vite", issues: [542] },
       { name: "Errors that say what to do", issues: [543] },
+      { name: "React components in tests", issues: [667] },
+    ],
+  },
+  {
+    title: "0.10.0",
+    summary: "Shots that tell what changed.",
+    milestone: 9,
+    items: [
+      { name: "Which pages changed since the last shot", issues: [660] },
+      { name: "A shot of any state a test reaches", issues: [662] },
     ],
   },
   {
