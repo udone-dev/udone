@@ -162,6 +162,45 @@ func TestServe_Tests_BrokenHelper(t *testing.T) {
 	assert.EqualError(t, err, `src/fake.ts:1: Could not resolve "missing"`, "a helper that fails the walk fails it all, and is named")
 }
 
+// TestServe_Tests_Refresh serves a component to a test in an app with the
+// react-refresh plugin: the test's page has no Fast Refresh runtime, so the
+// component is compiled without what registers it with one.
+func TestServe_Tests_Refresh(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	app := apptest.App(t, map[string]string{
+		"index.html":     `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/main.ts":    `export const main = 1;`,
+		"src/Hello.tsx":  `export function Hello() { return <p>hi</p>; }`,
+		"src/a_test.tsx": `import { Hello } from "./Hello.tsx"; export const a = <Hello />;`,
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	cache := t.TempDir()
+	ready := make(chan struct{})
+	served := make(chan error, 1)
+	go func() {
+		served <- Serve(ctx, ln, Options{
+			Compiler: jsx.Compiler{Refresh: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
+			Tests: &Tests{Files: []string{"src/a_test.tsx"}, Report: func(string, testapi.Event) {}, Ready: func() { close(ready) }},
+		})
+	}()
+	select {
+	case <-ready:
+	case err := <-served:
+		require.NoError(t, err)
+	}
+
+	status, _, code := testGet(t, ctx, "http://"+ln.Addr().String()+"/src/Hello.tsx")
+
+	assert.Equal(t, 200, status, code)
+	assert.Contains(t, code, "function Hello(")
+	assert.NotContains(t, code, "__udoneRefresh")
+	cancel()
+	assert.NoError(t, <-served)
+}
+
 // TestServe_Tests_DevToolsProbe asks for what DevTools asks every page's
 // server for, which the test server lacks without logging it as a failure.
 func TestServe_Tests_DevToolsProbe(t *testing.T) {
