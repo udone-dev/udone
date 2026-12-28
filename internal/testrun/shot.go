@@ -333,6 +333,9 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 		return nil, false, settleError(err, failed)
 	}
 	if !pinned && !o.Screens {
+		if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil); err != nil {
+			return nil, false, err
+		}
 		png, err := fullPage(ctx, t, o.Width, o.Height)
 		return [][]byte{png}, false, err
 	}
@@ -347,6 +350,9 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 	}
 	var pngs [][]byte
 	for {
+		if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil); err != nil {
+			return nil, false, err
+		}
 		png, err := viewport(ctx, t)
 		if err != nil {
 			return nil, false, err
@@ -364,6 +370,27 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 		}
 	}
 }
+
+// still is a script that stops what would make two shots of the same page
+// differ, as Playwright does by default: it hides the caret, which blinks,
+// finishes the CSS animations and transitions, and those of the Web
+// Animations API, that end, and cancels those that never do, back to how
+// the page shows without them. Then it waits until that is painted. It runs
+// before each shot, as scrolling may start more.
+const still = `(() => {
+	// A constructed sheet, which a page's Content Security Policy lets in
+	// as it would not a <style>, so the page is shot under its own policy.
+	if (!window.udoneShotSheet) {
+		window.udoneShotSheet = new CSSStyleSheet();
+		window.udoneShotSheet.replaceSync("*, *::before, *::after { caret-color: transparent !important; }");
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, window.udoneShotSheet];
+	}
+	for (const a of document.getAnimations()) {
+		if (a.effect?.getComputedTiming().endTime === Infinity) a.cancel();
+		else try { a.finish(); } catch { a.cancel(); } // as one played at the rate 0
+	}
+	return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+})()`
 
 // painted is a script's function that waits for the images in the
 // viewport to load, as those loading="lazy" that scrolling starts, then
