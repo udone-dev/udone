@@ -26,7 +26,7 @@ func TestBuild_Metafile(t *testing.T) {
 	out := filepath.Join(app, "dist")
 	metafile := filepath.Join(t.TempDir(), "meta.json")
 
-	_, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil, metafile)
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: importmap.LockID([]byte(testLock)), Base: "/", Metafile: metafile})
 	require.NoError(t, err)
 
 	content, err := os.ReadFile(metafile)
@@ -62,7 +62,7 @@ func TestBuild_MetafileOneFile(t *testing.T) {
 	out := filepath.Join(app, "dist")
 	metafile := filepath.Join(t.TempDir(), "meta.json")
 
-	_, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil, metafile)
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: importmap.LockID([]byte(testLock)), Base: "/", Metafile: metafile})
 	require.NoError(t, err)
 
 	content, err := os.ReadFile(metafile)
@@ -85,10 +85,10 @@ func TestBuild_MetafileUnwritableKeepsLastBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 	lock := importmap.LockID([]byte(testLock))
-	_, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", lock, nil, "/", nil, nil, "")
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: lock, Base: "/"})
 	require.NoError(t, err)
 
-	_, _, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", lock, nil, "/", nil, nil, filepath.Join(t.TempDir(), "missing", "meta.json"))
+	_, err = Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: lock, Base: "/", Metafile: filepath.Join(t.TempDir(), "missing", "meta.json")})
 
 	require.ErrorContains(t, err, "write the metafile")
 	assert.FileExists(t, filepath.Join(out, "index.html"), "the last build")
@@ -105,7 +105,7 @@ func TestBuild_MetafileInsideOutput(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	_, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil, filepath.Join(out, "meta.json"))
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: importmap.LockID([]byte(testLock)), Base: "/", Metafile: filepath.Join(out, "meta.json")})
 
 	require.ErrorContains(t, err, "is inside the output")
 	assert.NoDirExists(t, out, "nothing written")

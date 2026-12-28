@@ -969,11 +969,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
-			warnings, left, evals, err := build.Build(ctx, production, styles, appDir, name, outDir, pkgDir, cacheDir, lockID, declared.Udone.Plugins, cfg.base, packages, declared.JSR(), cfg.metafile)
+			built, err := build.Build(ctx, build.Options{Compiler: production, Styles: styles, AppDir: appDir, Name: name, OutDir: outDir, PkgDir: pkgDir, CacheDir: cacheDir, LockID: lockID, Plugins: declared.Udone.Plugins, Base: cfg.base, Locked: packages, JSR: declared.JSR(), Metafile: cfg.metafile})
 			if err != nil {
 				return err
 			}
-			for _, w := range warnings {
+			for _, w := range built.Warnings {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
 			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime); err != nil {
@@ -985,13 +985,13 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			fmt.Printf("built %s\n", outDir)
 			fmt.Printf("Content-Security-Policy: script-src %s (in udone/csp.json)\n", strings.Join(sources, " "))
-			if len(evals) > 0 {
-				fmt.Printf("to use this policy, add 'unsafe-eval' to script-src, or the page may show but not work: without it, the browser blocks %s\n", strings.Join(evals, ", "))
+			if len(built.Evals) > 0 {
+				fmt.Printf("to use this policy, add 'unsafe-eval' to script-src, or the page may show but not work: without it, the browser blocks %s\n", strings.Join(built.Evals, ", "))
 			}
 			if i == 0 {
-				leftOut = left
+				leftOut = built.LeftOut
 			} else {
-				leftOut = slices.DeleteFunc(leftOut, func(file string) bool { return !slices.Contains(left, file) })
+				leftOut = slices.DeleteFunc(leftOut, func(file string) bool { return !slices.Contains(built.LeftOut, file) })
 			}
 		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))

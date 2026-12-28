@@ -42,52 +42,85 @@ type styleCompiler interface {
 	Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 }
 
-// Build writes the app as static files into outDir, for a static host that
-// serves them below base (see Base): the URLs index.html has of the files
-// build writes start with base, so that they name the same files whatever
-// page of the app a host answers with index.html, as a host with a
-// single-page-application fallback does for /blog/a-post. The packages are written
-// into outDir too, minified, from the unpacked tree in pkgDir, and load
-// through the production import map recorded in js.importmap.json, which
-// Build only reads; it must have been made from the js.lock named lockID and
-// with plugins. With CommonJS packages or barrels the output also holds the
-// wrappers. What it minifies it keeps below cacheDir, unless that is empty,
-// so that the next build of the same packages need not minify them again;
-// so too what c compiles, if c has a CacheKey method, so that the next build
-// compiles only the files that changed.
-//
-// c must compile for production, and CSS under src is minified here.
-// styles compiles the style sheets that import Tailwind; it is nil without
-// the tailwind plugin.
+// Result is what the user should know of a build that did not stop it.
+type Result struct {
+	// Warnings are what may make the page not work as meant.
+	Warnings []string
+	// LeftOut is what is at the top of the app that the output has nothing
+	// of, a directory with a trailing /: see copyApp.
+	LeftOut []string
+	// Evals are the packages that a Content Security Policy blocks without
+	// 'unsafe-eval' in script-src: see hostedPackages.evals.
+	Evals []string
+}
+
+// Options are what Build builds, from where, and into where.
+type Options struct {
+	// Compiler compiles the app's modules; it must compile for production.
+	// If it has a CacheKey method, what it compiles is kept below CacheDir,
+	// so that the next build compiles only the files that changed.
+	Compiler compiler
+	// Styles compiles the style sheets that import Tailwind; it is nil
+	// without the tailwind plugin. CSS under src is minified here.
+	Styles styleCompiler
+	// AppDir is the app's directory.
+	AppDir string
+	// Name is the site to build, whose page the app has as site.Page names
+	// it, and which the output has as index.html: see reach.Site. The
+	// output of a site of several holds the packages it reaches, not all of
+	// the record.
+	Name string
+	// OutDir is where the static files go.
+	OutDir string
+	// PkgDir is the unpacked tree of the packages, which are written into
+	// OutDir too, minified.
+	PkgDir string
+	// CacheDir keeps what Build minifies, unless it is "", so that the next
+	// build of the same packages need not minify them again.
+	CacheDir string
+	// LockID and Plugins are the js.lock and the plugins the production
+	// import map recorded in js.importmap.json, which Build only reads,
+	// must have been made from.
+	LockID  string
+	Plugins []string
+	// Base is the path a static host serves the files below: see the
+	// function Base.
+	Base string
+	// Locked are the packages of js.lock, and JSR the app's names for JSR's,
+	// that a worker's script is bundled with, since a browser gives a worker
+	// no import map (see importmap.WorkerBundler).
+	Locked []npm.Package
+	JSR    map[string]string
+	// Metafile, unless "", is where Build writes esbuild's metafile of the
+	// app's scripts, for its bundle analyzer: see bundled.metafile.
+	Metafile string
+}
+
+// Build writes the app as static files into o.OutDir, for a static host that
+// serves them below o.Base: the URLs index.html has of the files build
+// writes start with it, so that they name the same files whatever page of
+// the app a host answers with index.html, as a host with a
+// single-page-application fallback does for /blog/a-post. The packages load
+// through the production import map recorded in js.importmap.json. With
+// CommonJS packages or barrels the output also holds the wrappers.
 //
 // The output holds index.html and what the page refers to, but for the
 // packages and udone's own files: see copyApp. prerender says that package
 // prerender will write the page's first render into its HTML.
 //
-// A worker's script is bundled with the packages it imports, since a browser
-// gives a worker no import map: locked are the packages of js.lock, and jsr the
-// app's names for JSR's (see importmap.WorkerBundler).
-//
-// name is the site to build, whose page the app has as site.Page names it,
-// and which the output has as index.html: see reach.Site. The output of a
-// site of several holds the packages it reaches, not all of the record.
-//
-// With metafile, not "", it writes there esbuild's metafile of the app's
-// scripts, for its bundle analyzer: see bundled.metafile.
-//
-// It returns what the user should know of the build that did not stop it,
-// what it left out at the top of the app, and the packages that a Content
-// Security Policy blocks without 'unsafe-eval' (see hostedPackages.evals).
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string, metafile string) (warnings, leftOut, evals []string, err error) {
+// It returns what the user should know of the build: see Result.
+func Build(ctx context.Context, o Options) (Result, error) {
+	c, styles, name, cacheDir, lockID, plugins, base, locked, jsr, metafile := o.Compiler, o.Styles, o.Name, o.CacheDir, o.LockID, o.Plugins, o.Base, o.Locked, o.JSR, o.Metafile
+	appDir, outDir, pkgDir := o.AppDir, o.OutDir, o.PkgDir
 	if metafile != "" {
 		// Written before the output is cleared, a metafile inside it would
 		// be cleared with it.
 		abs, err := filepath.Abs(metafile)
 		if err != nil {
-			return nil, nil, nil, err
+			return Result{}, err
 		}
 		if rel, err := filepath.Rel(outDir, abs); err == nil && filepath.IsLocal(rel) {
-			return nil, nil, nil, fmt.Errorf("-metafile %s is inside the output, %s, which a build clears: write it outside", metafile, outDir)
+			return Result{}, fmt.Errorf("-metafile %s is inside the output, %s, which a build clears: write it outside", metafile, outDir)
 		}
 	}
 	// esbuild names files by their real paths (#350). clearOut takes the
@@ -114,11 +147,11 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	app := reach.Site(os.DirFS(appDir), name)
 	made, entries, err := builtRecord(appDir, name, lockID, plugins)
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	links, err := pageLinks(app)
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	// The packages are minified and joined meanwhile, and what they take of
 	// each other read: they need nothing of the bundle, which leaves cores
@@ -127,20 +160,20 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	// them to stop.
 	page, err := fs.ReadFile(app, "index.html")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	names, err := site.Names(os.DirFS(appDir))
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	if len(names) > 1 {
 		sheets, err := siteSheets(ctx, c, app, appDir, entries)
 		if err != nil {
-			return nil, nil, nil, err
+			return Result{}, err
 		}
 		alone, err := made.MakeSite(ctx, c, appDir, pkgDir, locked, jsr, name, sheets)
 		if err != nil {
-			return nil, nil, nil, err
+			return Result{}, err
 		}
 		made.Production = *alone
 	}
@@ -173,16 +206,16 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	if bundleErr != nil || !scripts.covers(files, &made.Production) {
 		if err := walkedRecord(ctx, c, files, entries, made); err != nil {
-			return nil, nil, nil, err
+			return Result{}, err
 		}
 	}
 	cc.keep()
 	if bundleErr != nil {
-		return nil, nil, nil, bundleErr
+		return Result{}, bundleErr
 	}
 	minifying.Wait()
 	if hostErr != nil {
-		return nil, nil, nil, hostErr
+		return Result{}, hostErr
 	}
 	// The packages are shaken with what the app's scripts take of them.
 	var appScripts [][]byte
@@ -191,34 +224,34 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	hosted.workers = workers.legal
 	if err := hosted.shake(appScripts); err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	pageStyles, err := hosted.preload(scripts.files[scripts.script])
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	// The metafile first, so that a path it cannot be written to leaves
 	// the last build as it was.
 	if metafile != "" {
 		if err := scripts.writeMetafile(metafile); err != nil {
-			return nil, nil, nil, err
+			return Result{}, err
 		}
 	}
 	// Only a build that got this far replaces the last one.
 	if err := clearOut(givenApp, givenOut); err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	outDir = compat.Real(givenOut)
 	if err := scripts.write(outDir); err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	if err := hosted.write(outDir); err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	dir, packages := hosted.dir, hosted.made
 	own, err := writeModules(outDir, dir, packages)
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	packageURL := func(file string) string { return href(base, dir+file) }
 	ownURL := func(path string) string { return own.url(base, path) }
@@ -229,7 +262,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	head, err := pageMap.Head(packageURL, ownURL)
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	head += preloads(base, packageURL, scripts, packages, pageStyles, own)
 	sheetOf := func(specifier string) (url, integrity string, ok bool) {
@@ -248,7 +281,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	locals, err := localpkg.Read(appDir)
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	sheets := sheetJoiner{appDir: appDir, pkgDir: pkgDir, dir: dir, made: &made.Production, locals: locals}
 	var unjoined []string
@@ -265,13 +298,17 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	}
 	leftOut, rooted, err := copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base)
 	if err != nil {
-		return nil, nil, nil, err
+		return Result{}, err
 	}
 	var noRuntime []string
 	if w := importmap.RuntimeWarning(plugins, scripts.imports); w != "" {
 		noRuntime = []string{w}
 	}
-	return slices.Concat(noRuntime, links, env.env.Unset(), unjoined, workers.warnings, rooted), leftOut, hosted.evals, nil
+	return Result{
+		Warnings: slices.Concat(noRuntime, links, env.env.Unset(), unjoined, workers.warnings, rooted),
+		LeftOut:  leftOut,
+		Evals:    hosted.evals,
+	}, nil
 }
 
 // siteSheets are the style sheets that the files of a site refer to: its
