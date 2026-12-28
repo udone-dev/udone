@@ -65,6 +65,12 @@ import (
 	"syscall"
 	"time"
 
+	// The roots of Mozilla's store, for a machine with none of its own, such
+	// as a container image without CA certificates: udone gets packages over
+	// HTTPS. The system's roots, a company proxy's CA among them, are used
+	// whenever there are any.
+	_ "golang.org/x/crypto/x509roots/fallback"
+
 	"github.com/foalk-inc/udone/internal/appenv"
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/browser"

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a machine with no CA certificates of its own, as the `denoland/deno` container image, udone downloads packages again, rather than stopping on `x509: certificate signed by unknown authority`. It falls back to the roots of Mozilla's store, built in; the system's roots, a company proxy's CA among them, are still used whenever there are any.
 - An npm alias in `devDependencies` that nothing in `src` uses, as `"typescript": "npm:@typescript/typescript6@^6.0.2"` in TanStack Router's examples, no longer stops every command: `tidy` leaves it out of `js.lock`, as it does other tools, and says so (#656).
 
 ## [v0.8.1] - 2026-12-26
