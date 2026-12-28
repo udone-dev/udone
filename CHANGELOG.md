@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A CommonJS package whose `browser` field maps a module to `false`, as `typescript` does for `fs` and `perf_hooks`, no longer stops every command with `(disabled):perf_hooks is not part of a locked package`: its `require` of the module throws in the browser, as one that does not resolve does, and the package, which requires it only on Node, catches it. An ES module that imports such a module is told so, as a browser cannot load it (#666).
 - A test can render a React component in an app with the `react-refresh` plugin, as one from `udone new`: it stopped with `globalThis.__udoneRefresh is not a function`, as only the app's pages have Fast Refresh (#667).
 - On a machine with no CA certificates of its own, as the `denoland/deno` container image, udone downloads packages again, rather than stopping on `x509: certificate signed by unknown authority`. It falls back to the roots of Mozilla's store, built in; the system's roots, a company proxy's CA among them, are still used whenever there are any.
 - `dev` no longer serves `biome.json`, `biome.jsonc` or `eslint.config.*`, and `build` no longer names them among the files it left out, as for `vite.config.*`: they are a linter's, not the page's, for an app that runs Biome or ESLint beside udone.
