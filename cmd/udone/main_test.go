@@ -164,6 +164,10 @@ func TestParse(t *testing.T) {
 			args: []string{"shot", "-screens", "/docs#install"},
 			want: config{command: "shot", app: ".", cache: "/cache", minAge: 24 * time.Hour, shot: shotConfig{routes: []string{"/docs#install"}, width: 1280, height: 800, scale: 2, screens: true}},
 		},
+		"shot compared": {
+			args: []string{"shot", "-compare", "shots", "/"},
+			want: config{command: "shot", app: ".", cache: "/cache", minAge: 24 * time.Hour, shot: shotConfig{routes: []string{"/"}, width: 1280, height: 800, scale: 2, compare: "shots"}},
+		},
 		"shot, not a route":         {args: []string{"shot", "/", "milestones"}, wantErr: `"milestones" is not a route`},
 		"shot at no width":          {args: []string{"shot", "-width", "0", "/"}, wantErr: "-width and -height must be above 0"},
 		"shot at no scale":          {args: []string{"shot", "-scale", "0", "/"}, wantErr: "-scale must be above 0"},

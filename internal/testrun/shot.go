@@ -51,6 +51,10 @@ type ShotOptions struct {
 	// shot of the viewport each, from the top or the route's fragment to
 	// the bottom, in place of one shot of the full page.
 	Screens bool
+	// Compare is a directory of earlier shots, as Out was for them: each
+	// shot is compared with the one of the same name there, and Shot says
+	// which differ, and where, and returns ErrChanged if any does.
+	Compare string
 	// Browser is the browser to take the shots in, as for Options.
 	Browser browser.Options
 	Verbose bool
@@ -67,7 +71,8 @@ const maxScreens = 50
 
 // Shot serves the app, opens each of o.Routes in a page of a headless
 // browser, waits for it to settle, and writes a PNG of the full page, of
-// the screen its fragment names, or, with o.Screens, of each screen.
+// the screen its fragment names, or, with o.Screens, of each screen. With
+// o.Compare, it compares each with the earlier shot first.
 func Shot(ctx context.Context, o ShotOptions) (err error) {
 	files, err := shotFiles(o.Routes, o.Out)
 	if err != nil {
@@ -115,12 +120,18 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	}
 	defer func() { err = errors.Join(err, b.Stop()) }()
 	o.logf("browser ready in %s", time.Since(start).Round(time.Millisecond))
+	dir := o.Out // where the files are named from
+	if strings.EqualFold(filepath.Ext(o.Out), ".png") {
+		dir = filepath.Dir(o.Out)
+	}
 	var broken []string // the routes whose page threw
+	changed := false
 	for i, route := range o.Routes {
 		start := time.Now()
 		id, pinned := target(route)
 		logged := &pageErrors{source: func(text string) string { return sources.Stack(ctx, origin, text) }}
-		pngs, more, err := o.shoot(ctx, b, logged, origin+(&url.URL{Path: base}).EscapedPath()+route, id, pinned)
+		pageURL := origin + (&url.URL{Path: base}).EscapedPath() + route
+		pngs, more, err := o.shoot(ctx, b, logged, pageURL, id, pinned)
 		if err != nil {
 			return o.why(ctx, fmt.Errorf("%s: %w", route, err))
 		}
@@ -129,6 +140,20 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 		}
 		if err := os.MkdirAll(filepath.Dir(files[i]), 0o755); err != nil {
 			return err
+		}
+		if o.Compare != "" {
+			// Before the shots are written, which may be over the earlier.
+			name, _ := filepath.Rel(dir, files[i]) // files[i] is in dir
+			differs, err := o.compare(route, pngs, files[i], filepath.Join(o.Compare, name), func() ([][]byte, error) {
+				quiet := o // what the page said was said of the first take
+				quiet.Log = nil
+				again, _, err := quiet.shoot(ctx, b, &pageErrors{source: logged.source}, pageURL, id, pinned)
+				return again, err
+			})
+			if err != nil {
+				return o.why(ctx, fmt.Errorf("%s: %w", route, err))
+			}
+			changed = changed || differs
 		}
 		for n, png := range pngs {
 			file := files[i]
@@ -149,6 +174,9 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	}
 	if len(broken) > 0 {
 		return fmt.Errorf("the page threw an error that nothing caught, so its shot may not show the app: %s", strings.Join(broken, ", "))
+	}
+	if changed {
+		return ErrChanged
 	}
 	return nil
 }
@@ -753,6 +781,13 @@ func builtHandler(app fs.FS) http.Handler {
 func (o ShotOptions) notef(format string, args ...any) {
 	if o.Log != nil {
 		_, _ = fmt.Fprintf(o.Log, "udone shot: "+format+"\n", args...) // not actionable: only a note
+	}
+}
+
+// sayf says what a comparison found.
+func (o ShotOptions) sayf(format string, args ...any) {
+	if o.Log != nil {
+		_, _ = fmt.Fprintf(o.Log, format+"\n", args...) // not actionable: only a report, which the error returned stands for
 	}
 }
 
