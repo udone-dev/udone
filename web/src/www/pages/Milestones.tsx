@@ -40,14 +40,14 @@ const milestones: readonly Milestone[] = [
       { name: "A second app from Vite", issues: [542] },
       { name: "Errors that say what to do", issues: [543] },
       { name: "React components in tests", issues: [667] },
+      { name: "Which pages changed since the last shot", issues: [660] },
     ],
   },
   {
     title: "0.10.0",
-    summary: "Shots that tell what changed.",
+    summary: "Shots of every state, not only of pages.",
     milestone: 9,
     items: [
-      { name: "Which pages changed since the last shot", issues: [660] },
       { name: "A shot of any state a test reaches", issues: [662] },
     ],
   },
