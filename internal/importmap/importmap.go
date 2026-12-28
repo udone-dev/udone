@@ -630,6 +630,13 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
 		return nil, err
 	}
+	for file := range meta.Inputs {
+		// An input of no file, which filepath.IsLocal calls a local path on
+		// Linux; the imports of it are dealt with below.
+		if strings.HasPrefix(file, disabled) {
+			delete(meta.Inputs, file)
+		}
+	}
 	versioned := func(file string) (string, error) {
 		if name, ok := npm.VersionedFile(packages, file); ok {
 			return name, nil
