@@ -78,6 +78,17 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	if err != nil {
 		return err
 	}
+	if o.Compare != "" {
+		// A directory that is not there, as a cache CI did not restore,
+		// would have every route new, and pass.
+		info, err := os.Stat(o.Compare)
+		if err != nil {
+			return fmt.Errorf("-compare: %w", err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("-compare: %s is not a directory of earlier shots", o.Compare)
+		}
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -165,6 +176,17 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 			}
 			if o.Log != nil {
 				_, _ = fmt.Fprintf(o.Log, "wrote %s\n", file) // not actionable: only a note
+			}
+		}
+		// The screens past these, of a run when the page was longer, would
+		// be compared as gone, run after run.
+		for n := len(pngs) + 1; o.Screens; n++ {
+			err := os.Remove(screenFile(files[i], n))
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return err
 			}
 		}
 		o.logf("%s in %s", route, time.Since(start).Round(time.Millisecond))

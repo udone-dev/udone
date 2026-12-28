@@ -721,3 +721,54 @@ func TestShot_CompareScreens(t *testing.T) {
 	assert.Contains(t, log, "/, screen 3: new\n")
 	assert.NotContains(t, log, "screen 1")
 }
+
+// TestShot_CompareScreensShorter compares a page that got shorter with
+// its shots in the same directory: the screen gone is told once, not on
+// each run after.
+func TestShot_CompareScreensShorter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	out := t.TempDir()
+	shot := func(height, compare string) (string, error) {
+		app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; }</style></head><body><div style="height: ` + height + `"></div></body></html>`})
+		var log bytes.Buffer
+		err := Shot(ctx, ShotOptions{
+			Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: out, Compare: compare,
+			Width: 200, Height: 100, Scale: 1, Screens: true, Browser: b, Log: &log,
+		})
+		return log.String(), err
+	}
+	_, err := shot("300px", "")
+	require.NoError(t, err)
+	log, err := shot("200px", out)
+	require.ErrorIs(t, err, ErrChanged)
+	require.Contains(t, log, "/, screen 3: gone\n")
+
+	log, err = shot("200px", out)
+
+	require.NoError(t, err)
+	assert.NotContains(t, log, "gone")
+	assert.NoFileExists(t, filepath.Join(out, "index.3.png"))
+}
+
+func TestShot_CompareNoDirectory(t *testing.T) {
+	notDir := filepath.Join(t.TempDir(), "index.png")
+	require.NoError(t, os.WriteFile(notDir, nil, 0o644))
+	tests := map[string]struct {
+		compare string
+		wantErr string
+	}{
+		"not there":       {compare: filepath.Join(t.TempDir(), "shots"), wantErr: "-compare: "},
+		"not a directory": {compare: notDir, wantErr: "is not a directory of earlier shots"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := Shot(t.Context(), ShotOptions{Built: t.TempDir(), Routes: []string{"/"}, Out: t.TempDir(), Compare: tt.compare})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}

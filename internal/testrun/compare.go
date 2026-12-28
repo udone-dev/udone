@@ -105,14 +105,21 @@ func decodeRGBA(content []byte) (*image.RGBA, error) {
 // pixel in the rows that differ.
 func diff(was, now *image.RGBA) *difference {
 	w, h := now.Rect.Dx(), now.Rect.Dy()
-	d := &difference{diff: image.NewRGBA(image.Rect(0, 0, w, h))}
+	row := func(img *image.RGBA, y int) []byte { return img.Pix[y*img.Stride : y*img.Stride+4*w] }
+	first := 0 // the first row that differs, before which none is gone through
+	for first < h && bytes.Equal(row(was, first), row(now, first)) {
+		first++
+	}
+	d := &difference{}
+	if first == h {
+		return d
+	}
+	d.diff = image.NewRGBA(image.Rect(0, 0, w, h))
 	cols := (w + tile - 1) / tile
 	tiles := make([]image.Rectangle, cols*((h+tile-1)/tile)) // around the changed pixels of each
 	for y := range h {
-		a := was.Pix[y*was.Stride : y*was.Stride+4*w]
-		b := now.Pix[y*now.Stride : y*now.Stride+4*w]
-		out := d.diff.Pix[y*d.diff.Stride : y*d.diff.Stride+4*w]
-		same := bytes.Equal(a, b)
+		a, b, out := row(was, y), row(now, y), row(d.diff, y)
+		same := y < first || bytes.Equal(a, b)
 		for x := range w {
 			i := 4 * x
 			if same || [4]byte(a[i:i+4]) == [4]byte(b[i:i+4]) {
