@@ -34,8 +34,8 @@ func TestBuild_ViteEnv(t *testing.T) {
 		_, err = importmap.Write(recordPath, &made)
 		require.NoError(t, err)
 		out := filepath.Join(app, "dist")
-		warnings, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", made.Lock, plugins, "/", nil, nil, "")
-		return out, warnings, err
+		result, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", made.Lock, plugins, "/", nil, nil, "")
+		return out, result.Warnings, err
 	}
 
 	t.Run("with the plugin's name, of 0.6.0", func(t *testing.T) {
