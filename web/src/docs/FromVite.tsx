@@ -113,7 +113,10 @@ export default function FromVite() {
         serves nor builds <code>biome.json</code> or <code>eslint.config.js</code>. Have one tool
         format: Biome with <code>"formatter": {"{"} "enabled": false {"}"}</code> in{" "}
         <code>biome.json</code> leaves it to <code>udone fmt</code>, or skip{" "}
-        <code>udone fmt</code> and let Biome format.
+        <code>udone fmt</code> and let Biome format. Leave Biome's{" "}
+        <code>noUnresolvedImports</code> off, as it is by default: with no{" "}
+        <code>node_modules</code>, it finds neither your packages nor <code>@/</code>.{" "}
+        <code>udone check</code> reports an import that does not resolve.
       </p>
 
       <h2>2. Mark where the import map goes</h2>
