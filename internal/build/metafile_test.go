@@ -73,3 +73,23 @@ func TestBuild_MetafileOneFile(t *testing.T) {
 	assert.Equal(t, []string{mainFile}, slices.Sorted(maps.Keys(meta.Outputs)))
 	assert.ElementsMatch(t, []string{"src/main.ts", "src/two.ts"}, slices.Collect(maps.Keys(meta.Inputs)))
 }
+
+// A metafile that cannot be written stops the build before it clears the
+// output, so the last build stays whole.
+func TestBuild_MetafileUnwritableKeepsLastBuild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":  `<!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"src/main.ts": `console.log(1);`,
+	})
+	out := filepath.Join(app, "dist")
+	lock := importmap.LockID([]byte(testLock))
+	_, _, _, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", lock, nil, "/", nil, nil, "")
+	require.NoError(t, err)
+
+	_, _, _, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", lock, nil, "/", nil, nil, filepath.Join(t.TempDir(), "missing", "meta.json"))
+
+	require.ErrorContains(t, err, "write the metafile")
+	assert.FileExists(t, filepath.Join(out, "index.html"), "the last build")
+}

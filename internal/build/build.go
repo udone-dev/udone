@@ -186,6 +186,13 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// The metafile first, so that a path it cannot be written to leaves
+	// the last build as it was.
+	if metafile != "" {
+		if err := scripts.writeMetafile(metafile); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	// Only a build that got this far replaces the last one.
 	if err := clearOut(givenApp, givenOut); err != nil {
 		return nil, nil, nil, err
@@ -193,11 +200,6 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	outDir = compat.Real(givenOut)
 	if err := scripts.write(outDir); err != nil {
 		return nil, nil, nil, err
-	}
-	if metafile != "" {
-		if err := scripts.writeMetafile(metafile); err != nil {
-			return nil, nil, nil, err
-		}
 	}
 	if err := hosted.write(outDir); err != nil {
 		return nil, nil, nil, err

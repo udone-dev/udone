@@ -294,6 +294,25 @@ func TestPlanSplit(t *testing.T) {
 	assert.Nil(t, plan, "less lazy code than splitAt is one file")
 }
 
+// Only an ES module the page reaches by import statements alone is linked:
+// a CommonJS one's names would be copied once, and one a require() reaches
+// would run when the page's file starts, not when the require() does.
+func TestPlanSplit_Linked(t *testing.T) {
+	const static, required, dynamic = "import-statement", "require-call", "dynamic-import"
+	imports := map[string][][2]string{
+		"src/main.ts": {{static, "src/state.ts"}, {static, "src/store.js"}, {required, "src/late.ts"}, {dynamic, "src/A.ts"}},
+		"src/A.ts":    {{static, "src/state.ts"}, {static, "src/store.js"}, {static, "src/late.ts"}, {static, "src/a-big.ts"}},
+	}
+	sizes := map[string]int{"src/main.ts": 100, "src/state.ts": 100, "src/store.js": 100, "src/late.ts": 100, "src/A.ts": 100, "src/a-big.ts": splitAt}
+
+	plan, err := planSplit(testSplitMetaFormats(t, sizes, imports, map[string]string{"src/store.js": "cjs"}), "src/main.ts")
+
+	require.NoError(t, err)
+	require.NotNil(t, plan)
+	assert.Equal(t, []string{"src/late.ts", "src/state.ts", "src/store.js"}, plan.stubs)
+	assert.Equal(t, map[string]bool{"src/state.ts": true}, plan.linked)
+}
+
 // A chunk whose built name is the page's file's is below udone's files: the
 // import map names both by it.
 func TestPlanSplit_PageName(t *testing.T) {
@@ -368,6 +387,13 @@ func TestPlanSplit_Shared(t *testing.T) {
 // kinds and paths, in one output.
 func testSplitMeta(t *testing.T, sizes map[string]int, imports map[string][][2]string) string {
 	t.Helper()
+	return testSplitMetaFormats(t, sizes, imports, nil)
+}
+
+// testSplitMetaFormats is testSplitMeta with each module's format, as
+// esbuild gives it: "esm" but for those formats names.
+func testSplitMetaFormats(t *testing.T, sizes map[string]int, imports map[string][][2]string, formats map[string]string) string {
+	t.Helper()
 	type imp struct {
 		Path string `json:"path"`
 		Kind string `json:"kind"`
@@ -379,7 +405,11 @@ func testSplitMeta(t *testing.T, sizes map[string]int, imports map[string][][2]s
 		for _, i := range imports[key] {
 			list = append(list, imp{Path: i[1], Kind: i[0]})
 		}
-		inputs[key] = map[string]any{"imports": list}
+		format, ok := formats[key]
+		if !ok {
+			format = "esm"
+		}
+		inputs[key] = map[string]any{"imports": list, "format": format}
 		outputInputs[key] = map[string]int{"bytesInOutput": size}
 	}
 	raw, err := json.Marshal(map[string]any{"inputs": inputs, "outputs": map[string]any{"src/main.js": map[string]any{"inputs": outputInputs}}})

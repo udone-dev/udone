@@ -97,8 +97,8 @@ type splitPlan struct {
 	// for what the page runs itself. A stub runs them at once, so none may await at its top (see
 	// startsAwait).
 	started []string
-	// linked are the stubs that the page's file runs itself, as the page
-	// reaches them by static imports: a chunk, which loads once the page's
+	// linked are the stubs that the page's file runs itself, ES modules the
+	// page reaches by import statements alone: a chunk, which loads once the page's
 	// file has run, imports what it needs of them by name, as the page's
 	// file exports it (see link), not through a stub. A stub's require()
 	// would have esbuild wrap the module, and all it imports, in a function,
@@ -118,6 +118,7 @@ type splitMeta struct {
 			Kind     string `json:"kind"`
 			External bool   `json:"external"`
 		} `json:"imports"`
+		Format string `json:"format"` // "esm", "cjs", or "" for neither
 	} `json:"inputs"`
 	Outputs map[string]struct {
 		Inputs map[string]struct {
@@ -347,9 +348,29 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 		plan.needs[file] = slices.Sorted(maps.Keys(seen))
 	}
 	plan.stubs = slices.Sorted(maps.Keys(stubs))
+	// Only an ES module that the page reaches by import statements alone is
+	// linked. One that a require() reaches runs when that require() does,
+	// which may be late or never, not when the page's file starts. And a
+	// CommonJS module's names, exported again from the page's file, would
+	// be copied once, not read when a chunk uses them.
+	imported := map[string]bool{}
+	stack := []string{entry}
+	for len(stack) > 0 {
+		key := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if imported[key] {
+			continue
+		}
+		imported[key] = true
+		for _, imp := range meta.Inputs[key].Imports {
+			if !imp.External && imp.Kind == "import-statement" && own(imp.Path) {
+				stack = append(stack, imp.Path)
+			}
+		}
+	}
 	plan.linked = map[string]bool{}
 	for _, stub := range plan.stubs {
-		if page[stub] {
+		if imported[stub] && meta.Inputs[stub].Format == "esm" {
 			plan.linked[stub] = true
 		}
 	}
