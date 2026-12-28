@@ -34,7 +34,7 @@ func TestBuild_ViteEnv(t *testing.T) {
 		_, err = importmap.Write(recordPath, &made)
 		require.NoError(t, err)
 		out := filepath.Join(app, "dist")
-		result, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", made.Lock, plugins, "/", nil, nil, "")
+		result, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: made.Lock, Plugins: plugins, Base: "/"})
 		return out, result.Warnings, err
 	}
 

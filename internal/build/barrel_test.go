@@ -43,7 +43,7 @@ func TestBuild_BarrelImportsPackage(t *testing.T) {
 	require.NoError(t, err)
 	out := filepath.Join(app, "dist")
 
-	_, err = build.Build(t.Context(), jsx.Compiler{Production: true}, nil, app, "", out, tree, "", "lock-1", nil, "/", packages, nil, "")
+	_, err = build.Build(t.Context(), build.Options{Compiler: jsx.Compiler{Production: true}, AppDir: app, OutDir: out, PkgDir: tree, LockID: "lock-1", Base: "/", Locked: packages})
 
 	require.NoError(t, err)
 	got := built(t, out)

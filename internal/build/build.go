@@ -54,41 +54,64 @@ type Result struct {
 	Evals []string
 }
 
-// Build writes the app as static files into outDir, for a static host that
-// serves them below base (see Base): the URLs index.html has of the files
-// build writes start with base, so that they name the same files whatever
-// page of the app a host answers with index.html, as a host with a
-// single-page-application fallback does for /blog/a-post. The packages are written
-// into outDir too, minified, from the unpacked tree in pkgDir, and load
-// through the production import map recorded in js.importmap.json, which
-// Build only reads; it must have been made from the js.lock named lockID and
-// with plugins. With CommonJS packages or barrels the output also holds the
-// wrappers. What it minifies it keeps below cacheDir, unless that is empty,
-// so that the next build of the same packages need not minify them again;
-// so too what c compiles, if c has a CacheKey method, so that the next build
-// compiles only the files that changed.
-//
-// c must compile for production, and CSS under src is minified here.
-// styles compiles the style sheets that import Tailwind; it is nil without
-// the tailwind plugin.
+// Options are what Build builds, from where, and into where.
+type Options struct {
+	// Compiler compiles the app's modules; it must compile for production.
+	// If it has a CacheKey method, what it compiles is kept below CacheDir,
+	// so that the next build compiles only the files that changed.
+	Compiler compiler
+	// Styles compiles the style sheets that import Tailwind; it is nil
+	// without the tailwind plugin. CSS under src is minified here.
+	Styles styleCompiler
+	// AppDir is the app's directory.
+	AppDir string
+	// Name is the site to build, whose page the app has as site.Page names
+	// it, and which the output has as index.html: see reach.Site. The
+	// output of a site of several holds the packages it reaches, not all of
+	// the record.
+	Name string
+	// OutDir is where the static files go.
+	OutDir string
+	// PkgDir is the unpacked tree of the packages, which are written into
+	// OutDir too, minified.
+	PkgDir string
+	// CacheDir keeps what Build minifies, unless it is "", so that the next
+	// build of the same packages need not minify them again.
+	CacheDir string
+	// LockID and Plugins are the js.lock and the plugins the production
+	// import map recorded in js.importmap.json, which Build only reads,
+	// must have been made from.
+	LockID  string
+	Plugins []string
+	// Base is the path a static host serves the files below: see the
+	// function Base.
+	Base string
+	// Locked are the packages of js.lock, and JSR the app's names for JSR's,
+	// that a worker's script is bundled with, since a browser gives a worker
+	// no import map (see importmap.WorkerBundler).
+	Locked []npm.Package
+	JSR    map[string]string
+	// Metafile, unless "", is where Build writes esbuild's metafile of the
+	// app's scripts, for its bundle analyzer: see bundled.metafile.
+	Metafile string
+}
+
+// Build writes the app as static files into o.OutDir, for a static host that
+// serves them below o.Base: the URLs index.html has of the files build
+// writes start with it, so that they name the same files whatever page of
+// the app a host answers with index.html, as a host with a
+// single-page-application fallback does for /blog/a-post. The packages load
+// through the production import map recorded in js.importmap.json. With
+// CommonJS packages or barrels the output also holds the wrappers.
 //
 // The output holds index.html and what the page refers to, but for the
 // packages and udone's own files: see copyApp. prerender says that package
 // prerender will write the page's first render into its HTML.
 //
-// A worker's script is bundled with the packages it imports, since a browser
-// gives a worker no import map: locked are the packages of js.lock, and jsr the
-// app's names for JSR's (see importmap.WorkerBundler).
-//
-// name is the site to build, whose page the app has as site.Page names it,
-// and which the output has as index.html: see reach.Site. The output of a
-// site of several holds the packages it reaches, not all of the record.
-//
-// With metafile, not "", it writes there esbuild's metafile of the app's
-// scripts, for its bundle analyzer: see bundled.metafile.
-//
 // It returns what the user should know of the build: see Result.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string, metafile string) (Result, error) {
+func Build(ctx context.Context, o Options) (Result, error) {
+	c, styles, name, cacheDir, lockID, plugins, base, locked, jsr, metafile := o.Compiler, o.Styles, o.Name, o.CacheDir, o.LockID, o.Plugins, o.Base, o.Locked, o.JSR, o.Metafile
+	appDir, outDir, pkgDir := o.AppDir, o.OutDir, o.PkgDir
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.

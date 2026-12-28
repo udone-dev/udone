@@ -26,7 +26,7 @@ func TestBuild_Metafile(t *testing.T) {
 	out := filepath.Join(app, "dist")
 	metafile := filepath.Join(t.TempDir(), "meta.json")
 
-	_, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil, metafile)
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: importmap.LockID([]byte(testLock)), Base: "/", Metafile: metafile})
 	require.NoError(t, err)
 
 	content, err := os.ReadFile(metafile)
@@ -62,7 +62,7 @@ func TestBuild_MetafileOneFile(t *testing.T) {
 	out := filepath.Join(app, "dist")
 	metafile := filepath.Join(t.TempDir(), "meta.json")
 
-	_, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, "", out, packageTree(t, app, nil), "", importmap.LockID([]byte(testLock)), nil, "/", nil, nil, metafile)
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: importmap.LockID([]byte(testLock)), Base: "/", Metafile: metafile})
 	require.NoError(t, err)
 
 	content, err := os.ReadFile(metafile)
