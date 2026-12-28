@@ -166,6 +166,10 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	}
 	c := o.Compiler
 	if o.Tests != nil {
+		if r, ok := c.(jsx.Compiler); ok {
+			r.Refresh = false // registers components with a runtime only the app's pages have
+			c = r
+		}
 		c = newCompileOnce(ctx, c)
 	}
 	imports := &mapping{
