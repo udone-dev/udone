@@ -130,7 +130,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 		}
 	}
 
-	unchanged.LeftOut = slices.DeleteFunc(unused(text, m.Udone.Plugins, tools), func(name string) bool { return used[name] })
+	unchanged.LeftOut = slices.DeleteFunc(unused(text, m, tools), func(name string) bool { return used[name] })
 	if err := m.Without(unchanged.LeftOut).CheckAliases(); err != nil {
 		return Result{}, err
 	}
@@ -212,24 +212,31 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	return result, nil
 }
 
-// Unused lists which of tools, devDependencies that js.lock lacks, tidy left
-// out of it as nothing in src uses them. Any other was declared since.
-func Unused(appDir string, plugins, tools []string) ([]string, error) {
+// Unused lists which of tools, devDependencies of m that js.lock lacks, tidy
+// left out of it as nothing in src uses them. Any other was declared since.
+func Unused(appDir string, m npm.Manifest, tools []string) ([]string, error) {
 	if len(tools) == 0 {
 		return nil, nil
 	}
 	_, text, err := sources(appDir)
-	return unused(text, plugins, tools), err
+	return unused(text, m, tools), err
 }
 
-// unused lists which of tools neither text, all of src, nor plugins use.
-func unused(text string, plugins, tools []string) []string {
+// unused lists which of tools neither text, all of src, nor m's plugins use.
+// An npm alias is used only if text imports it: one kept would be an error
+// (see npm.Manifest.CheckAliases), as npm may have someone else's package
+// under its name.
+func unused(text string, m npm.Manifest, tools []string) []string {
 	if text == "" {
 		return nil // a package, whose modules are not in src
 	}
 	var names []string
 	for _, name := range tools {
-		if !mentions(text, name) && !implied(plugins, name) {
+		use := mentions
+		if m.NPMAlias(name) {
+			use = imports
+		}
+		if !use(text, name) && !implied(m.Udone.Plugins, name) {
 			names = append(names, name)
 		}
 	}
@@ -367,6 +374,13 @@ func mentions(text, name string) bool {
 		}
 	}
 	return false
+}
+
+// imports reports whether text imports name, alone or with a subpath: as
+// import, export or import() from it, or require() it. A string that only
+// equals the name, as lang="typescript", does not.
+func imports(text, name string) bool {
+	return regexp.MustCompile(`\b(?:from|import|require)\s*\(?\s*["']` + regexp.QuoteMeta(name) + `(?:/[^"'\n]*)?["']`).MatchString(text)
 }
 
 // withFields sets "dependencies" in package.json, and, unless nil,

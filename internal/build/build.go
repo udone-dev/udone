@@ -79,6 +79,17 @@ type styleCompiler interface {
 // what it left out at the top of the app, and the packages that a Content
 // Security Policy blocks without 'unsafe-eval' (see hostedPackages.evals).
 func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, outDir, pkgDir, cacheDir, lockID string, plugins []string, base string, locked []npm.Package, jsr map[string]string, metafile string) (warnings, leftOut, evals []string, err error) {
+	if metafile != "" {
+		// Written before the output is cleared, a metafile inside it would
+		// be cleared with it.
+		abs, err := filepath.Abs(metafile)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if rel, err := filepath.Rel(outDir, abs); err == nil && filepath.IsLocal(rel) {
+			return nil, nil, nil, fmt.Errorf("-metafile %s is inside the output, %s, which a build clears: write it outside", metafile, outDir)
+		}
+	}
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -186,6 +197,13 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	// The metafile first, so that a path it cannot be written to leaves
+	// the last build as it was.
+	if metafile != "" {
+		if err := scripts.writeMetafile(metafile); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	// Only a build that got this far replaces the last one.
 	if err := clearOut(givenApp, givenOut); err != nil {
 		return nil, nil, nil, err
@@ -193,11 +211,6 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, name, 
 	outDir = compat.Real(givenOut)
 	if err := scripts.write(outDir); err != nil {
 		return nil, nil, nil, err
-	}
-	if metafile != "" {
-		if err := scripts.writeMetafile(metafile); err != nil {
-			return nil, nil, nil, err
-		}
 	}
 	if err := hosted.write(outDir); err != nil {
 		return nil, nil, nil, err
