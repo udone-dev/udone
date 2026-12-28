@@ -146,6 +146,10 @@ func (r Record) RequiresJSON() bool {
 	return false
 }
 
+// disabled starts the path esbuild gives a module that a package's browser
+// field maps to false.
+const disabled = "(disabled):"
+
 // ReactRefreshPlugin is the plugin that keeps React state across edits in the
 // dev server: the development build registers components with the runtime
 // of the react-refresh package, which the app then imports like any other.
@@ -768,8 +772,10 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			requires := map[string]string{}
 			for _, imp := range input.Imports {
 				// An optional require that does not resolve throws in the
-				// browser too, where the package catches it.
-				if imp.Kind != "require-call" || imp.External {
+				// browser too, where the package catches it; so does one of
+				// a module its browser field maps to false, as typescript's
+				// of fs, which a package requires only on Node.
+				if imp.Kind != "require-call" || imp.External || strings.HasPrefix(imp.Path, disabled) {
 					continue
 				}
 				if requires[imp.Original], err = versioned(imp.Path); err != nil {
@@ -933,6 +939,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if isBarrel(imp.Path) {
 				continue // in made.Imports already
+			}
+			if strings.HasPrefix(imp.Path, disabled) {
+				return nil, fmt.Errorf("%s imports %q, which its package's browser field maps to false: udone has no empty module to give it", shown, imp.Original)
 			}
 			target, err := versioned(imp.Path)
 			if err != nil {

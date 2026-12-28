@@ -387,6 +387,52 @@ func TestMake_CommonJS(t *testing.T) {
 	})
 }
 
+// A package's browser field may map a module to false, as typescript does
+// for fs: the browser has no such module, and the package requires it only
+// where it runs on Node.
+func TestMake_BrowserFalse(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	tests := map[string]struct {
+		files   map[string]string
+		want    map[string]map[string]string
+		wantErr string
+	}{
+		"a require": {
+			files: map[string]string{
+				"package.json": `{"name":"nodeish","version":"1.0.0","main":"index.js","browser":{"fs":false}}`,
+				"index.js":     `var fs; try { fs = require("fs"); } catch {} exports.x = 1;`,
+			},
+			want: map[string]map[string]string{"nodeish@1.0.0/index.js": {}}, // it throws in the browser, where the package catches it
+		},
+		"an import": {
+			files: map[string]string{
+				"package.json": `{"name":"nodeish","version":"1.0.0","type":"module","main":"index.js","browser":{"fs":false}}`,
+				"index.js":     `import fs from "fs"; export const x = typeof fs;`,
+			},
+			wantErr: `nodeish/index.js imports "fs", which its package's browser field maps to false: udone has no empty module to give it`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, _ := npmtest.Package(t, "nodeish", "1.0.0", tt.files)
+			cache := t.TempDir()
+			tree := filepath.Join(cache, "tree")
+			require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+			app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { x } from "nodeish"; console.log(x);`})
+
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil, []string{importmap.CommonJSPlugin})
+
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, made.Requires)
+		})
+	}
+}
+
 // An ES module of a package may import a CommonJS file of its own by a
 // relative path, as eventemitter3's index.mjs imports "./index.js".
 func TestMake_CommonJSRelative(t *testing.T) {
