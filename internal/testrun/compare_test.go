@@ -12,10 +12,10 @@ import (
 )
 
 // encodePNG encodes img at level.
-func encodePNG(t *testing.T, img image.Image, level png.CompressionLevel) []byte {
-	t.Helper()
+func encodePNG(tb testing.TB, img image.Image, level png.CompressionLevel) []byte {
+	tb.Helper()
 	var b bytes.Buffer
-	require.NoError(t, (&png.Encoder{CompressionLevel: level}).Encode(&b, img))
+	require.NoError(tb, (&png.Encoder{CompressionLevel: level}).Encode(&b, img))
 	return b.Bytes()
 }
 
