@@ -48,6 +48,57 @@ func (r *reports) of(file string) []testapi.Event {
 	return r.events[file]
 }
 
+// serveTests runs Serve on a free port, as udone test's server when o.Tests
+// is not nil, and waits until it is ready. What o leaves zero gets what these
+// tests have in common: no packages, a cache of its own, no log. It returns
+// the base URL and stop, which stops the server and returns what Serve did;
+// the server of a test that does not call stop is stopped as the test ends.
+func serveTests(tb testing.TB, ctx context.Context, o Options) (string, func() error) {
+	tb.Helper()
+	ctx, cancel := context.WithCancel(ctx)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(tb, err)
+	if o.Fetcher == nil {
+		o.Fetcher = npmtest.Client(tb, "")
+	}
+	if o.CacheDir == "" {
+		o.CacheDir = tb.TempDir()
+		o.PkgDir = filepath.Join(o.CacheDir, "tree")
+	}
+	if o.LockID == "" {
+		o.LockID = "lock-1"
+	}
+	if o.Packages == nil {
+		o.Packages = []npm.Package{}
+	}
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	ready := make(chan struct{})
+	if o.Tests == nil {
+		close(ready) // dev's server, which the listener holds requests for
+	} else {
+		if o.Tests.Report == nil {
+			o.Tests.Report = func(string, testapi.Event) {}
+		}
+		o.Tests.Ready = func() { close(ready) }
+	}
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, ln, o) }()
+	stop := sync.OnceValue(func() error {
+		cancel()
+		return <-served
+	})
+	tb.Cleanup(func() { assert.NoError(tb, stop()) })
+	select {
+	case <-ready:
+	case err := <-served:
+		served <- err // for stop
+		require.NoError(tb, err)
+	}
+	return "http://" + ln.Addr().String(), stop
+}
+
 func TestServe_Tests(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -65,26 +116,12 @@ func TestServe_Tests(t *testing.T) {
 	})
 	files := []string{"src/a_test.ts", "src/broken_test.ts", "src/fake_test.ts"}
 	got := &reports{events: map[string][]testapi.Event{}}
-	ready := make(chan struct{})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	cache := t.TempDir()
-	served := make(chan error, 1)
 	c := &fakeCompiler{c: jsx.Compiler{}}
-	go func() {
-		served <- Serve(ctx, ln, Options{
-			Compiler: c, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
-			LockID: "lock-1", Packages: []npm.Package{greet}, Declared: npm.Manifest{DevDependencies: map[string]string{"greet": "^1.0.0"}},
-			Log:   slog.New(slog.DiscardHandler),
-			Tests: &Tests{Files: files, Report: got.add, Ready: func() { close(ready) }},
-		})
-	}()
-	select {
-	case <-ready:
-	case err := <-served:
-		require.NoError(t, err)
-	}
-	base := "http://" + ln.Addr().String()
+	base, stop := serveTests(t, ctx, Options{
+		Compiler: c, AppDir: app,
+		Packages: []npm.Package{greet}, Declared: npm.Manifest{DevDependencies: map[string]string{"greet": "^1.0.0"}},
+		Tests: &Tests{Files: files, Report: got.add},
+	})
 	walked := c.compiled.Load()
 
 	status, _, page := testGet(t, ctx, base+PagePath+"?file=src/a_test.ts&run=hi")
@@ -136,8 +173,7 @@ func TestServe_Tests(t *testing.T) {
 
 	_, err = os.Stat(filepath.Join(app, "js.importmap.json"))
 	assert.ErrorIs(t, err, os.ErrNotExist, "udone test does not write the app's record")
-	cancel()
-	assert.NoError(t, <-served)
+	assert.NoError(t, stop())
 }
 
 func TestServe_Tests_BrokenHelper(t *testing.T) {
@@ -174,31 +210,13 @@ func TestServe_Tests_Refresh(t *testing.T) {
 		"src/Hello.tsx":  `export function Hello() { return <p>hi</p>; }`,
 		"src/a_test.tsx": `import { Hello } from "./Hello.tsx"; export const a = <Hello />;`,
 	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	cache := t.TempDir()
-	ready := make(chan struct{})
-	served := make(chan error, 1)
-	go func() {
-		served <- Serve(ctx, ln, Options{
-			Compiler: jsx.Compiler{Refresh: true}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
-			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
-			Tests: &Tests{Files: []string{"src/a_test.tsx"}, Report: func(string, testapi.Event) {}, Ready: func() { close(ready) }},
-		})
-	}()
-	select {
-	case <-ready:
-	case err := <-served:
-		require.NoError(t, err)
-	}
+	base, _ := serveTests(t, ctx, Options{Compiler: jsx.Compiler{Refresh: true}, AppDir: app, Tests: &Tests{Files: []string{"src/a_test.tsx"}}})
 
-	status, _, code := testGet(t, ctx, "http://"+ln.Addr().String()+"/src/Hello.tsx")
+	status, _, code := testGet(t, ctx, base+"/src/Hello.tsx")
 
 	assert.Equal(t, 200, status, code)
 	assert.Contains(t, code, "function Hello(")
 	assert.NotContains(t, code, "__udoneRefresh")
-	cancel()
-	assert.NoError(t, <-served)
 }
 
 // TestServe_Tests_DevToolsProbe asks for what DevTools asks every page's
@@ -211,33 +229,18 @@ func TestServe_Tests_DevToolsProbe(t *testing.T) {
 		"src/main.ts":   `export const main = 1;`,
 		"src/a_test.ts": `export const a = 1;`,
 	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	cache := t.TempDir()
 	var logged bytes.Buffer
-	ready := make(chan struct{})
-	served := make(chan error, 1)
-	go func() {
-		served <- Serve(ctx, ln, Options{
-			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
-			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.NewTextHandler(&logged, nil)),
-			Tests: &Tests{Files: []string{"src/a_test.ts"}, Report: func(string, testapi.Event) {}, Ready: func() { close(ready) }},
-		})
-	}()
-	select {
-	case <-ready:
-	case err := <-served:
-		require.NoError(t, err)
-	}
-	base := "http://" + ln.Addr().String()
+	base, stop := serveTests(t, ctx, Options{
+		Compiler: jsx.Compiler{}, AppDir: app, Log: slog.New(slog.NewTextHandler(&logged, nil)),
+		Tests: &Tests{Files: []string{"src/a_test.ts"}},
+	})
 
 	probe, _, _ := testGet(t, ctx, base+devToolsProbe)
 	missing, _, _ := testGet(t, ctx, base+"/src/missing.ts")
 
 	assert.Equal(t, 404, probe)
 	assert.Equal(t, 404, missing)
-	cancel()
-	assert.NoError(t, <-served)
+	assert.NoError(t, stop()) // before reading what it logged
 	assert.NotContains(t, logged.String(), "com.chrome.devtools.json")
 	assert.Contains(t, logged.String(), "path=/src/missing.ts", "what else fails is logged")
 }
@@ -412,32 +415,12 @@ func TestServe_Tests_WorkerPrelude(t *testing.T) {
 	})
 	serve := func(t *testing.T, withTests bool) string {
 		t.Helper()
-		subCtx, subCancel := context.WithCancel(ctx)
-		ready := make(chan struct{})
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		require.NoError(t, err)
-		cache := t.TempDir()
-		opts := Options{
-			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
-			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
-		}
+		o := Options{Compiler: jsx.Compiler{}, AppDir: app}
 		if withTests {
-			opts.Tests = &Tests{Files: []string{"src/a_test.ts"}, Report: func(string, testapi.Event) {}, Ready: func() { close(ready) }}
-		} else {
-			close(ready)
+			o.Tests = &Tests{Files: []string{"src/a_test.ts"}}
 		}
-		served := make(chan error, 1)
-		go func() { served <- Serve(subCtx, ln, opts) }()
-		t.Cleanup(func() {
-			subCancel()
-			assert.NoError(t, <-served)
-		})
-		select {
-		case <-ready:
-		case err := <-served:
-			require.NoError(t, err)
-		}
-		return "http://" + ln.Addr().String()
+		base, _ := serveTests(t, ctx, o)
+		return base
 	}
 
 	t.Run("test mode", func(t *testing.T) {
