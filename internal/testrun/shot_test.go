@@ -581,3 +581,28 @@ func TestShot_ScreensLazyImage(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, isDark(decodePNG(t, filepath.Join(out, "index.14.png")), 100, 150), "the image, loaded")
 }
+
+// TestShot_Still takes a page whose animations ignore reduced motion as
+// it shows once they end, and as it shows without those that never do.
+func TestShot_Still(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; } div { position: absolute; top: 0; width: 100px; height: 100px; }
+@keyframes black { 0%, 100% { background: #000; } }
+@keyframes dark { from { background: #fff; } to { background: #000; } }
+.forever { left: 0; animation: black 1s infinite; }
+.ends { left: 100px; animation: dark 100s forwards; }</style></head>
+<body><div class="forever"></div><div class="ends"></div></body></html>`})
+	file := filepath.Join(t.TempDir(), "index.png")
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: file, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	img := decodePNG(t, file)
+	assert.False(t, isDark(img, 50, 50), "an animation that never ends, canceled")
+	assert.True(t, isDark(img, 150, 50), "an animation that ends, finished")
+}
