@@ -660,10 +660,15 @@ func TestShot_Compare(t *testing.T) {
 		assert.FileExists(t, filepath.Join(out, "index.png"), "the new shot, written too")
 	})
 	t.Run("another size", func(t *testing.T) {
-		log, err := shot(t, `<!doctype html><html><head><!-- importmap --><style>body { margin: 0; height: 300px; }</style></head></html>`, t.TempDir(), earlier, "/")
+		out := t.TempDir()
+		stale := filepath.Join(out, "index.diff.png")
+		require.NoError(t, os.WriteFile(stale, []byte("from an earlier run"), 0o644))
+
+		log, err := shot(t, `<!doctype html><html><head><!-- importmap --><style>body { margin: 0; height: 300px; }</style></head></html>`, out, earlier, "/")
 
 		require.ErrorIs(t, err, ErrChanged)
 		assert.Contains(t, log, "/: 200×300, was 200×100\n")
+		assert.NoFileExists(t, stale, "a diff an earlier run left, removed")
 	})
 }
 

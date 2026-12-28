@@ -208,6 +208,10 @@ func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, 
 			shot = screenFile(file, n+1)
 		}
 		diffFile := strings.TrimSuffix(shot, filepath.Ext(shot)) + ".diff.png"
+		// One left by an earlier run would read as this run's.
+		if err := os.Remove(diffFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
 		switch {
 		case n >= len(was):
 			said = append(said, label(n)+": new")
@@ -219,10 +223,6 @@ func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, 
 				return false, fmt.Errorf("%s: %w", label(n), err)
 			}
 			if d == nil {
-				// One left by an earlier run would say it differs.
-				if err := os.Remove(diffFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					return false, err
-				}
 				continue
 			}
 			line := label(n) + ": " + d.String()
