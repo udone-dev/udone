@@ -36,20 +36,22 @@ import (
 
 // HiddenAppPath reports whether a slash-separated path relative to the app
 // directory stays out of built output and the dev server's static files: what
-// udone and the tools before it, such as Vite and the package managers, read
-// to build the app, and the pages and outputs of its other sites.
+// udone and the tools before or beside it, such as Vite, the package managers
+// and the linters, read to build or check the app, and the pages and outputs
+// of its other sites.
 func HiddenAppPath(slashRel string) bool {
 	lower := strings.ToLower(slashRel)
 	switch lower {
 	case "package.json", "js.lock", "js.importmap.json", "tsconfig.json", "dist", "node_modules",
-		"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "deno.lock":
+		"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "deno.lock",
+		"biome.json", "biome.jsonc":
 		return true
 	}
 	if strings.HasPrefix(lower, "dist/") || strings.HasPrefix(lower, "node_modules/") {
 		return true
 	}
-	if strings.HasPrefix(lower, "vite.config.") && !strings.Contains(lower, "/") {
-		return true // vite.config.ts and the like
+	if (strings.HasPrefix(lower, "vite.config.") || strings.HasPrefix(lower, "eslint.config.")) && !strings.Contains(lower, "/") {
+		return true // vite.config.ts, eslint.config.js and the like
 	}
 	if top, _, _ := strings.Cut(slashRel, "/"); site.Reserved(top) {
 		return true

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `dev` no longer serves `biome.json`, `biome.jsonc` or `eslint.config.*`, and `build` no longer names them among the files it left out, as for `vite.config.*`: they are a linter's, not the page's, for an app that runs Biome or ESLint beside udone.
 - An npm alias in `devDependencies` that nothing in `src` uses, as `"typescript": "npm:@typescript/typescript6@^6.0.2"` in TanStack Router's examples, no longer stops every command: `tidy` leaves it out of `js.lock`, as it does other tools, and says so (#656).
 
 ## [v0.8.1] - 2026-12-26

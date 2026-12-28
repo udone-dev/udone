@@ -108,6 +108,13 @@ export default function FromVite() {
         <code>devDependencies</code> that your code does not import are left alone: run them with
         Node.js, as before.
       </p>
+      <p data-since="0.9.0">
+        Biome needs no Node.js: it is one binary, as udone is, and runs beside it. udone neither
+        serves nor builds <code>biome.json</code> or <code>eslint.config.js</code>. Have one tool
+        format: Biome with <code>"formatter": {"{"} "enabled": false {"}"}</code> in{" "}
+        <code>biome.json</code> leaves it to <code>udone fmt</code>, or skip{" "}
+        <code>udone fmt</code> and let Biome format.
+      </p>
 
       <h2>2. Mark where the import map goes</h2>
       <p>
