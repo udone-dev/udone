@@ -581,3 +581,223 @@ func TestShot_ScreensLazyImage(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, isDark(decodePNG(t, filepath.Join(out, "index.14.png")), 100, 150), "the image, loaded")
 }
+
+// TestShot_Still takes a page whose animations ignore reduced motion as
+// it shows once they end, and as it shows without those that never do.
+// TestShot_StillUnderCSP hides the caret in a page whose Content Security
+// Policy refuses inline styles: the page's own script paints a square
+// black once its input's caret is transparent.
+func TestShot_StillUnderCSP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{
+		"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<meta http-equiv="Content-Security-Policy" content="style-src 'self'; script-src 'self'">
+<link rel="stylesheet" href="/page.css"><script src="/caret.js" defer></script></head>
+<body><input><div></div></body></html>`,
+		"dist/page.css": `html, body { margin: 0; background: #fff; } div { position: absolute; top: 0; left: 0; width: 100px; height: 100px; }`,
+		"dist/caret.js": `const input = document.querySelector("input"), div = document.querySelector("div");
+(function check() {
+	if (getComputedStyle(input).caretColor === "rgba(0, 0, 0, 0)") div.style.background = "#000";
+	requestAnimationFrame(check);
+})();`,
+	})
+	file := filepath.Join(t.TempDir(), "index.png")
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: file, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, isDark(decodePNG(t, file), 50, 50), "the caret hidden despite the policy")
+}
+
+func TestShot_Still(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; } div { position: absolute; top: 0; width: 100px; height: 100px; }
+@keyframes black { 0%, 100% { background: #000; } }
+@keyframes dark { from { background: #fff; } to { background: #000; } }
+.forever { left: 0; animation: black 1s infinite; }
+.ends { left: 100px; animation: dark 100s forwards; }</style></head>
+<body><div class="forever"></div><div class="ends"></div></body></html>`})
+	file := filepath.Join(t.TempDir(), "index.png")
+
+	err := Shot(ctx, ShotOptions{
+		Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: file, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard,
+	})
+
+	require.NoError(t, err)
+	img := decodePNG(t, file)
+	assert.False(t, isDark(img, 50, 50), "an animation that never ends, canceled")
+	assert.True(t, isDark(img, 150, 50), "an animation that ends, finished")
+}
+
+// comparedPage is a page with some text, and a box of the color given.
+func comparedPage(box string) string {
+	return `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; font: 16px sans-serif; }
+.box { position: absolute; left: 40px; top: 50px; width: 20px; height: 10px; background: ` + box + `; }</style></head>
+<body><p>Some text, drawn the same each time.</p><div class="box"></div></body></html>`
+}
+
+// TestShot_Compare says which shots differ from earlier ones, and where.
+func TestShot_Compare(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	shot := func(t *testing.T, page, out, compare string, routes ...string) (string, error) {
+		t.Helper()
+		app := apptest.App(t, map[string]string{"dist/index.html": page})
+		var log bytes.Buffer
+		err := Shot(ctx, ShotOptions{
+			Built: filepath.Join(app, "dist"), Routes: routes, Out: out, Compare: compare,
+			Width: 200, Height: 100, Scale: 1, Browser: b, Log: &log,
+		})
+		return log.String(), err
+	}
+	earlier := filepath.Join(t.TempDir(), "earlier")
+	_, err := shot(t, comparedPage("#fff"), earlier, "", "/", "/b")
+	require.NoError(t, err)
+
+	t.Run("the same", func(t *testing.T) {
+		out := t.TempDir()
+
+		log, err := shot(t, comparedPage("#fff"), out, earlier, "/", "/b")
+
+		require.NoError(t, err)
+		assert.NotContains(t, log, "differ")
+		was, err := os.ReadFile(filepath.Join(earlier, "index.png"))
+		require.NoError(t, err)
+		now, err := os.ReadFile(filepath.Join(out, "index.png"))
+		require.NoError(t, err)
+		assert.Equal(t, was, now, "the pinned browser encodes the same page to the same bytes")
+	})
+	t.Run("changed", func(t *testing.T) {
+		out := t.TempDir()
+
+		log, err := shot(t, comparedPage("#000"), out, earlier, "/", "/c")
+
+		require.ErrorIs(t, err, ErrChanged)
+		diff := filepath.Join(out, "index.diff.png")
+		assert.Contains(t, log, "/: 200 pixels differ, in 20×10 at 40,50: "+diff+"\n")
+		assert.Contains(t, log, "/c: new\n")
+		assert.Equal(t, image.Rect(0, 0, 200, 100), decodePNG(t, diff).Bounds())
+		assert.FileExists(t, filepath.Join(out, "index.png"), "the new shot, written too")
+	})
+	t.Run("another size", func(t *testing.T) {
+		out := t.TempDir()
+		stale := filepath.Join(out, "index.diff.png")
+		require.NoError(t, os.WriteFile(stale, []byte("from an earlier run"), 0o644))
+
+		log, err := shot(t, `<!doctype html><html><head><!-- importmap --><style>body { margin: 0; height: 300px; }</style></head></html>`, out, earlier, "/")
+
+		require.ErrorIs(t, err, ErrChanged)
+		assert.Contains(t, log, "/: 200×300, was 200×100\n")
+		assert.NoFileExists(t, stale, "a diff an earlier run left, removed")
+	})
+}
+
+// TestShot_CompareUnstable tells a route whose two shots in a row differ.
+func TestShot_CompareUnstable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; }</style></head>
+<body><script>document.body.style.background = "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0");</script></body></html>`})
+	o := ShotOptions{Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Width: 200, Height: 100, Scale: 1, Browser: b, Log: io.Discard}
+	o.Out = t.TempDir()
+	require.NoError(t, Shot(ctx, o))
+	var log bytes.Buffer
+	o.Compare, o.Out, o.Log = o.Out, t.TempDir(), &log
+
+	err := Shot(ctx, o)
+
+	require.ErrorIs(t, err, ErrChanged)
+	assert.Contains(t, log.String(), "/: unstable: two shots in a row differ: 20000 pixels differ")
+	assert.NoFileExists(t, filepath.Join(o.Out, "index.diff.png"))
+}
+
+// TestShot_CompareScreens compares each screen, and tells those added.
+func TestShot_CompareScreens(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	page := func(height string) string {
+		return `<!doctype html><html><head><!-- importmap --><style>html, body { margin: 0; background: #fff; }</style></head>
+<body><div style="height: ` + height + `"></div></body></html>`
+	}
+	shot := func(page, out, compare string) (string, error) {
+		app := apptest.App(t, map[string]string{"dist/index.html": page})
+		var log bytes.Buffer
+		err := Shot(ctx, ShotOptions{
+			Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: out, Compare: compare,
+			Width: 200, Height: 100, Scale: 1, Screens: true, Browser: b, Log: &log,
+		})
+		return log.String(), err
+	}
+	earlier := t.TempDir()
+	_, err := shot(page("200px"), earlier, "")
+	require.NoError(t, err)
+
+	log, err := shot(page("300px"), t.TempDir(), earlier)
+
+	require.ErrorIs(t, err, ErrChanged)
+	assert.Contains(t, log, "/, screen 3: new\n")
+	assert.NotContains(t, log, "screen 1")
+}
+
+// TestShot_CompareScreensShorter compares a page that got shorter with
+// its shots in the same directory: the screen gone is told once, not on
+// each run after.
+func TestShot_CompareScreensShorter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	out := t.TempDir()
+	shot := func(height, compare string) (string, error) {
+		app := apptest.App(t, map[string]string{"dist/index.html": `<!doctype html><html><head><!-- importmap -->
+<style>html, body { margin: 0; background: #fff; }</style></head><body><div style="height: ` + height + `"></div></body></html>`})
+		var log bytes.Buffer
+		err := Shot(ctx, ShotOptions{
+			Built: filepath.Join(app, "dist"), Routes: []string{"/"}, Out: out, Compare: compare,
+			Width: 200, Height: 100, Scale: 1, Screens: true, Browser: b, Log: &log,
+		})
+		return log.String(), err
+	}
+	_, err := shot("300px", "")
+	require.NoError(t, err)
+	log, err := shot("200px", out)
+	require.ErrorIs(t, err, ErrChanged)
+	require.Contains(t, log, "/, screen 3: gone\n")
+
+	log, err = shot("200px", out)
+
+	require.NoError(t, err)
+	assert.NotContains(t, log, "gone")
+	assert.NoFileExists(t, filepath.Join(out, "index.3.png"))
+}
+
+func TestShot_CompareNoDirectory(t *testing.T) {
+	notDir := filepath.Join(t.TempDir(), "index.png")
+	require.NoError(t, os.WriteFile(notDir, nil, 0o644))
+	tests := map[string]struct {
+		compare string
+		wantErr string
+	}{
+		"not there":       {compare: filepath.Join(t.TempDir(), "shots"), wantErr: "-compare: "},
+		"not a directory": {compare: notDir, wantErr: "is not a directory of earlier shots"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := Shot(t.Context(), ShotOptions{Built: t.TempDir(), Routes: []string{"/"}, Out: t.TempDir(), Compare: tt.compare})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}

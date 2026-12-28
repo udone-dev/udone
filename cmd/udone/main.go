@@ -137,7 +137,8 @@ The app:
 Look and run:
   shot [flags] [DIR] [ROUTE...]
                        write a PNG of each route, such as / or /milestones,
-                       as a headless browser shows it (-build: of dist)
+                       as a headless browser shows it (-build: of dist;
+                       -compare: say which differ from earlier shots, and where)
 
 Packages:
   tidy [flags] [DIR]   match package.json and js.lock to the imports
@@ -218,6 +219,7 @@ type shotConfig struct {
 	scale         float64
 	dark, build   bool
 	screens       bool
+	compare       string
 }
 
 func main() {
@@ -264,8 +266,8 @@ func cli(args []string) int {
 	default:
 		err = run(ctx, cfg, log)
 	}
-	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) || errors.Is(err, testrun.ErrFailed) {
-		return 1 // check, udonels or test has printed what it found or why it failed
+	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) || errors.Is(err, testrun.ErrFailed) || errors.Is(err, testrun.ErrChanged) {
+		return 1 // check, udonels, test or shot has printed what it found or why it failed
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
@@ -413,6 +415,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.Float64Var(&cfg.shot.scale, "scale", 2, "the device's pixel ratio: a shot is this many times the CSS pixels across")
 		own.BoolVar(&cfg.shot.dark, "dark", false, "prefer the dark color scheme (prefers-color-scheme: dark)")
 		own.BoolVar(&cfg.shot.build, "build", false, "serve the built output in DIR/dist, as a static host does, not the app as dev serves it")
+		own.StringVar(&cfg.shot.compare, "compare", "", "compare each shot with the one of the same name in this directory of earlier shots, say which differ and where, and write NAME.diff.png beside each that does")
 		own.BoolVar(&cfg.shot.screens, "screens", false, "shoot each screen a reader scrolls through, from the top or the route's #fragment down, as NAME.1.png, NAME.2.png, …, not the full page")
 	case "env":
 		own.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
@@ -532,7 +535,7 @@ func shoot(ctx context.Context, cfg config, appDir, cacheDir string, d *dev.Opti
 	return testrun.Shot(ctx, testrun.ShotOptions{
 		Dev: d, Built: filepath.Join(appDir, site.Out(name)), Routes: cfg.shot.routes, Out: out,
 		Width: cfg.shot.width, Height: cfg.shot.height, Scale: cfg.shot.scale, Dark: cfg.shot.dark, Screens: cfg.shot.screens,
-		Browser: b, Verbose: cfg.verbose, Log: os.Stderr,
+		Compare: cfg.shot.compare, Browser: b, Verbose: cfg.verbose, Log: os.Stderr,
 	})
 }
 

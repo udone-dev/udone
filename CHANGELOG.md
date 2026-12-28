@@ -10,8 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Once `build` splits an app, a chunk imports what it needs of the modules the page runs at its start by name from the page's file, rather than through a `require()` of each module that the page's file held for it. Those `require()`s had esbuild wrap the module, and everything it imports, in a function, and keep every name it exports, used or not. On qumo-deploy's console, a first visit downloads 115.9 KiB with brotli rather than 118.8 (401.5 KiB raw rather than 410.2), and all its scripts come to 402.9 KiB rather than 413.5. Modules still run once each, in the order they would unbundled.
+- `udone shot` stops the caret blinking and a page's CSS animations and transitions before each shot, as Playwright does by default: those that end show as they end, those that never do are left out. Two shots of the same page no longer differ by where an animation that ignores reduced motion had got to, or by whether the caret was showing (#660).
+
 ### Added
 
+- `udone shot -compare shots/` compares each shot with the one of the same name in `shots/`, taken earlier, and says which routes differ, by how many pixels and where, as `/docs: 3214 pixels differ, in 1280×64 at 0,412: docs.diff.png`, so a coding agent that changed a component can tell which pages it reached without opening the images. `docs.diff.png` has the changed pixels marked over a faded copy of the page. A shot of another size differs too; a route with no earlier shot is new, not a difference; with `-screens`, each screen is compared, and one added or gone is told. A shot that differs is taken again, and if the two differ, the route is told as unstable rather than changed. It exits with 1 if any route differs or is unstable, as `check` does for a type error, so CI can fail on it. There is no threshold: the browser is pinned, so the same page draws the same pixels, on one operating system (#660).
 - `udone build -metafile meta.json` also writes esbuild's metafile of the app's scripts, which esbuild's bundle analyzer (esbuild.github.io/analyze) reads: which of your modules each file the page loads holds, and how many bytes each takes, to find what makes a page heavy. Each file is named as written, as `src/index.1a2b3c4d.js`. Packages, which `build` writes as files of their own, and workers are not in it.
 - An app can say the oldest udone it works with, as `"udone": { "version": "0.9" }` in `package.json`: an older udone, from 0.9.0 on, stops and says to upgrade. `udone new` writes it; an app without it works as before.
 - `build` says below the Content Security Policy it prints which packages, as `decimal.js-light` of `recharts`, need `'unsafe-eval'` in `script-src`. Without it, a page under that policy showed but did nothing (#657).
@@ -19,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - On a machine with no CA certificates of its own, as the `denoland/deno` container image, udone downloads packages again, rather than stopping on `x509: certificate signed by unknown authority`. It falls back to the roots of Mozilla's store, built in; the system's roots, a company proxy's CA among them, are still used whenever there are any.
+- `dev` no longer serves `biome.json`, `biome.jsonc` or `eslint.config.*`, and `build` no longer names them among the files it left out, as for `vite.config.*`: they are a linter's, not the page's, for an app that runs Biome or ESLint beside udone.
+- The pages `udone new` writes say their language, as `<html lang="en">`, so a screen reader reads them in it, and Biome's recommended rules (`useHtmlLang`) pass on a new app.
 - An npm alias in `devDependencies` that nothing in `src` uses, as `"typescript": "npm:@typescript/typescript6@^6.0.2"` in TanStack Router's examples, no longer stops every command: `tidy` leaves it out of `js.lock`, as it does other tools, and says so (#656).
 
 ## [v0.8.1] - 2026-12-26

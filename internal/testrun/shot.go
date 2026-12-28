@@ -51,6 +51,10 @@ type ShotOptions struct {
 	// shot of the viewport each, from the top or the route's fragment to
 	// the bottom, in place of one shot of the full page.
 	Screens bool
+	// Compare is a directory of earlier shots, as Out was for them: each
+	// shot is compared with the one of the same name there, and Shot says
+	// which differ, and where, and returns ErrChanged if any does.
+	Compare string
 	// Browser is the browser to take the shots in, as for Options.
 	Browser browser.Options
 	Verbose bool
@@ -67,11 +71,23 @@ const maxScreens = 50
 
 // Shot serves the app, opens each of o.Routes in a page of a headless
 // browser, waits for it to settle, and writes a PNG of the full page, of
-// the screen its fragment names, or, with o.Screens, of each screen.
+// the screen its fragment names, or, with o.Screens, of each screen. With
+// o.Compare, it compares each with the earlier shot first.
 func Shot(ctx context.Context, o ShotOptions) (err error) {
 	files, err := shotFiles(o.Routes, o.Out)
 	if err != nil {
 		return err
+	}
+	if o.Compare != "" {
+		// A directory that is not there, as a cache CI did not restore,
+		// would have every route new, and pass.
+		info, err := os.Stat(o.Compare)
+		if err != nil {
+			return fmt.Errorf("-compare: %w", err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("-compare: %s is not a directory of earlier shots", o.Compare)
+		}
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -115,12 +131,18 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	}
 	defer func() { err = errors.Join(err, b.Stop()) }()
 	o.logf("browser ready in %s", time.Since(start).Round(time.Millisecond))
+	dir := o.Out // where the files are named from
+	if strings.EqualFold(filepath.Ext(o.Out), ".png") {
+		dir = filepath.Dir(o.Out)
+	}
 	var broken []string // the routes whose page threw
+	changed := false
 	for i, route := range o.Routes {
 		start := time.Now()
 		id, pinned := target(route)
 		logged := &pageErrors{source: func(text string) string { return sources.Stack(ctx, origin, text) }}
-		pngs, more, err := o.shoot(ctx, b, logged, origin+(&url.URL{Path: base}).EscapedPath()+route, id, pinned)
+		pageURL := origin + (&url.URL{Path: base}).EscapedPath() + route
+		pngs, more, err := o.shoot(ctx, b, logged, pageURL, id, pinned)
 		if err != nil {
 			return o.why(ctx, fmt.Errorf("%s: %w", route, err))
 		}
@@ -129,6 +151,20 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 		}
 		if err := os.MkdirAll(filepath.Dir(files[i]), 0o755); err != nil {
 			return err
+		}
+		if o.Compare != "" {
+			// Before the shots are written, which may be over the earlier.
+			name, _ := filepath.Rel(dir, files[i]) // files[i] is in dir
+			differs, err := o.compare(route, pngs, files[i], filepath.Join(o.Compare, name), func() ([][]byte, error) {
+				quiet := o // what the page said was said of the first take
+				quiet.Log = nil
+				again, _, err := quiet.shoot(ctx, b, &pageErrors{source: logged.source}, pageURL, id, pinned)
+				return again, err
+			})
+			if err != nil {
+				return o.why(ctx, fmt.Errorf("%s: %w", route, err))
+			}
+			changed = changed || differs
 		}
 		for n, png := range pngs {
 			file := files[i]
@@ -142,6 +178,17 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 				_, _ = fmt.Fprintf(o.Log, "wrote %s\n", file) // not actionable: only a note
 			}
 		}
+		// The screens past these, of a run when the page was longer, would
+		// be compared as gone, run after run.
+		for n := len(pngs) + 1; o.Screens; n++ {
+			err := os.Remove(screenFile(files[i], n))
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			if err != nil {
+				return err
+			}
+		}
 		o.logf("%s in %s", route, time.Since(start).Round(time.Millisecond))
 		if logged.threw() {
 			broken = append(broken, route)
@@ -149,6 +196,9 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	}
 	if len(broken) > 0 {
 		return fmt.Errorf("the page threw an error that nothing caught, so its shot may not show the app: %s", strings.Join(broken, ", "))
+	}
+	if changed {
+		return ErrChanged
 	}
 	return nil
 }
@@ -333,6 +383,9 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 		return nil, false, settleError(err, failed)
 	}
 	if !pinned && !o.Screens {
+		if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil); err != nil {
+			return nil, false, err
+		}
 		png, err := fullPage(ctx, t, o.Width, o.Height)
 		return [][]byte{png}, false, err
 	}
@@ -347,6 +400,9 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 	}
 	var pngs [][]byte
 	for {
+		if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil); err != nil {
+			return nil, false, err
+		}
 		png, err := viewport(ctx, t)
 		if err != nil {
 			return nil, false, err
@@ -364,6 +420,27 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 		}
 	}
 }
+
+// still is a script that stops what would make two shots of the same page
+// differ, as Playwright does by default: it hides the caret, which blinks,
+// finishes the CSS animations and transitions, and those of the Web
+// Animations API, that end, and cancels those that never do, back to how
+// the page shows without them. Then it waits until that is painted. It runs
+// before each shot, as scrolling may start more.
+const still = `(() => {
+	// A constructed sheet, which a page's Content Security Policy lets in
+	// as it would not a <style>, so the page is shot under its own policy.
+	if (!window.udoneShotSheet) {
+		window.udoneShotSheet = new CSSStyleSheet();
+		window.udoneShotSheet.replaceSync("*, *::before, *::after { caret-color: transparent !important; }");
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, window.udoneShotSheet];
+	}
+	for (const a of document.getAnimations()) {
+		if (a.effect?.getComputedTiming().endTime === Infinity) a.cancel();
+		else try { a.finish(); } catch { a.cancel(); } // as one played at the rate 0
+	}
+	return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+})()`
 
 // painted is a script's function that waits for the images in the
 // viewport to load, as those loading="lazy" that scrolling starts, then
@@ -727,6 +804,13 @@ func builtHandler(app fs.FS) http.Handler {
 func (o ShotOptions) notef(format string, args ...any) {
 	if o.Log != nil {
 		_, _ = fmt.Fprintf(o.Log, "udone shot: "+format+"\n", args...) // not actionable: only a note
+	}
+}
+
+// sayf says what a comparison found.
+func (o ShotOptions) sayf(format string, args ...any) {
+	if o.Log != nil {
+		_, _ = fmt.Fprintf(o.Log, format+"\n", args...) // not actionable: only a report, which the error returned stands for
 	}
 }
 

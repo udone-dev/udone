@@ -360,6 +360,12 @@ const flagGroups: readonly FlagGroup[] = [
         body: "Shoot each screen a reader scrolls through, from the top, or from the route's #fragment, down, as index.1.png, index.2.png and so on, in place of the full page.",
         since: "0.8.0",
       },
+      {
+        name: "-compare",
+        value: "dir",
+        body: "Compare each shot with the one of the same name in dir, taken earlier, and say which differ, by how many pixels and where, as /docs: 3214 pixels differ, in 1280×64 at 0,412: docs.diff.png, the changed pixels marked over a faded copy of the page. A shot that differs is taken again; if the two differ, the route is told as unstable. A route with no earlier shot is new. Exits with 1 if any differs. Compare shots taken on one operating system: font rendering differs between them.",
+        since: "0.9.0",
+      },
     ],
   },
   {
