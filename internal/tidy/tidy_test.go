@@ -154,10 +154,10 @@ func TestTidy_LeftOut(t *testing.T) {
 	assert.Contains(t, m.DevDependencies, "linter", "package.json keeps it")
 	notLocked, err := m.NotLocked(got.Lock)
 	require.NoError(t, err)
-	unused, err := Unused(app, m.Udone.Plugins, notLocked)
+	unused, err := Unused(app, m, notLocked)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"linter"}, unused, "dev and build know it from the lock")
-	unused, err = Unused(app, m.Udone.Plugins, []string{"in-test", "linter"})
+	unused, err = Unused(app, m, []string{"in-test", "linter"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"linter"}, unused, "one used since is still to be locked")
 	_, _, err = client.Resolve(ctx, m.Without(notLocked).Reqs(), got.Lock, false)
@@ -172,8 +172,9 @@ func TestTidy_LeftOut_Alias(t *testing.T) {
 		main    string
 		wantErr string
 	}{
-		"unused": {main: `import "used";`},
-		"used":   {main: `import "used"; import "alias/sub";`, wantErr: `declare real by its own name, as "real": "^1", and import it by that name`},
+		"unused":                     {main: `import "used";`},
+		"a string equal to its name": {main: `import "used"; export const lang = "alias";`},
+		"used":                       {main: `import "used"; import "alias/sub";`, wantErr: `declare real by its own name, as "real": "^1", and import it by that name`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -637,6 +638,30 @@ func TestTidy_Tailwind(t *testing.T) {
 			require.NoError(t, json.Compact(&compact, m.Udone.Plugins))
 			assert.Equal(t, tt.wantPlugins, compact.String())
 			assert.Equal(t, tt.wantDev, m.DevDependencies)
+		})
+	}
+}
+
+func TestImports(t *testing.T) {
+	tests := map[string]bool{
+		`import "a";`:                    true,
+		`import x from 'a';`:             true,
+		`import { b } from "a/sub";`:     true,
+		`export * from "a";`:             true,
+		`await import( "a" );`:           true,
+		`const x = require('a');`:        true,
+		`@import "a";`:                   true,
+		`const lang = "a";`:              false,
+		`<Code lang="a" />`:              false,
+		`import "ab";`:                   false,
+		`import "@x/a";`:                 false,
+		`import "./a";`:                  false,
+		`// from a`:                      false,
+		`import x from "a" + something;`: true,
+	}
+	for text, want := range tests {
+		t.Run(text, func(t *testing.T) {
+			assert.Equal(t, want, imports(text, "a"))
 		})
 	}
 }

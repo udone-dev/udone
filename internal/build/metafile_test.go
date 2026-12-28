@@ -73,3 +73,40 @@ func TestBuild_MetafileOneFile(t *testing.T) {
 	assert.Equal(t, []string{mainFile}, slices.Sorted(maps.Keys(meta.Outputs)))
 	assert.ElementsMatch(t, []string{"src/main.ts", "src/two.ts"}, slices.Collect(maps.Keys(meta.Inputs)))
 }
+
+// A metafile that cannot be written stops the build before it clears the
+// output, so the last build stays whole.
+func TestBuild_MetafileUnwritableKeepsLastBuild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":  `<!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"src/main.ts": `console.log(1);`,
+	})
+	out := filepath.Join(app, "dist")
+	lock := importmap.LockID([]byte(testLock))
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: lock, Base: "/"})
+	require.NoError(t, err)
+
+	_, err = Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: lock, Base: "/", Metafile: filepath.Join(t.TempDir(), "missing", "meta.json")})
+
+	require.ErrorContains(t, err, "write the metafile")
+	assert.FileExists(t, filepath.Join(out, "index.html"), "the last build")
+}
+
+// A metafile inside the output would be cleared with it, so it is an error,
+// before anything is cleared.
+func TestBuild_MetafileInsideOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":  `<!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"src/main.ts": `console.log(1);`,
+	})
+	out := filepath.Join(app, "dist")
+
+	_, err := Build(ctx, Options{Compiler: wasmtest.Helper(t).Production(), AppDir: app, OutDir: out, PkgDir: packageTree(t, app, nil), LockID: importmap.LockID([]byte(testLock)), Base: "/", Metafile: filepath.Join(out, "meta.json")})
+
+	require.ErrorContains(t, err, "is inside the output")
+	assert.NoDirExists(t, out, "nothing written")
+}

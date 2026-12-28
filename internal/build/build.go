@@ -112,6 +112,17 @@ type Options struct {
 func Build(ctx context.Context, o Options) (Result, error) {
 	c, styles, name, cacheDir, lockID, plugins, base, locked, jsr, metafile := o.Compiler, o.Styles, o.Name, o.CacheDir, o.LockID, o.Plugins, o.Base, o.Locked, o.JSR, o.Metafile
 	appDir, outDir, pkgDir := o.AppDir, o.OutDir, o.PkgDir
+	if metafile != "" {
+		// Written before the output is cleared, a metafile inside it would
+		// be cleared with it.
+		abs, err := filepath.Abs(metafile)
+		if err != nil {
+			return Result{}, err
+		}
+		if rel, err := filepath.Rel(outDir, abs); err == nil && filepath.IsLocal(rel) {
+			return Result{}, fmt.Errorf("-metafile %s is inside the output, %s, which a build clears: write it outside", metafile, outDir)
+		}
+	}
 	// esbuild names files by their real paths (#350). clearOut takes the
 	// directories as given: an -out that is a link is removed as a link, not
 	// emptied where it leads.
@@ -219,6 +230,13 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// The metafile first, so that a path it cannot be written to leaves
+	// the last build as it was.
+	if metafile != "" {
+		if err := scripts.writeMetafile(metafile); err != nil {
+			return Result{}, err
+		}
+	}
 	// Only a build that got this far replaces the last one.
 	if err := clearOut(givenApp, givenOut); err != nil {
 		return Result{}, err
@@ -226,11 +244,6 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	outDir = compat.Real(givenOut)
 	if err := scripts.write(outDir); err != nil {
 		return Result{}, err
-	}
-	if metafile != "" {
-		if err := scripts.writeMetafile(metafile); err != nil {
-			return Result{}, err
-		}
 	}
 	if err := hosted.write(outDir); err != nil {
 		return Result{}, err
