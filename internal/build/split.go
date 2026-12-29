@@ -168,7 +168,9 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 		_, ok := meta.Inputs[key]
 		return ok && !namespaced(key)
 	}
-	reach := func(from string, skip map[string]bool) []string {
+	// reachBy are the app's modules from reaches by the imports follow
+	// takes, from included, less those in skip and what only they reach.
+	reachBy := func(from string, skip map[string]bool, follow func(kind string) bool) []string {
 		seen := map[string]bool{}
 		stack := []string{from}
 		for len(stack) > 0 {
@@ -179,12 +181,15 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			}
 			seen[key] = true
 			for _, imp := range meta.Inputs[key].Imports {
-				if !imp.External && imp.Kind != "dynamic-import" && own(imp.Path) {
+				if !imp.External && follow(imp.Kind) && own(imp.Path) {
 					stack = append(stack, imp.Path)
 				}
 			}
 		}
 		return slices.Sorted(maps.Keys(seen))
+	}
+	reach := func(from string, skip map[string]bool) []string {
+		return reachBy(from, skip, func(kind string) bool { return kind != "dynamic-import" })
 	}
 	page := map[string]bool{}
 	for _, key := range reach(entry, nil) {
@@ -363,24 +368,10 @@ func planSplit(rawMeta, entry string) (*splitPlan, error) {
 			}
 		}
 	}
-	imported := map[string]bool{}
-	stack := []string{entry}
-	for len(stack) > 0 {
-		key := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if imported[key] {
-			continue
-		}
-		imported[key] = true
-		for _, imp := range meta.Inputs[key].Imports {
-			if !imp.External && imp.Kind == "import-statement" && own(imp.Path) {
-				stack = append(stack, imp.Path)
-			}
-		}
-	}
+	imported := reachBy(entry, nil, func(kind string) bool { return kind == "import-statement" })
 	plan.linked = map[string]bool{}
 	for _, stub := range plan.stubs {
-		if imported[stub] && !required[stub] && meta.Inputs[stub].Format != "cjs" {
+		if _, ok := slices.BinarySearch(imported, stub); ok && !required[stub] && meta.Inputs[stub].Format != "cjs" {
 			plan.linked[stub] = true
 		}
 	}
@@ -588,7 +579,7 @@ func (p *splitPlan) entryCode(file int) string {
 			}
 			var exports []string
 			for _, name := range p.linkedNames[k] {
-				if name == namespaceName {
+				if name == importmap.WholeModule {
 					code.WriteString("export*as " + linkedName(k, nil, name) + " from" + jsString(fileMark+stub) + ";\n")
 				} else {
 					exports = append(exports, name+" as "+linkedName(k, p.linkedNames[k], name))
@@ -690,17 +681,26 @@ func (made *bundled) split(ctx context.Context, plan *splitPlan, options api.Bui
 	// The chunks first, for the page's file exports what they import of
 	// its linked modules. A linked module that a chunk imports in a way
 	// linkedImports does not read takes a stub after all, and the chunks
-	// are built again.
-	for {
-		for file := 1; file < len(codes); file++ {
+	// that import it are built again.
+	pending := make([]int, 0, len(plan.chunks))
+	for file := 1; file < len(codes); file++ {
+		pending = append(pending, file)
+	}
+	for len(pending) > 0 {
+		for _, file := range pending {
 			if err := build(file); err != nil {
 				return err
 			}
 		}
 		names, unlinked := linkedImports(codes[1:])
-		if len(unlinked) == 0 {
-			plan.linkedNames = names
-			break
+		plan.linkedNames = names
+		pending = pending[:0]
+		for file := 1; file < len(codes); file++ {
+			if slices.ContainsFunc(unlinked, func(k int) bool {
+				return strings.Contains(codes[file], `"`+linkMark+strconv.Itoa(k)+`"`)
+			}) {
+				pending = append(pending, file)
+			}
 		}
 		for _, k := range unlinked {
 			delete(plan.linked, plan.stubs[k])

@@ -29,9 +29,7 @@ func (b *bundled) metafile() ([]byte, error) {
 		if err := json.Unmarshal([]byte(strings.ReplaceAll(b.metas[file], packageMark, "")), &meta); err != nil {
 			return nil, fmt.Errorf("read esbuild's metafile of %s: %w", file, err)
 		}
-		if len(meta.Outputs) != 1 {
-			return nil, fmt.Errorf("esbuild's metafile of %s has %d outputs, not one", file, len(meta.Outputs))
-		}
+		// One output: bundle and split check that each build made one file.
 		for _, output := range meta.Outputs {
 			joined.Outputs[file] = output
 		}

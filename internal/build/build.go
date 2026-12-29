@@ -110,17 +110,16 @@ type Options struct {
 //
 // It returns what the user should know of the build: see Result.
 func Build(ctx context.Context, o Options) (Result, error) {
-	c, styles, name, cacheDir, lockID, plugins, base, locked, jsr, metafile := o.Compiler, o.Styles, o.Name, o.CacheDir, o.LockID, o.Plugins, o.Base, o.Locked, o.JSR, o.Metafile
 	appDir, outDir, pkgDir := o.AppDir, o.OutDir, o.PkgDir
-	if metafile != "" {
+	if o.Metafile != "" {
 		// Written before the output is cleared, a metafile inside it would
 		// be cleared with it.
-		abs, err := filepath.Abs(metafile)
+		abs, err := filepath.Abs(o.Metafile)
 		if err != nil {
 			return Result{}, err
 		}
 		if rel, err := filepath.Rel(outDir, abs); err == nil && filepath.IsLocal(rel) {
-			return Result{}, fmt.Errorf("-metafile %s is inside the output, %s, which a build clears: write it outside", metafile, outDir)
+			return Result{}, fmt.Errorf("-metafile %s is inside the output, %s, which a build clears: write it outside", o.Metafile, outDir)
 		}
 	}
 	// esbuild names files by their real paths (#350). clearOut takes the
@@ -129,23 +128,23 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	givenApp, givenOut := appDir, outDir
 	appDir, outDir, pkgDir = compat.Real(appDir), compat.Real(outDir), compat.Real(pkgDir)
 	minified, pack := "", ""
-	if cacheDir != "" {
+	if o.CacheDir != "" {
 		// The pack of one app, by its directory: builds of two apps at once
 		// write two. So too for each site, as a pack keeps what the last
 		// build used.
 		key := appDir
-		if name != "" {
-			key = filepath.Join(appDir, site.Page(name))
+		if o.Name != "" {
+			key = filepath.Join(appDir, site.Page(o.Name))
 		}
 		sum := sha256.Sum256([]byte(key))
 		file := hex.EncodeToString(sum[:8]) + ".pack"
-		minified, pack = filepath.Join(cacheDir, "minified", file), filepath.Join(cacheDir, "compiled", file)
+		minified, pack = filepath.Join(o.CacheDir, "minified", file), filepath.Join(o.CacheDir, "compiled", file)
 	}
 	version := esbuildVersion()
-	cc := &cachedCompiler{c: c, pack: pack, esbuild: version}
-	c = cc
-	app := reach.Site(os.DirFS(appDir), name)
-	made, entries, err := builtRecord(appDir, name, lockID, plugins)
+	cc := &cachedCompiler{c: o.Compiler, pack: pack, esbuild: version}
+	o.Compiler = cc
+	app := reach.Site(os.DirFS(appDir), o.Name)
+	made, entries, err := builtRecord(appDir, o.Name, o.LockID, o.Plugins)
 	if err != nil {
 		return Result{}, err
 	}
@@ -167,11 +166,11 @@ func Build(ctx context.Context, o Options) (Result, error) {
 		return Result{}, err
 	}
 	if len(names) > 1 {
-		sheets, err := siteSheets(ctx, c, app, appDir, entries)
+		sheets, err := siteSheets(ctx, o.Compiler, app, appDir, entries)
 		if err != nil {
 			return Result{}, err
 		}
-		alone, err := made.MakeSite(ctx, c, appDir, pkgDir, locked, jsr, name, sheets)
+		alone, err := made.MakeSite(ctx, o.Compiler, appDir, pkgDir, o.Locked, o.JSR, o.Name, sheets)
 		if err != nil {
 			return Result{}, err
 		}
@@ -184,7 +183,7 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	defer minifying.Wait()
 	defer cancelHost()
 	minifying.Go(func() {
-		m := &minifier{pack: minified, esbuild: version, define: importmap.Defines(plugins)}
+		m := &minifier{pack: minified, esbuild: version, define: importmap.Defines(o.Plugins)}
 		if hosted, hostErr = hostPackages(hostCtx, pkgDir, m, &made.Production, page); hostErr == nil {
 			m.keep()
 		}
@@ -194,18 +193,18 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	// fails: then the walk's error comes first, as it would without the
 	// bundle, and nothing is written before the record is checked.
 	files := compat.NewResolver(appDir) // the bundle's, the walk's and the copy's
-	viteEnv, envErr := viteenv.New(appDir, "production", base)
+	viteEnv, envErr := viteenv.New(appDir, "production", o.Base)
 	env := rewriter{env: viteEnv, app: os.DirFS(appDir)}
 	workers := newWorkerBuilds(importmap.WorkerBundler{
-		Compiler: c, AppDir: appDir, PkgDir: pkgDir, Packages: locked, JSR: jsr, Plugins: plugins, Production: true,
+		Compiler: o.Compiler, AppDir: appDir, PkgDir: pkgDir, Packages: o.Locked, JSR: o.JSR, Plugins: o.Plugins, Production: true,
 	}, env, files)
 	var scripts *bundled
 	bundleErr := envErr
 	if envErr == nil {
-		scripts, bundleErr = bundle(ctx, c, env, files, workers, appDir, outDir, entries)
+		scripts, bundleErr = bundle(ctx, o.Compiler, env, files, workers, appDir, outDir, entries)
 	}
 	if bundleErr != nil || !scripts.covers(files, &made.Production) {
-		if err := walkedRecord(ctx, c, files, entries, made); err != nil {
+		if err := walkedRecord(ctx, o.Compiler, files, entries, made); err != nil {
 			return Result{}, err
 		}
 	}
@@ -232,8 +231,8 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	}
 	// The metafile first, so that a path it cannot be written to leaves
 	// the last build as it was.
-	if metafile != "" {
-		if err := scripts.writeMetafile(metafile); err != nil {
+	if o.Metafile != "" {
+		if err := scripts.writeMetafile(o.Metafile); err != nil {
 			return Result{}, err
 		}
 	}
@@ -253,18 +252,18 @@ func Build(ctx context.Context, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	packageURL := func(file string) string { return href(base, dir+file) }
-	ownURL := func(path string) string { return own.url(base, path) }
+	packageURL := func(file string) string { return href(o.Base, dir+file) }
+	ownURL := func(path string) string { return own.url(o.Base, path) }
 	pageMap := withoutPreloadedHashes(packages)
 	pageMap.Chunks = maps.Clone(scripts.chunks)
 	for specifier, file := range pageMap.Chunks {
-		pageMap.Chunks[specifier] = href(base, file)
+		pageMap.Chunks[specifier] = href(o.Base, file)
 	}
 	head, err := pageMap.Head(packageURL, ownURL)
 	if err != nil {
 		return Result{}, err
 	}
-	head += preloads(base, packageURL, scripts, packages, pageStyles, own)
+	head += preloads(o.Base, packageURL, scripts, packages, pageStyles, own)
 	sheetOf := func(specifier string) (url, integrity string, ok bool) {
 		file, integrity, ok := packages.Style(specifier)
 		return packageURL(file), integrity, ok
@@ -296,12 +295,12 @@ func Build(ctx context.Context, o Options) (Result, error) {
 		}
 		return minifiedSheet(name, css)
 	}
-	leftOut, rooted, err := copyApp(ctx, styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, base)
+	leftOut, rooted, err := copyApp(ctx, o.Styles, env, files, app, appDir, outDir, head, scripts, sheetOf, sheetImports, joinSheet, sheets, o.Base)
 	if err != nil {
 		return Result{}, err
 	}
 	var noRuntime []string
-	if w := importmap.RuntimeWarning(plugins, scripts.imports); w != "" {
+	if w := importmap.RuntimeWarning(o.Plugins, scripts.imports); w != "" {
 		noRuntime = []string{w}
 	}
 	return Result{

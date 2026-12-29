@@ -83,13 +83,17 @@ func TestShotFiles(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := shotFiles(tt.routes, tt.out)
+			dir, names, err := shotFiles(tt.routes, tt.out)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
+			var got []string
+			for _, name := range names {
+				got = append(got, filepath.Join(dir, name))
+			}
 			assert.Equal(t, tt.want, got)
 		})
 	}

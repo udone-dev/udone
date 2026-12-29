@@ -166,11 +166,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	}
 	c := o.Compiler
 	if o.Tests != nil {
-		if r, ok := c.(jsx.Compiler); ok {
-			r.Refresh = false // registers components with a runtime only the app's pages have
-			c = r
-		}
-		c = newCompileOnce(ctx, c)
+		c = newCompileOnce(ctx, withoutRefresh(c))
 	}
 	imports := &mapping{
 		c: c, production: o.Production, fetcher: o.Fetcher, appDir: o.AppDir, cacheDir: o.CacheDir, pkgDir: o.PkgDir,
@@ -234,13 +230,8 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		o.Sources.server.Store(s)
 	}
 	s.clients.source = s.stack
-	workerCompiler := o.Compiler
-	if r, ok := workerCompiler.(jsx.Compiler); ok {
-		r.Refresh = false // registers components with a runtime only the page has
-		workerCompiler = r
-	}
 	s.workers = &importmap.WorkerBundler{
-		Compiler: workerCompiler, AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
+		Compiler: withoutRefresh(o.Compiler), AppDir: o.AppDir, Packages: o.Packages, JSR: o.Declared.JSR(), Plugins: o.Declared.Udone.Plugins, Module: s.workerModule,
 	}
 	if o.PkgDir != "" {
 		s.workers.PkgDir = o.PkgDir
@@ -1015,4 +1006,15 @@ func (s *server) localImports(css []byte) ([]byte, error) {
 		last = at[1]
 	}
 	return append(out, css[last:]...), nil
+}
+
+// withoutRefresh is c compiling components without registering them for
+// Fast Refresh, whose runtime only the app's pages have, not its tests or
+// workers.
+func withoutRefresh(c compiler) compiler {
+	if r, ok := c.(jsx.Compiler); ok {
+		r.Refresh = false
+		return r
+	}
+	return c
 }

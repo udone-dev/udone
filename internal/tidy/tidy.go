@@ -380,6 +380,9 @@ func mentions(text, name string) bool {
 // import, export or import() from it, or require() it. A string that only
 // equals the name, as lang="typescript", does not.
 func imports(text, name string) bool {
+	if !strings.Contains(text, name) {
+		return false
+	}
 	return regexp.MustCompile(`\b(?:from|import|require)\s*\(?\s*["']` + regexp.QuoteMeta(name) + `(?:/[^"'\n]*)?["']`).MatchString(text)
 }
 

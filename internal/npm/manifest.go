@@ -163,8 +163,9 @@ func jsrOwnName(published string) (string, bool) {
 }
 
 // jsrRange is the range of a JSR package's declaration, as "jsr:^0.31.0" or
-// "npm:@jsr/qumo__moq@^0.31.0", and whether declared is one. ParseManifest
-// has checked that the name it is declared under is the package's own.
+// "npm:@jsr/qumo__moq@^0.31.0", and whether declared is one. ParseManifest,
+// or for devDependencies CheckAliases, checks that the name it is declared
+// under is the package's own.
 func jsrRange(declared string) (string, bool) {
 	if version, ok := strings.CutPrefix(declared, jsrPrefix); ok {
 		return version, true
@@ -289,7 +290,7 @@ func (m Manifest) NotLocked(lock []byte) ([]string, error) {
 		if isJSR {
 			published = jsrName(name)
 		}
-		if !locked[published] || !isJSR && strings.HasPrefix(declared, npmPrefix) {
+		if !locked[published] || m.NPMAlias(name) {
 			names = append(names, name)
 		}
 	}
