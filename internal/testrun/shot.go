@@ -74,9 +74,13 @@ const maxScreens = 50
 // the screen its fragment names, or, with o.Screens, of each screen. With
 // o.Compare, it compares each with the earlier shot first.
 func Shot(ctx context.Context, o ShotOptions) (err error) {
-	files, err := shotFiles(o.Routes, o.Out)
+	dir, names, err := shotFiles(o.Routes, o.Out)
 	if err != nil {
 		return err
+	}
+	files := make([]string, len(names))
+	for i, name := range names {
+		files[i] = filepath.Join(dir, name)
 	}
 	if o.Compare != "" {
 		// A directory that is not there, as a cache CI did not restore,
@@ -131,10 +135,6 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 	}
 	defer func() { err = errors.Join(err, b.Stop()) }()
 	o.logf("browser ready in %s", time.Since(start).Round(time.Millisecond))
-	dir := o.Out // where the files are named from
-	if strings.EqualFold(filepath.Ext(o.Out), ".png") {
-		dir = filepath.Dir(o.Out)
-	}
 	var broken []string // the routes whose page threw
 	changed := false
 	for i, route := range o.Routes {
@@ -154,8 +154,7 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 		}
 		if o.Compare != "" {
 			// Before the shots are written, which may be over the earlier.
-			name, _ := filepath.Rel(dir, files[i]) // files[i] is in dir
-			differs, err := o.compare(route, pngs, files[i], filepath.Join(o.Compare, name), func() ([][]byte, error) {
+			differs, err := o.compare(route, pngs, files[i], filepath.Join(o.Compare, names[i]), func() ([][]byte, error) {
 				quiet := o // what the page said was said of the first take
 				quiet.Log = nil
 				again, _, err := quiet.shoot(ctx, b, &pageErrors{source: logged.source}, pageURL, id, pinned)
@@ -167,10 +166,7 @@ func Shot(ctx context.Context, o ShotOptions) (err error) {
 			changed = changed || differs
 		}
 		for n, png := range pngs {
-			file := files[i]
-			if o.Screens {
-				file = screenFile(file, n+1)
-			}
+			file := o.shotFile(files[i], n)
 			if err := os.WriteFile(file, png, 0o644); err != nil {
 				return err
 			}
@@ -234,37 +230,47 @@ func (o ShotOptions) why(ctx context.Context, err error) error {
 	return err
 }
 
-// shotFiles are the files the shots of routes go to, in out: each route's
+// shotFiles are the files the shots of routes go to, out: each route's
 // name, as /milestones gives milestones.png and / gives index.png, in the
-// directory out, or out itself, a file ending in .png, for one route.
-func shotFiles(routes []string, out string) ([]string, error) {
+// directory out, or out itself, a file ending in .png, for one route. They
+// are the names in dir, the directory they are in.
+func shotFiles(routes []string, out string) (dir string, names []string, err error) {
 	if len(routes) == 0 {
-		return nil, errors.New("no route to take, such as / or /milestones")
+		return "", nil, errors.New("no route to take, such as / or /milestones")
 	}
 	if strings.EqualFold(filepath.Ext(out), ".png") {
 		if len(routes) > 1 {
-			return nil, fmt.Errorf("-o %s is one file, for one route: name a directory for %d routes", out, len(routes))
+			return "", nil, fmt.Errorf("-o %s is one file, for one route: name a directory for %d routes", out, len(routes))
 		}
 		if err := checkRoute(routes[0]); err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		return []string{out}, nil
+		return filepath.Dir(out), []string{filepath.Base(out)}, nil
 	}
-	files := make([]string, len(routes))
-	taken := map[string]string{} // route by file
+	names = make([]string, len(routes))
+	taken := map[string]string{} // route by name
 	for i, route := range routes {
 		name, err := shotName(route)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
-		file := filepath.Join(out, filepath.FromSlash(name))
-		if other, ok := taken[file]; ok {
-			return nil, fmt.Errorf("%s and %s would both be written to %s", other, route, file)
+		name = filepath.FromSlash(name)
+		if other, ok := taken[name]; ok {
+			return "", nil, fmt.Errorf("%s and %s would both be written to %s", other, route, filepath.Join(out, name))
 		}
-		taken[file] = route
-		files[i] = file
+		taken[name] = route
+		names[i] = name
 	}
-	return files, nil
+	return out, names, nil
+}
+
+// shotFile is the file the n-th shot, from 0, of a route goes to, whose
+// shot goes to file: with o.Screens, a file for each screen.
+func (o ShotOptions) shotFile(file string, n int) string {
+	if o.Screens {
+		return screenFile(file, n+1)
+	}
+	return file
 }
 
 // checkRoute fails for what is not a path of the app, starting with /.
@@ -382,8 +388,11 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 	if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": settled, "awaitPromise": true}, nil); err != nil {
 		return nil, false, settleError(err, failed)
 	}
+	waitStill := func() error {
+		return t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil)
+	}
 	if !pinned && !o.Screens {
-		if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil); err != nil {
+		if err := waitStill(); err != nil {
 			return nil, false, err
 		}
 		png, err := fullPage(ctx, t, o.Width, o.Height)
@@ -400,7 +409,7 @@ func (o ShotOptions) shoot(ctx context.Context, b *browser.Browser, logged *page
 	}
 	var pngs [][]byte
 	for {
-		if err := t.Call(ctx, "Runtime.evaluate", map[string]any{"expression": still, "awaitPromise": true}, nil); err != nil {
+		if err := waitStill(); err != nil {
 			return nil, false, err
 		}
 		png, err := viewport(ctx, t)

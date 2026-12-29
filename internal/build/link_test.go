@@ -3,6 +3,7 @@ package build
 import (
 	"testing"
 
+	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -22,7 +23,7 @@ func TestLinkedImports(t *testing.T) {
 		},
 		"namespace": {
 			codes:     []string{`import*as n from"udone-link:0";import d,*as m from"udone-link:1";import{a}from"udone-link:1";`},
-			wantNames: map[int][]string{0: {namespaceName}, 1: {namespaceName, "a", "default"}},
+			wantNames: map[int][]string{0: {importmap.WholeModule}, 1: {importmap.WholeModule, "a", "default"}},
 		},
 		"only run": {
 			codes:     []string{`import"udone-link:3";`},
@@ -55,15 +56,15 @@ func TestLinkedImports(t *testing.T) {
 func TestSplitPlan_Link(t *testing.T) {
 	plan := &splitPlan{page: "src/main.js", linkedNames: map[int][]string{
 		0: {"a", "b", "default"},
-		1: {namespaceName, "default"},
+		1: {importmap.WholeModule, "default"},
 		2: {},
 	}}
 
 	got := plan.link(`import{b as x,a}from"udone-link:0";import d from"udone-link:0";import e,*as n from"udone-link:1";import"udone-link:2";x(a,d,e,n);`)
 
-	assert.Equal(t, `import{N0_1 as x,N0_0 as a}from"@udone/chunk/src/main.js";`+
+	assert.Equal(t, `import{N0_0 as a,N0_1 as x}from"@udone/chunk/src/main.js";`+
 		`import{N0_2 as d}from"@udone/chunk/src/main.js";`+
-		`import{N1 as n,N1_1 as e}from"@udone/chunk/src/main.js";`+
+		`import{N1_1 as e,N1 as n}from"@udone/chunk/src/main.js";`+
 		`;x(a,d,e,n);`, got)
 }
 
@@ -73,7 +74,7 @@ func TestSplitPlan_EntryCode_Linked(t *testing.T) {
 		home:        map[string]int{"src/main.ts": 0, "src/a.ts": 0, "src/b.ts": 0},
 		stubs:       []string{"src/a.ts", "src/b.ts"},
 		linked:      map[string]bool{"src/a.ts": true},
-		linkedNames: map[int][]string{0: {namespaceName, "x"}},
+		linkedNames: map[int][]string{0: {importmap.WholeModule, "x"}},
 	}
 
 	assert.Equal(t, `import"udone-file:src/main.ts";`+"\n"+

@@ -106,20 +106,12 @@ func decodeRGBA(content []byte) (*image.RGBA, error) {
 func diff(was, now *image.RGBA) *difference {
 	w, h := now.Rect.Dx(), now.Rect.Dy()
 	row := func(img *image.RGBA, y int) []byte { return img.Pix[y*img.Stride : y*img.Stride+4*w] }
-	first := 0 // the first row that differs, before which none is gone through
-	for first < h && bytes.Equal(row(was, first), row(now, first)) {
-		first++
-	}
-	d := &difference{}
-	if first == h {
-		return d
-	}
-	d.diff = image.NewRGBA(image.Rect(0, 0, w, h))
+	d := &difference{diff: image.NewRGBA(image.Rect(0, 0, w, h))}
 	cols := (w + tile - 1) / tile
 	tiles := make([]image.Rectangle, cols*((h+tile-1)/tile)) // around the changed pixels of each
 	for y := range h {
 		a, b, out := row(was, y), row(now, y), row(d.diff, y)
-		same := y < first || bytes.Equal(a, b)
+		same := bytes.Equal(a, b)
 		for x := range w {
 			i := 4 * x
 			if same || [4]byte(a[i:i+4]) == [4]byte(b[i:i+4]) {
@@ -183,12 +175,8 @@ func areas(tiles []image.Rectangle, cols int) []image.Rectangle {
 // whether the route differs or is unstable.
 func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, retake func() ([][]byte, error)) (bool, error) {
 	var was [][]byte
-	for n := 1; o.Screens || n == 1; n++ {
-		name := earlier
-		if o.Screens {
-			name = screenFile(earlier, n)
-		}
-		content, err := os.ReadFile(name)
+	for n := 0; o.Screens || n == 0; n++ {
+		content, err := os.ReadFile(o.shotFile(earlier, n))
 		if errors.Is(err, fs.ErrNotExist) {
 			break
 		}
@@ -208,12 +196,9 @@ func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, 
 		return route
 	}
 	var said []string
-	diffs := map[string]*image.RGBA{} // by file
+	diffs := map[string][]byte{} // PNGs, by file
 	for n := range max(len(was), len(pngs)) {
-		shot := file
-		if o.Screens {
-			shot = screenFile(file, n+1)
-		}
+		shot := o.shotFile(file, n)
 		diffFile := strings.TrimSuffix(shot, filepath.Ext(shot)) + ".diff.png"
 		// One left by an earlier run would read as this run's.
 		if err := os.Remove(diffFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -235,7 +220,11 @@ func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, 
 			line := label(n) + ": " + d.String()
 			if d.diff != nil {
 				line += ": " + diffFile
-				diffs[diffFile] = d.diff
+				// Encoded at once, as a route's screens' diffs at full size
+				// would take hundreds of MB until the route is taken again.
+				if diffs[diffFile], err = diffPNG(d.diff); err != nil {
+					return false, err
+				}
 			}
 			said = append(said, line)
 		}
@@ -261,8 +250,8 @@ func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, 
 			return true, nil
 		}
 	}
-	for name, img := range diffs {
-		if err := writePNG(name, img); err != nil {
+	for name, content := range diffs {
+		if err := os.WriteFile(name, content, 0o644); err != nil {
 			return false, err
 		}
 	}
@@ -272,12 +261,9 @@ func (o ShotOptions) compare(route string, pngs [][]byte, file, earlier string, 
 	return true, nil
 }
 
-// writePNG writes img to the file name, fast rather than small.
-func writePNG(name string, img image.Image) (err error) {
-	f, err := os.Create(name)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	return (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(f, img)
+// diffPNG is img, a diff, as a PNG, fast rather than small.
+func diffPNG(img image.Image) ([]byte, error) {
+	var b bytes.Buffer
+	err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img)
+	return b.Bytes(), err
 }

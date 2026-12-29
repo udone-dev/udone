@@ -140,8 +140,7 @@ func hostPackages(ctx context.Context, pkgDir string, m *minifier, made *importm
 		}
 		legal[packageDir(file)] = append(legal[packageDir(file)], comments...)
 		if slices.ContainsFunc(append([]string{file}, modules[file]...), func(f string) bool { return !importmap.Strict(bodies[f]) }) {
-			name, _, _ := strings.Cut(file[1:], "@") // a scope starts with @ too
-			evals = append(evals, file[:1]+name)
+			evals = append(evals, packageName(file))
 		}
 	}
 	// A file joined to another's module is no file of the output.
@@ -688,6 +687,12 @@ func groupFiles(edges map[string][]string, own map[string]bool) map[string][]str
 		}
 		return modules
 	}
+}
+
+// packageName is the name of the package that holds the package file.
+func packageName(file string) string {
+	name, _, _ := strings.Cut(file[1:], "@") // a scope starts with @ too
+	return file[:1] + name
 }
 
 // packageDir is the name@version directory that holds the package file.
