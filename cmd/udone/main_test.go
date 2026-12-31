@@ -122,6 +122,14 @@ func TestParse(t *testing.T) {
 			args: []string{"test", "-bench", "-timeout", "1m"},
 			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, bench: benchConfig{on: true, Bench: benchDefaults.Bench}},
 		},
+		"test with coverage": {
+			args: []string{"test", "-coverage"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, coverage: true, bench: benchDefaults},
+		},
+		"test with coverage to a file": {
+			args: []string{"test", "-coverprofile", "lcov.info"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, coverprofile: "lcov.info", bench: benchDefaults},
+		},
 		"test in DevTools": {
 			args: []string{"test", "-inspect"},
 			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, inspect: true, bench: benchDefaults},
@@ -303,13 +311,31 @@ func TestParse_TidyUpdate(t *testing.T) {
 	assert.True(t, cfg.update)
 }
 
+func TestCoverProfile(t *testing.T) {
+	tests := map[string]struct {
+		cfg  config
+		want string
+	}{
+		"no coverage":  {cfg: config{}, want: ""},
+		"in the app":   {cfg: config{coverage: true}, want: filepath.Join("my-app", "coverage", "lcov.info")},
+		"a file given": {cfg: config{coverage: true, coverprofile: filepath.Join("out", "lcov.info")}, want: filepath.Join("out", "lcov.info")},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, coverProfile(tt.cfg, "my-app"))
+		})
+	}
+}
+
 func TestParse_BenchUsage(t *testing.T) {
 	tests := map[string][]string{
-		"-benchmem needs -bench":          {"test", "-benchmem"},
-		"-cpuprofile needs -bench":        {"test", "-cpuprofile", "cpu.cpuprofile"},
-		"-count must be 1 or more":        {"test", "-bench", "-count", "0"},
-		"-cpu-throttle must be 1 or more": {"test", "-bench", "-cpu-throttle", "0.5"},
-		"invalid count":                   {"test", "-bench", "-benchtime", "0x"},
+		"-benchmem needs -bench":              {"test", "-benchmem"},
+		"-cpuprofile needs -bench":            {"test", "-cpuprofile", "cpu.cpuprofile"},
+		"-count must be 1 or more":            {"test", "-bench", "-count", "0"},
+		"-cpu-throttle must be 1 or more":     {"test", "-bench", "-cpu-throttle", "0.5"},
+		"invalid count":                       {"test", "-bench", "-benchtime", "0x"},
+		"-bench runs none":                    {"test", "-bench", "-coverage"},
+		"-coverage counts what the tests run": {"test", "-bench", "-coverprofile", "lcov.info"},
 	}
 	for want, args := range tests {
 		t.Run(want, func(t *testing.T) {

@@ -116,3 +116,22 @@ func TestServer_Stack_AsItCame(t *testing.T) {
 func TestSources_Stack_NotServed(t *testing.T) {
 	assert.Equal(t, "at a.js:1:2", new(Sources).Stack(t.Context(), testOrigin, "at a.js:1:2"))
 }
+
+func TestSources_Script(t *testing.T) {
+	dir := apptest.App(t, map[string]string{"src/a.ts": "type T = 1;\n\nboom();\n"})
+	s := &server{c: jsx.Compiler{}, mapper: jsx.Compiler{}, dir: dir, app: os.DirFS(dir), log: slog.New(slog.DiscardHandler)}
+	served := testScript(t, s, "/src/a.ts")
+	sources := &Sources{}
+	sources.server.Store(s)
+	var line, column int
+	_, err := fmt.Sscanf(testPlace(t, served), "%d:%d", &line, &column)
+	require.NoError(t, err)
+
+	code, lineOf, ok := sources.Script(t.Context(), "src/a.ts", "")
+
+	require.True(t, ok)
+	assert.Equal(t, served, code, "the code as the page got it")
+	from, ok := lineOf(line, column)
+	assert.True(t, ok)
+	assert.Equal(t, 3, from, "the line of boom( in the file")
+}

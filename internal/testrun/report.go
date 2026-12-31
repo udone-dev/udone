@@ -24,6 +24,10 @@ type fileResult struct {
 	// it has benchmarks, which udone test without -bench does not run, or,
 	// with -bench, none of its benchmarks ran.
 	quiet bool
+	// coverage is what V8 counted of the page's scripts, with
+	// Options.Coverage, and coverErr why it could not say.
+	coverage []scriptCoverage
+	coverErr error
 }
 
 // report prints r as go test prints a package: in verbose, each test as
