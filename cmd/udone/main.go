@@ -1339,18 +1339,23 @@ type compiler interface {
 // startPluginHost starts the plugin host of internal/pluginhost with the
 // plugins in dirs, which UDONE_PLUGIN_HOST lists: an experiment for ADR 0006
 // (#376), which nothing else turns on.
-func startPluginHost(ctx context.Context, command string, dirs []string, client *npm.Client, cacheDir string) (*pluginhost.Host, error) {
+func startPluginHost(ctx context.Context, command string, dirs []string, client *npm.Client, cacheDir string) (*pluginhost.Starting, error) {
 	b, err := browserOptions(command, cacheDir)
 	if err != nil {
 		return nil, err
 	}
 	started := time.Now()
-	host, err := pluginhost.Start(ctx, pluginhost.Options{Browser: b, Plugins: dirs, Client: client, CacheDir: cacheDir})
-	if err != nil {
-		return nil, fmt.Errorf("UDONE_PLUGIN_HOST: %w", err)
-	}
-	fmt.Fprintf(os.Stderr, "udone %s: UDONE_PLUGIN_HOST, an experiment: plugins %s run in the browser (started in %v)\n",
-		command, strings.Join(host.Names(), ", "), time.Since(started).Round(time.Millisecond))
+	// While the rest of dev or build starts: the first compile waits for it.
+	host := pluginhost.StartInBackground(ctx, pluginhost.Options{Browser: b, Plugins: dirs, Client: client, CacheDir: cacheDir})
+	go func() {
+		h, err := host.Host(ctx)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "udone %s: UDONE_PLUGIN_HOST: %v\n", command, err)
+			return
+		}
+		fmt.Fprintf(os.Stderr, "udone %s: UDONE_PLUGIN_HOST, an experiment: plugins %s run in the browser (started in %v)\n",
+			command, strings.Join(h.Names(), ", "), time.Since(started).Round(time.Millisecond))
+	}()
 	return host, nil
 }
 

@@ -15,7 +15,7 @@ type compiler interface {
 // with Fallback, udone's own compiler. It is what esbuild's load step calls in
 // dev and build, as it calls udone's own compiler.
 type Compiler struct {
-	Host     *Host
+	Host     *Starting
 	Fallback compiler
 	// Production is for build: the plugins are made with command "build",
 	// and their output is minified.
@@ -26,14 +26,18 @@ type Compiler struct {
 // keep TypeScript's types, as the Solid compiler's output does: esbuild drops
 // them, as it does after udone's own Solid compiler.
 func (c Compiler) Compile(ctx context.Context, name string, source []byte) (string, error) {
-	if !c.Host.Takes(name) {
+	host, err := c.Host.Host(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !host.Takes(name) {
 		return c.Fallback.Compile(ctx, name, source)
 	}
 	command := "dev"
 	if c.Production {
 		command = "build"
 	}
-	t, err := c.Host.Transform(ctx, command, name, string(source))
+	t, err := host.Transform(ctx, command, name, string(source))
 	if err != nil {
 		return "", err
 	}

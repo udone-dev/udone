@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "dependencies": {
+    "@swc/wasm-web": "1.16.32"
+  }
+}

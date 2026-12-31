@@ -1,0 +1,11 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:@swc/wasm-web@1.16.32": "1.16.32"
+  },
+  "npm": {
+    "@swc/wasm-web@1.16.32": {
+      "integrity": "sha512-ZOlrlZRtdusAOO0yOEZDkYuIHr6PMq9xe3DVPXuqod0k+GEVAMpiHcBvEAWyHCeAkAvpLyYa7cF/VxnAF1qxvQ=="
+    }
+  }
+}

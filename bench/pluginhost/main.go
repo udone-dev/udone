@@ -33,9 +33,11 @@ func main() {
 	n := flag.Int("n", 300, "warm transforms of each kind")
 	diff := flag.String("diff", "", "write outputs that differ to this directory")
 	cache := flag.String("cache", defaultCache(), "udone's cache directory")
+	only := flag.String("kinds", "solid,react,react-esbuild,react-swc", "the plugins to measure, by kind")
+	pages := flag.Int("pages", 0, "pages of the host (0: its default)")
 	flag.Parse()
 	ctx := context.Background()
-	if err := run(ctx, *cache, *n, *diff); err != nil {
+	if err := run(ctx, *cache, *n, *diff, strings.Split(*only, ","), *pages); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -80,7 +82,7 @@ func corpus(dirs ...string) ([]file, error) {
 	return files, nil
 }
 
-func run(ctx context.Context, cacheDir string, n int, diffDir string) error {
+func run(ctx context.Context, cacheDir string, n int, diffDir string, only []string, pages int) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	client := npm.NewClient(npm.Public, 0, log)
 	solidFiles, err := corpus("internal/scaffold/templates/solid/src", "web/src")
@@ -103,22 +105,30 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string) error {
 		dev      compiler
 		build    compiler
 		template string
+		final    bool // the plugin gives JavaScript as udone serves it: no esbuild after it
 	}{
-		{"solid", "internal/pluginhost/testdata/plugins/solid", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/"},
+		{"solid", "internal/pluginhost/testdata/plugins/solid", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false},
 		{"react", "internal/pluginhost/testdata/plugins/react", reactFiles,
-			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/"},
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", false},
+		{"react-esbuild", "internal/pluginhost/testdata/plugins/esbuild", reactFiles,
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true},
+		{"react-swc", "internal/pluginhost/testdata/plugins/swc", reactFiles,
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true},
 	}
 	for _, k := range kinds {
+		if !slices.Contains(only, k.name) {
+			continue
+		}
 		fmt.Printf("== %s\n", k.name)
 		started := time.Now()
 		h, err := pluginhost.Start(ctx, pluginhost.Options{
-			Browser: browser.Options{CacheDir: cacheDir}, Plugins: []string{k.plugin}, Client: client, CacheDir: cacheDir,
+			Browser: browser.Options{CacheDir: cacheDir}, Plugins: []string{k.plugin}, Client: client, CacheDir: cacheDir, Pages: pages,
 		})
 		if err != nil {
 			return err
 		}
 		fmt.Printf("host start-up: %v (browser, page, plugin imported; plugin made for dev)\n", time.Since(started).Round(time.Millisecond))
-		err = measure(ctx, h, k.name, k.files, k.dev, k.build, k.template, n, diffDir)
+		err = measure(ctx, h, k.name, k.files, k.dev, k.build, k.template, n, diffDir, k.final)
 		if refused := h.Refused(); len(refused) > 0 {
 			fmt.Printf("the gate refused: %s\n", strings.Join(refused, ", "))
 		}
@@ -133,12 +143,16 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string) error {
 	return nil
 }
 
-func measure(ctx context.Context, h *pluginhost.Host, kind string, files []file, dev, build compiler, template string, n int, diffDir string) error {
+func measure(ctx context.Context, h *pluginhost.Host, kind string, files []file, dev, build compiler, template string, n int, diffDir string, final bool) error {
 	var finishing time.Duration // of the last viaHost
 	viaHost := func(command string, f file) (string, time.Duration, error) {
 		t, err := h.Transform(ctx, command, filepath.Base(f.path), string(f.source))
 		if err != nil {
 			return "", 0, fmt.Errorf("%s: %w", f.path, err)
+		}
+		if final {
+			finishing = 0
+			return t.Code, t.InPage, nil
 		}
 		start := time.Now()
 		code, err := pluginhost.Finish(filepath.Base(f.path), t.Code, command == "build")
@@ -220,8 +234,9 @@ func measure(ctx context.Context, h *pluginhost.Host, kind string, files []file,
 		err := g.Wait()
 		return time.Since(start), err
 	}
-	// Twice: the first also starts the built-in compiler's other instances.
-	for round := range 2 {
+	// Five times: the first also starts the built-in compiler's other
+	// instances, and the host's other pages.
+	for round := range 5 {
 		allHost, err := all(func(f file) error { _, _, err := viaHost("dev", f); return err })
 		if err != nil {
 			return err

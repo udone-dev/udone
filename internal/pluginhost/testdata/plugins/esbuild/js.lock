@@ -1,0 +1,12 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:esbuild-wasm@0.28.2": "0.28.2"
+  },
+  "npm": {
+    "esbuild-wasm@0.28.2": {
+      "integrity": "sha512-GccVwhv3mmOUVQHCQm2Ox/rby8n/EqUwvZxE6Pjfikrq/lWw9g9WX/u9EykWnpot3Ko6j426DgQdea2xWKIAQA==",
+      "bin": true
+    }
+  }
+}

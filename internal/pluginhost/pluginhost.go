@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,18 +45,21 @@ type Options struct {
 	Client   *npm.Client // fetches their dependencies
 	CacheDir string
 	// Pages is how many pages run the plugins, each with instances of its
-	// own, so that as many files transform at once. 0: defaultPages.
+	// own, so that as many files transform at once. 0: defaultPages().
 	Pages int
 	// Timeout is how long a transform may take before its page is given up
 	// for a new one. 0: defaultTimeout.
 	Timeout time.Duration
 }
 
-// defaultPages and defaultTimeout are what Options take when they say 0.
-const (
-	defaultPages   = 2
-	defaultTimeout = 30 * time.Second
-)
+// defaultTimeout is the timeout of Options that say 0.
+const defaultTimeout = 30 * time.Second
+
+// defaultPages is the pages of Options that say 0: one for every two of the
+// machine's threads, up to 4. On a 12-thread laptop more pages ran no
+// faster, each hook slowing down as they shared the CPU, and each page
+// holds about 100 MB with Solid's compiler.
+func defaultPages() int { return min(4, max(1, runtime.NumCPU()/2)) }
 
 // Host is the pages that run the plugins, in a browser of their own.
 type Host struct {
@@ -138,7 +142,7 @@ func Start(ctx context.Context, o Options) (_ *Host, err error) {
 		_, _ = w.Write(hostJS) // not actionable, as above
 	})
 
-	pages := cmp.Or(o.Pages, defaultPages)
+	pages := cmp.Or(o.Pages, defaultPages())
 	h := &Host{urls: urls, timeout: cmp.Or(o.Timeout, defaultTimeout), served: make(chan error, 2), idle: make(chan *page, pages)}
 	h.ctx, h.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	defer func() {
