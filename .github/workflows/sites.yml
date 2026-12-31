@@ -46,6 +46,7 @@ jobs:
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
       # Neither an older one, nor one that is not published yet.
       - name: The Dockerfiles name the image of the latest release
+        shell: bash # with pipefail, so that it stops if the registry does not answer
         run: |
           digest() { docker buildx imagetools inspect --raw "$1" | sha256sum; }
           latest="$(digest ghcr.io/udone-dev/udone:latest)"

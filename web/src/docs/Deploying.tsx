@@ -185,8 +185,9 @@ export default function Deploying() {
       <CodeBlock code={dockerfile("web")} label="Dockerfile" />
       <p>
         The two lines with Chromium are for <a href="/prerendering">prerendering</a>. Without them the
-        build still succeeds, but your pages are not prerendered. The browser is for the build only:
-        the image you deploy has nginx and your files.
+        build still succeeds, but your pages are not prerendered. If the stage has a Chromium
+        already, set <code>UDONE_BROWSER</code> to its full path instead of installing another. The
+        browser is for the build only: the image you deploy has nginx and your files.
       </p>
       <p>
         <code>--platform=$BUILDPLATFORM</code> builds the site on your machine's own CPU, whichever
