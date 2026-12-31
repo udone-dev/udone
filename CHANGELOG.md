@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
+
 ### Removed
 
 - The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, take the image without a browser and add `RUN apk add --no-cache chromium` and `ENV UDONE_BROWSER=/usr/bin/chromium` to the build stage. See [Docker](https://docs.udone.dev/deploying#docker).
