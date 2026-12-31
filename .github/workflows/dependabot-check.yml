@@ -1,0 +1,32 @@
+name: Dependabot check
+on: { push: { branches: [dependabot-udone-image-check] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LOCAL_GITHUB_ACCESS_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          mkdir cli && cd cli
+          gh release download v1.99.0 --repo dependabot/cli --pattern dependabot-v1.99.0-linux-amd64.tar.gz
+          echo "9136f0f9307ff292e0e14fdd66d0b89f4d384df6566ac2d5008e2132d07e139d  dependabot-v1.99.0-linux-amd64.tar.gz" | sha256sum -c
+          tar xzf *.tar.gz
+      - run: |
+          cat > job.yml <<J
+          job:
+            package-manager: docker
+            allowed-updates: [{ dependency-name: udone-dev/udone }]
+            dependency-groups: [{ name: udone, rules: { patterns: ["*"] } }]
+            cooldown: { default-days: 3, exclude: [udone-dev/udone] }
+            source:
+              provider: github
+              repo: $GITHUB_REPOSITORY
+              directories: [/examples/go-server, /web/src/docs/docker]
+              branch: $GITHUB_REF_NAME
+              commit: $GITHUB_SHA
+          J
+          ./cli/dependabot update -f job.yml -o out.yml 2>&1 | tail -120
+          echo ==== ; grep -nE 'type:|pr-title|name: |image|udone:|directory' out.yml | cut -c1-200

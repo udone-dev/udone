@@ -1,4 +1,4 @@
-FROM ghcr.io/udone-dev/udone:0.9 AS udone
+FROM ghcr.io/udone-dev/udone:0.8 AS udone
 
 FROM golang:1.26-alpine AS build
 # For Tailwind, if you use it.
