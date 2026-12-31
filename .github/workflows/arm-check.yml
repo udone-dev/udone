@@ -1,0 +1,32 @@
+name: ARM browser check
+# Temporary, on its own branch only.
+on:
+  push:
+    branches: [default-browser-arm-check]
+permissions:
+  contents: read
+jobs:
+  images:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: CGO_ENABLED=0 go build -o udone-bin ./cmd/udone
+      - run: bash arm-check.sh
+  go-tests:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -v ./internal/browser/... ./internal/prerender/... ./internal/testrun/... > log 2>&1; code=$?; grep -E '^(--- SKIP|--- FAIL|ok|FAIL)|has no build' log; grep -c -- '--- PASS' log; exit $code
+        shell: bash
