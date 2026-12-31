@@ -51,7 +51,8 @@ const rules: readonly Rule[] = [
   },
   {
     rule: "An app uses one runtime framework.",
-    body: "Its JSX compiles for one of React, Preact, Solid or Hono. Imports of two stop tidy.",
+    body:
+      "udone.plugins names one of react, preact, solid or hono, and the app's JSX compiles for it. Naming two stops udone, and so does importing another of them; with preact-compat, imports of React go to Preact.",
   },
   {
     rule: "A package's code is read as a browser reads it.",
@@ -66,7 +67,8 @@ const rules: readonly Rule[] = [
   {
     rule: "What the page loads is below src.",
     body:
-      'An import of a file outside src, or of a test, stops. udone has no aliases such as @/: import the app\'s own files as "#/...", with "imports": { "#/*": "./src/*" } in package.json.',
+      'An import of a file outside src, or of a test, stops. Import the app\'s own files as "#/...", with "imports": { "#/*": "./src/*" } in package.json; @/ and relative imports work too, and ~/ stops tidy.',
+    link: { href: `${repo}/discussions/431`, label: "Why" },
   },
   {
     rule: "udone compiles TypeScript, JSX and CSS.",
