@@ -1,0 +1,17 @@
+// udone.dev/stats: the Worker that takes the totals udone stats sends
+// (web/src/stats/stats.ts) and writes them to Workers Analytics Engine, which
+// creates the dataset at the first write. The only Worker here with a script.
+// It is on a route, not a custom domain: a route's Worker runs before the
+// custom domain's, so udone-site keeps the rest of udone.dev. Deployed by
+// .github/workflows/sites.yml; .github/workflows/stats.yml publishes the sums.
+{
+  "name": "udone-stats",
+  "main": "../src/stats/stats.ts",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "udone.dev/stats", "zone_name": "udone.dev" }],
+  "analytics_engine_datasets": [{ "binding": "STATS", "dataset": "udone_stats" }],
+  // No logs: they would keep each request's address and headers.
+  "observability": { "enabled": false },
+  "workers_dev": false,
+  "preview_urls": false
+}

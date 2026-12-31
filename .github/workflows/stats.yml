@@ -1,0 +1,107 @@
+name: Stats
+
+# Publishes the usage statistics that users of udone chose to send (udone
+# stats): the Worker udone-stats (web/cloudflare/stats.jsonc) writes each
+# report to Workers Analytics Engine, and this sums a month of them into
+# stats/YYYY-MM.json on the branch stats, never on main. It holds no report,
+# only the month's sums: reports, runs of each command by outcome, and
+# reports by version and by platform.
+#
+# udone sends a month's totals at the first command of the next month, or
+# later if the user is asked, so on the 1st this publishes the month before
+# last, whose reports came in during last month. Run by hand, it takes any
+# month that Analytics Engine still keeps (three months).
+#
+# Needs, set up once in this repository's settings:
+#   secret   CLOUDFLARE_STATS_TOKEN  a token with Account > Account Analytics >
+#                                    Read, for this account, and nothing else
+#   variable CLOUDFLARE_ACCOUNT_ID   the account that holds the udone.dev zone
+on:
+  schedule:
+    - cron: "17 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "The month to publish, as YYYY-MM (the month before last if empty)"
+        required: false
+
+permissions:
+  contents: write # to push the branch stats
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The month
+        env:
+          MONTH: ${{ inputs.month }}
+        run: |
+          month="${MONTH:-$(date -u -d "$(date -u +%Y-%m-01) -2 month" +%Y-%m)}"
+          [[ "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "$month is not YYYY-MM"; exit 1; }
+          echo "MONTH=$month" >> "$GITHUB_ENV"
+      # One row for each version, platform, command and outcome; the rows
+      # with no command count the reports. _sample_interval weighs each point
+      # by how many Analytics Engine stands for, if it sampled.
+      - name: Query Analytics Engine
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_STATS_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/analytics_engine/sql" \
+            --data-binary @- > "$RUNNER_TEMP/rows.json" <<SQL
+          SELECT blob2 AS version, blob3 AS os, blob4 AS arch, blob5 AS command, blob6 AS outcome,
+            SUM(_sample_interval * double1) AS n
+          FROM udone_stats
+          WHERE blob1 = '$MONTH'
+          GROUP BY version, os, arch, command, outcome
+          FORMAT JSONEachRow
+          SQL
+      - name: Sum the month
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          jq --slurp --arg month "$MONTH" '
+            def total: map(.n) | add // 0 | round;
+            def by(key): group_by(key) | map({key: (.[0] | key), value: total}) | from_entries;
+            map(.n |= tonumber) as $rows
+            | ($rows | map(select(.command == ""))) as $reports
+            | {
+                month: $month,
+                reports: ($reports | total),
+                commands: ($rows | map(select(.command != "")) | group_by(.command)
+                  | map({key: .[0].command, value: ({ok: 0, failed: 0} + by(.outcome))}) | from_entries),
+                versions: ($reports | by(.version)),
+                platforms: ($reports | by("\(.os)/\(.arch)"))
+              }' "$RUNNER_TEMP/rows.json" > "$RUNNER_TEMP/out/$MONTH.json"
+          cat "$RUNNER_TEMP/out/$MONTH.json"
+      # The branch stats has only the published months, and starts with no
+      # history the first time.
+      - name: Commit to the branch stats
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          url="https://github.com/$GITHUB_REPOSITORY"
+          git init --quiet pub && cd pub
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git -c http.extraheader="$auth" ls-remote --exit-code --heads "$url" stats > /dev/null; then
+            git -c http.extraheader="$auth" fetch --quiet --depth 1 "$url" stats
+            git checkout --quiet -b stats FETCH_HEAD
+          else
+            git checkout --quiet --orphan stats
+          fi
+          mkdir -p stats
+          cp "$RUNNER_TEMP/out/$MONTH.json" "stats/$MONTH.json"
+          git add "stats/$MONTH.json"
+          if git diff --cached --quiet; then
+            echo "stats/$MONTH.json is unchanged"
+            exit 0
+          fi
+          git commit --quiet -m "stats: $MONTH"
+          git -c http.extraheader="$auth" push --quiet "$url" stats
