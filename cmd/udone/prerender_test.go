@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -12,8 +13,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/browser/browsertest"
 	"github.com/foalk-inc/udone/internal/importmap"
@@ -302,30 +305,114 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 }
 
 // TestBuild_Prerender_BadBrowser builds an app with a UDONE_BROWSER that is
-// no browser: the build warns, and writes the pages as they were
-// built.
+// no browser: the build fails, and leaves the last one as it was, in dist and
+// in a directory outside the app, which a build only writes over.
 func TestBuild_Prerender_BadBrowser(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "chromium")
+	exits, err := os.Executable() // this test, which has none of a browser's flags
+	require.NoError(t, err)
+	const nowhere = "ws://127.0.0.1:1/devtools/browser/1"
 	tests := map[string]struct{ browser, want string }{
 		"neither a path nor an endpoint": {browser: "nowhere", want: "UDONE_BROWSER=nowhere is neither the full path of a browser nor a DevTools endpoint"},
-		"a path with no program":         {browser: missing, want: "start " + missing + ": "},
+		"a path with no program":         {browser: missing, want: "UDONE_BROWSER=" + missing + ": start " + missing + ": "},
+		"a program that exits":           {browser: exits, want: "UDONE_BROWSER=" + exits + ": " + exits + ": the browser exited (exit status 2) before it listened"},
+		"an endpoint with no browser":    {browser: nowhere, want: "UDONE_BROWSER=" + nowhere + ": "},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			app := exampleApp(t, "react", "")
+			app, outside := exampleApp(t, "react", ""), t.TempDir()
 			t.Setenv("UDONE_BROWSER", tt.browser)
+			last := fstest.MapFS{
+				"index.html":       {Data: []byte("the last home page")},
+				"about/index.html": {Data: []byte("the last about page")},
+				"200.html":         {Data: []byte("the last empty page")},
+			}
+			for out, flags := range map[string][]string{filepath.Join(app, "dist"): nil, outside: {"-out", outside}} {
+				require.NoError(t, os.CopyFS(out, last))
 
-			var err error
-			stderr := captureStderr(t, func() { err = buildApp(t, app) })
+				err := buildApp(t, app, flags...)
 
-			require.NoError(t, err)
-			assert.Contains(t, stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: "+tt.want)
-			home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
-			require.NoError(t, err)
-			assert.Contains(t, string(home), `<div id="root"></div>`)
-			assert.FileExists(t, filepath.Join(app, "dist", "200.html"), "the host may be set to answer with it")
+				assert.ErrorContains(t, err, tt.want)
+				assert.ErrorContains(t, err, "\nSet UDONE_BROWSER to ")
+				for file, want := range last {
+					got, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(file)))
+					require.NoError(t, err)
+					assert.Equal(t, string(want.Data), string(got), file)
+				}
+				assert.NoDirExists(t, filepath.Join(out, "udone"), "nothing is added")
+			}
 		})
 	}
+}
+
+// TestBuild_Prerender_NoPage builds an app with no element to render into: a
+// UDONE_BROWSER that is no browser does not matter.
+func TestBuild_Prerender_NoPage(t *testing.T) {
+	app := exampleApp(t, "react", "")
+	file := filepath.Join(app, "index.html")
+	page, err := os.ReadFile(file)
+	require.NoError(t, err)
+	page = []byte(strings.Replace(string(page), `<div id="root"></div>`, `<div id="root">Loading</div>`, 1))
+	require.NoError(t, os.WriteFile(file, page, 0o644))
+	t.Setenv("UDONE_BROWSER", "nowhere")
+
+	require.NoError(t, buildApp(t, app))
+
+	built, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(built), `<div id="root">Loading</div>`)
+}
+
+// TestBuild_Prerender_StopsBrowser builds an app that does not compile: the
+// browser, started before, is let go.
+func TestBuild_Prerender_StopsBrowser(t *testing.T) {
+	stopped := make(chan struct{})
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer close(stopped)
+		_, _, err = conn.Read(r.Context())
+		assert.Error(t, err, "closed, with nothing asked of it")
+	}))
+	t.Cleanup(endpoint.Close)
+	app := exampleApp(t, "react", "const = 1;")
+	t.Setenv("UDONE_BROWSER", "ws"+strings.TrimPrefix(endpoint.URL, "http"))
+
+	err := buildApp(t, app)
+
+	assert.ErrorContains(t, err, "main.tsx")
+	select {
+	case <-stopped:
+	case <-time.After(10 * time.Second):
+		t.Error("the browser was not let go")
+	}
+}
+
+// TestPrerenderBrowser_None warns when the default browser cannot be used, as
+// here with no cache to keep it in.
+func TestPrerenderBrowser_None(t *testing.T) {
+	t.Setenv("UDONE_BROWSER", "")
+	app := exampleApp(t, "react", "")
+
+	var b *browser.Browser
+	var err error
+	stderr := captureStderr(t, func() { b, err = prerenderBrowser(t.Context(), app, []string{""}, "") })
+
+	require.NoError(t, err)
+	assert.Nil(t, b)
+	assert.Contains(t, stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: ")
+}
+
+func TestPrerenderBrowser_Canceled(t *testing.T) {
+	t.Setenv("UDONE_BROWSER", "ws://127.0.0.1:1/devtools/browser/1")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := prerenderBrowser(ctx, exampleApp(t, "react", ""), []string{""}, "")
+
+	assert.EqualError(t, err, context.Canceled.Error(), "not that there is no browser")
 }
 
 // TestBuild_Prerender_TrailingSlash builds an app that shows the address of
@@ -828,7 +915,8 @@ func buildApp(t *testing.T, app string, flags ...string) error {
 
 	err = run(t.Context(), cfg, slog.New(slog.DiscardHandler))
 
-	if browsertest.Unreachable(err) {
+	// Not for a browser the test names, which is unreachable on purpose.
+	if browsertest.Unreachable(err) && !strings.Contains(err.Error(), "UDONE_BROWSER") {
 		t.Skip(err)
 	}
 	return err

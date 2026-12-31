@@ -1010,6 +1010,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
+		b, err := prerenderBrowser(ctx, appDir, sites, cacheDir)
+		if err != nil {
+			return err
+		}
+		// The last one started, whether or not the build succeeds.
+		defer func() { stopPrerenderBrowser(b) }()
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -1020,6 +1026,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err != nil {
 				return err
 			}
+			// Lost on the site before: if none can take its place, this site's
+			// last build stays as it was.
+			if b, err = livePrerenderBrowser(ctx, b, appDir, sites[i:], cacheDir); err != nil {
+				return err
+			}
 			built, err := build.Build(ctx, build.Options{Compiler: production, Styles: styles, AppDir: appDir, Name: name, OutDir: outDir, PkgDir: pkgDir, CacheDir: cacheDir, LockID: lockID, Plugins: declared.Udone.Plugins, Base: cfg.base, Locked: packages, JSR: declared.JSR(), Metafile: cfg.metafile})
 			if err != nil {
 				return err
@@ -1027,8 +1038,18 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			for _, w := range built.Warnings {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
-			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime); err != nil {
+			// Lost while the site compiled.
+			if b, err = livePrerenderBrowser(ctx, b, appDir, sites[i:], cacheDir); err != nil {
 				return err
+			}
+			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, b, runtime); err != nil {
+				return err
+			}
+			if b != nil && b.Gone() && injectedBrowser() {
+				if ctx.Err() != nil { // Ctrl-C ends the browser too
+					return ctx.Err()
+				}
+				return errors.New("prerender: the browser that UDONE_BROWSER names was lost while the pages rendered: it crashed, or closed the connection. Build again, or unset UDONE_BROWSER for udone's default browser")
 			}
 			sources, err := build.WriteCSP(outDir)
 			if err != nil {
@@ -1228,9 +1249,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	return nil
 }
 
-// browserOptions are the browser of command: the Chromium that UDONE_BROWSER
-// names, by its full path or its DevTools endpoint, or chrome-headless-shell,
-// kept in cacheDir.
+// browserOptions are the browser of command: by default chrome-headless-shell,
+// kept in cacheDir, or the Chromium that UDONE_BROWSER puts in its place, by
+// its full path or its DevTools endpoint.
 // What the user should know of it goes to stderr.
 func browserOptions(command, cacheDir string) (browser.Options, error) {
 	o := browser.Options{
@@ -1251,16 +1272,65 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 	return o, nil
 }
 
+// injectedBrowser reports whether UDONE_BROWSER puts a browser in place of the
+// default: build fails without it, where it only warns without the default.
+func injectedBrowser() bool { return os.Getenv("UDONE_BROWSER") != "" }
+
 // prerenderWarning is the warning for an app that sets udone.prerender.
 const prerenderWarning = "udone.prerender in package.json is no longer needed, and changes nothing: build prerenders the pages the app's links reach from /; remove it"
 
+// prerenderBrowser starts the browser that build renders the pages of sites
+// in. It fails if one that UDONE_BROWSER puts in place of the default cannot be
+// used: called before anything is written, it leaves the last build as it was.
+// nil if no site has a page to render, or, with a warning, if the default
+// cannot be used.
+func prerenderBrowser(ctx context.Context, appDir string, sites []string, cacheDir string) (*browser.Browser, error) {
+	app := os.DirFS(appDir)
+	if !slices.ContainsFunc(sites, func(name string) bool { return prerender.HasPage(reach.Site(app, name)) }) {
+		return nil, nil
+	}
+	o, err := browserOptions("build", cacheDir)
+	if err != nil {
+		return nil, fmt.Errorf("prerender: %w", err)
+	}
+	b, err := browser.Launch(ctx, o)
+	switch {
+	case err == nil:
+		return b, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case injectedBrowser():
+		return nil, fmt.Errorf("prerender: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: %v\n", err)
+	return nil, nil
+}
+
+// livePrerenderBrowser is b, which may be nil, or, if b has gone, the one that
+// prerenderBrowser starts in its place.
+func livePrerenderBrowser(ctx context.Context, b *browser.Browser, appDir string, sites []string, cacheDir string) (*browser.Browser, error) {
+	if b == nil || !b.Gone() {
+		return b, nil
+	}
+	stopPrerenderBrowser(b)
+	return prerenderBrowser(ctx, appDir, sites, cacheDir)
+}
+
+// stopPrerenderBrowser stops b, which may be nil. One that does not stop
+// cleanly is worth a warning, not a failed build.
+func stopPrerenderBrowser(b *browser.Browser) {
+	if b == nil {
+		return
+	}
+	if err := b.Stop(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: prerender: the browser did not stop cleanly: %v\n", err)
+	}
+}
+
 // prerenderPages renders the pages of the site app built into outDir, as cfg
-// says, into their HTML.
-func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string) error {
-	// A UDONE_BROWSER that names no browser is only warned of: prerendering
-	// never fails the build.
-	b, noBrowser := browserOptions("build", cacheDir)
-	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b, NoBrowser: noBrowser}
+// says, into their HTML, in b, which may be nil (see prerenderBrowser).
+func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir string, b *browser.Browser, runtime string) error {
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {

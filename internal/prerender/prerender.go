@@ -4,10 +4,11 @@
 // scripts have run. The scripts then draw the page again, in place of what was
 // written: this is not hydration.
 //
-// It is only an optimization: it writes what it can of each page and never
-// fails the build. A request the app makes to its own server for what the
-// build has no file for is held, never answered, so that what the app shows
-// while it waits is written: no backend is asked while the app is built.
+// It is only an optimization: it writes what it can of each page, and a page
+// that does not render does not fail the build. A request the app makes to its
+// own server for what the build has no file for is held, never answered, so
+// that what the app shows while it waits is written: no backend is asked while
+// the app is built.
 //
 // The pages are found by following the app's links from /.
 package prerender
@@ -50,11 +51,10 @@ type Options struct {
 	// the app adds to it.
 	RendersInPlace bool
 	// React says that the app is React's, which needs reactQuiet.
-	React   bool
-	Browser browser.Options
-	// NoBrowser, if not nil, says why Browser names no browser, as of a
-	// UDONE_BROWSER that is neither a path nor an endpoint: the pages are written as built.
-	NoBrowser error
+	React bool
+	// Browser renders the pages. nil: there is none, and the pages stay as
+	// they were built.
+	Browser *browser.Browser
 }
 
 // shellFile is the file of the output that has index.html as it was built, for
@@ -178,9 +178,21 @@ type builtElement struct {
 	Replace bool   `json:"replace"`
 }
 
+// HasPage reports whether app, as reach.Site gives it, has an index.html that
+// Run would render into, so that a build knows before it writes anything
+// whether it needs a browser. One that cannot be read is build's to tell of.
+func HasPage(app fs.FS) bool {
+	content, err := fs.ReadFile(app, "index.html")
+	if err != nil {
+		return false
+	}
+	_, err = newShell(string(content))
+	return err == nil
+}
+
 // Run renders the pages of the app built into o.OutDir and writes each into
 // its file, as far as it rendered: one that shows nothing, and every page if
-// no browser can be had, stays as it was built. An index.html with nowhere to
+// there is no browser, stays as it was built. An index.html with nowhere to
 // render, as of a site with no app, is left alone. Run fails only if the
 // output cannot be read or written, or ctx ends.
 func Run(ctx context.Context, o Options) (rep Report, err error) {
@@ -198,6 +210,9 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		if err := os.WriteFile(filepath.Join(o.OutDir, shellFile), content, 0o644); err != nil {
 			return rep, err
 		}
+	}
+	if o.Browser == nil {
+		return rep, nil
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -220,30 +235,13 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 		err = errors.Join(err, closed)
 	}()
 
-	var b *browser.Browser
-	err = o.NoBrowser
-	if err == nil {
-		b, err = browser.Launch(ctx, o.Browser)
-	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return rep, ctx.Err()
-		}
-		rep.Warnings = append(rep.Warnings, "prerender: no browser to render the pages in, so they are written as they were built: "+err.Error())
-		return rep, nil
-	}
 	quiet := pageQuiet
 	if o.React {
 		quiet = reactQuiet
 	}
 	results, crawlWarnings := crawl(ctx, maxPages, func(ctx context.Context, p string) (pageResult, error) {
-		return render(ctx, b, at+p, s.mounts, quiet, pageTimeout, func(u string) bool { return served.holds(u, root) })
+		return render(ctx, o.Browser, at+p, s.mounts, quiet, pageTimeout, func(u string) bool { return served.holds(u, root) })
 	}, at, o.App, o.OutDir)
-	// The pages are rendered: a browser that does not stop cleanly is worth
-	// a warning, not a failed build.
-	if err := b.Stop(); err != nil {
-		rep.Warnings = append(rep.Warnings, "prerender: the browser did not stop cleanly: "+err.Error())
-	}
 	if err := ctx.Err(); err != nil {
 		return rep, err
 	}

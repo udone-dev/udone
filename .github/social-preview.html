@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!--
+  The social preview of github.com/udone-dev/udone (Settings > General >
+  Social preview). udone.dev has its own card, web/og.png; this one is for the
+  repository. The mascot is web/src/brand/logo.svg, cropped by the
+  #svgView fragment to the mascot.
+
+  To render social-preview.png again, from the repository root (Chrome takes
+  only absolute paths here; in Git Bash use $(pwd -W) for $PWD):
+
+    chrome --headless=new --disable-gpu --hide-scrollbars \
+      --window-size=1280,640 \
+      --screenshot="$PWD/.github/social-preview.png" \
+      "file://$PWD/.github/social-preview.html"
+
+  then upload it in the repository's settings. The fonts are Windows' (Segoe
+  UI, Cascadia Mono); elsewhere the text falls back to others.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 1280px; height: 640px; background: #0a0a0a; overflow: hidden; }
+  body { display: flex; align-items: center; gap: 72px; padding: 0 96px; box-sizing: border-box; font-family: "Segoe UI", sans-serif; color: #f2f2f2; }
+  .mascot { width: 330px; flex: none; }
+  .text { display: flex; flex-direction: column; gap: 26px; }
+  .name { font-size: 66px; font-weight: 700; letter-spacing: -1px; line-height: 1; }
+  .name span { color: #808080; font-weight: 400; }
+  .tagline { font-size: 30px; color: #ababab; line-height: 1.35; max-width: 640px; }
+  .term { background: #161616; border: 1px solid #262626; border-radius: 14px; padding: 22px 28px; font: 26px/1.6 "Cascadia Mono", Consolas, monospace; }
+  .term b { color: #f7d777; font-weight: 400; margin-right: 14px; }
+  .term i { color: #858585; font-style: normal; }
+  .foot { font-size: 22px; color: #808080; }
+  .foot em { font-style: normal; color: #f7d777; }
+</style>
+</head>
+<body>
+<img class="mascot" src="../web/src/brand/logo.svg#svgView(viewBox(85,203,392,468))" alt="">
+<div class="text">
+  <div class="name"><span>udone-dev /</span> udone</div>
+  <div class="tagline">A frontend toolchain without Node.js or node_modules. One binary.</div>
+  <div class="term">
+    <div><b>$</b>udone new my-app</div>
+    <div><b>$</b>udone dev <i># edits apply as you save</i></div>
+    <div><b>$</b>udone build</div>
+  </div>
+  <div class="foot">React · Preact · Solid <em>·</em> MIT</div>
+</div>
+</body>
+</html>

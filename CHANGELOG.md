@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `udone build` fails if the browser that `UDONE_BROWSER` puts in place of udone's own cannot be used: it does not start, nothing answers at its address, or the value is neither a full path nor a DevTools endpoint. That is found before anything is written, so the last build stays as it was. Losing that browser later, as when it crashes, fails the build too. It only warned, so a site could go out without its prerendered pages. Correct `UDONE_BROWSER`, or unset it for udone's own browser. Where that one cannot run, `build` still only warns.
 - The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
 - A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
 - An import with a colon in it that is no URL, such as `node:fs` or `virtual:pwa-register`, stops with `imports "node:fs", which udone cannot resolve`, as any import udone cannot resolve does; before, only `node:` had an error of its own, and the rest were taken for packages. (#681).
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An error about the browser at the address in `UDONE_BROWSER` leaves out the address's user, password and query, as in `?token=…`, which ended up in CI's log.
 - `udone tidy` resolves an app that shadcn/ui sets up, with `@import "shadcn/tailwind.css";` in its style sheet: a package that only style sheets under `src` `@import`, and no module there mentions, is locked for its sheets, without its dependencies, which the page never loads. Those of shadcn, its command-line tool's, asked for several versions of eight packages, and `tidy` stopped on them. `js.lock` marks such a package `"sheetsOnly": true`; once a module imports it, `tidy` resolves its dependencies as before, and `dev` and `build` say to run it (#655).
 
 ## [v0.9.0] - 2026-12-28

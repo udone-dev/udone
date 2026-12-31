@@ -48,6 +48,45 @@ func TestParseEndpoint(t *testing.T) {
 	}
 }
 
+// TestEndpoint_Secrets keeps the user, the password and the token of an endpoint that
+// is of no use out of the error.
+func TestEndpoint_Secrets(t *testing.T) {
+	refuses := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(refuses.Close)
+	namesNone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(`{"webSocketDebuggerUrl":"http://host/?token=hunter2"}`))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(namesNone.Close)
+	at := func(server *httptest.Server) string { return strings.TrimPrefix(server.URL, "http://") }
+	tests := map[string]struct{ value, want string }{
+		"nothing listens":                {value: "ws://me:hunter2@127.0.0.1:1/devtools/browser/1?token=hunter2", want: "UDONE_BROWSER=ws://xxxxx@127.0.0.1:1/devtools/browser/1?xxxxx: "},
+		"nothing listens, http":          {value: "http://me:hunter2@127.0.0.1:1?token=hunter2", want: "UDONE_BROWSER=http://xxxxx@127.0.0.1:1?xxxxx: "},
+		"no WebSocket there":             {value: "ws://me:hunter2@" + at(refuses) + "/?token=hunter2", want: "/?xxxxx: "},
+		"no DevTools there":              {value: "http://me:hunter2@" + at(refuses) + "?token=hunter2", want: "?xxxxx: /json/version: 404 Not Found"},
+		"no WebSocket URL named":         {value: "http://me:hunter2@" + at(namesNone) + "?token=hunter2", want: "?xxxxx: /json/version names no WebSocket URL"},
+		"another scheme":                 {value: "ftp://me:hunter2@host?token=hunter2", want: "UDONE_BROWSER=ftp://xxxxx@host?xxxxx is neither"},
+		"no scheme":                      {value: "me:hunter2@host?token=hunter2", want: "UDONE_BROWSER=… is neither"},
+		"a token for a user":             {value: "ws://hunter2@127.0.0.1:1/", want: "UDONE_BROWSER=ws://xxxxx@127.0.0.1:1/: "},
+		"one slash":                      {value: "ws:/me:hunter2@host", want: "UDONE_BROWSER=… is neither"},
+		"a password that is not escaped": {value: "ws://me:hunter2#@host?token=hunter2", want: "UDONE_BROWSER=… is neither"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond) // it is asked until then
+			defer cancel()
+
+			u, err := browser.ParseEndpoint(tt.value)
+			if err == nil {
+				_, err = browser.Launch(ctx, browser.Options{Endpoint: u})
+			}
+
+			require.ErrorContains(t, err, tt.want)
+			assert.NotContains(t, err.Error(), "hunter2")
+		})
+	}
+}
+
 func TestConnectBrowser(t *testing.T) {
 	f := newFakeBrowser(t)
 	tests := map[string]string{
@@ -132,7 +171,7 @@ func TestConnectBrowser_NotListening(t *testing.T) {
 
 	_, err = browser.Launch(ctx, browser.Options{Endpoint: u})
 
-	assert.ErrorContains(t, err, "UDONE_BROWSER: "+server.URL+"/json/version: ")
+	assert.ErrorContains(t, err, "UDONE_BROWSER="+server.URL+": /json/version: 404 Not Found\nSet UDONE_BROWSER to ")
 }
 
 // TestPage_DevToolsURL names the page at the host udone reached the browser
