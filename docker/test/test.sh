@@ -61,6 +61,7 @@ cp -r examples/react "$work/web"
 cp docker/test/main.tsx "$work/web/src/main.tsx"
 cp "$docs/nginx.conf" "$work/web/"
 docker build -f "$docs/web.Dockerfile" -t udone-test-web "$work/web"
+docker run --rm "$(docker build -q --target frontend -f "$docs/web.Dockerfile" "$work/web")" chromium-headless-shell --version
 
 docker build --no-cache -f "$docs/go.Dockerfile" -t udone-test-go examples/go-server 2>&1 | tee "$work/log"
 without_browser go.Dockerfile

@@ -1,6 +1,9 @@
-FROM --platform=$BUILDPLATFORM ghcr.io/udone-dev/udone:0.9 AS web
-RUN apk add --no-cache chromium
-ENV UDONE_BROWSER=/usr/bin/chromium
+FROM --platform=$BUILDPLATFORM ghcr.io/udone-dev/udone:0.9 AS udone
+
+FROM --platform=$BUILDPLATFORM debian:stable-slim AS web
+RUN apt-get update && apt-get install -y --no-install-recommends chromium-headless-shell
+ENV UDONE_BROWSER=/usr/bin/chromium-headless-shell
+COPY --from=udone /usr/local/bin/udone /usr/local/bin/udone
 WORKDIR /app
 COPY web .
 RUN --mount=type=cache,target=/root/.cache/udone udone build

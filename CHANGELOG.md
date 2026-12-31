@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
+
 ### Removed
 
-- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, take the image without a browser and add `RUN apk add --no-cache chromium` and `ENV UDONE_BROWSER=/usr/bin/chromium` to the build stage. See [Docker](https://docs.udone.dev/deploying#docker).
+- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, copy udone from the image without a browser into a stage that has a Chromium, such as Debian with `chromium-headless-shell` installed, and set `UDONE_BROWSER` to its full path. See [Docker](https://docs.udone.dev/deploying#docker).
 
 ### Fixed
 
