@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // special is a value of one place in the data that the app may treat unlike
@@ -27,7 +29,11 @@ type special struct {
 }
 
 type inference struct {
-	leaves   []string // strings and numbers, by path: a0.shelves.*.label
+	ops      map[string]derived // by the digits of its mark
+	unsafe   map[string]string  // what the app does with a path that no template can
+	visitor  map[string]bool    // what it asks of the visitor's browser
+	lengths  []int              // numbers it may compare a list's length with
+	leaves   []string           // strings and numbers, by path: a0.shelves.*.label
 	kind     map[string]byte
 	order    []string
 	words    []string // the strings in the app's code
@@ -45,7 +51,9 @@ func (in *inference) walk(v any, path string) {
 			add('o')
 		}
 		for _, k := range sortedKeys(v) {
-			in.walk(v[k], strings.TrimPrefix(path+"."+k, "."))
+			if path != "" || k != "now" {
+				in.walk(v[k], strings.TrimPrefix(path+"."+k, "."))
+			}
 		}
 	case []any:
 		add('a')
@@ -63,11 +71,17 @@ func (in *inference) walk(v any, path string) {
 
 const markWord = "zq%03d%02dz"
 
+// now is the time the page is rendered, a value like the API's.
+const now = "zq99900z"
+
 // marked gives data of v's shape: marks for strings and numbers, true, one
 // item in each list, but at path at put, or n items.
 func (in *inference) marked(v any, path string, idx int, at string, put any, n int) any {
 	if path == at && n < 0 {
 		return put
+	}
+	if path == "now" {
+		return now
 	}
 	switch v := v.(type) {
 	case map[string]any:
@@ -95,15 +109,40 @@ func (in *inference) marked(v any, path string, idx int, at string, put any, n i
 	}
 }
 
-var mark = regexp.MustCompile(`zq(\d{3})(\d\d)z|8(\d{3})(\d\d)7`)
+type derived struct {
+	path string
+	ops  []Op
+}
+
+var mark = regexp.MustCompile(`zq(\d{3})(\d\d)z|zo(\d{6})(\d\d)z|8(\d{3})(\d\d)7`)
 
 func canonical(h string) string {
 	return mark.ReplaceAllStringFunc(h, func(m string) string {
 		if m[0] == 'z' {
-			return m[:5] + "00z"
+			return m[:len(m)-3] + "00z"
 		}
 		return m[:4] + "007"
 	})
+}
+
+// source gives what m is the mark of: a path, and how it is written.
+func (in *inference) source(m string) derived {
+	m = canonical(m)
+	if strings.HasPrefix(m, "zo") {
+		return in.ops[m[2:8]]
+	}
+	digits := strings.TrimPrefix(m, "zq")[:3]
+	if m[0] == '8' {
+		digits = m[1:4]
+	}
+	if digits == "999" {
+		return derived{path: "now"}
+	}
+	i, _ := strconv.Atoi(digits)
+	if i >= len(in.leaves) {
+		return derived{}
+	}
+	return derived{path: in.leaves[i]}
 }
 
 func (in *inference) markOf(path string) string {
@@ -149,79 +188,164 @@ func (in *inference) readCode(dir string) error {
 }
 
 func newInference(ctx context.Context, r *renderer, sample any) (*inference, error) {
-	in := &inference{kind: map[string]byte{}, twice: map[string][2]string{}}
+	in := &inference{kind: map[string]byte{}, twice: map[string][2]string{}, ops: map[string]derived{}, unsafe: map[string]string{}, visitor: map[string]bool{}}
 	in.walk(sample, "")
 	if err := in.readCode("x/ssr/apps/" + r.rt.app + "/src"); err != nil {
 		return nil, err
 	}
-	for _, p := range in.order {
-		add := func(op string, val, put any) {
-			in.specials = append(in.specials, &special{path: p, op: op, val: val, put: put})
+	known := map[string]bool{}
+	var queue []*special
+	add := func(path, op string, val, put any) {
+		if key := fmt.Sprintf("%s %s %T %v", path, op, val, val); !known[key] {
+			known[key] = true
+			queue = append(queue, &special{path: path, op: op, val: val, put: put})
 		}
-		param := strings.HasPrefix(p, "p.")
-		if !param && in.kind[p] != 'b' {
-			add("eq", nil, nil)
+	}
+	// What no comparison tells of: whether the app takes a value for false.
+	for _, p := range in.order {
+		if strings.HasPrefix(p, "p.") {
+			continue
 		}
 		switch in.kind[p] {
 		case 'b':
-			add("eq", false, false)
+			add(p, "eq", false, false)
+			continue
 		case 'a':
-			add("empty", nil, []any{})
+			add(p, "empty", nil, []any{})
 		case 's':
-			if !param {
-				add("eq", "", "")
-			}
-			for _, w := range in.words {
-				if !param || inURL.MatchString(w) {
-					add("eq", w, w)
-				}
-			}
+			add(p, "eq", "", "")
 		case 'n':
-			for _, n := range in.numbers {
-				// Just below n, a number unlike any other in the page.
-				add("lt", json.Number(n), json.Number(strconv.FormatFloat(float(json.Number(n))-0.37519, 'f', -1, 64)))
-				add("eq", json.Number(n), json.Number(n))
+			add(p, "eq", json.Number("0"), json.Number("0"))
+		}
+		add(p, "eq", nil, nil)
+	}
+	hear := func(h *heard) error {
+		for id := range h.Ops {
+			if _, ok := in.ops[id]; !ok {
+				in.ops[id] = derived{path: "?"}
 			}
 		}
+		for more := true; more; { // an op on an op's result
+			more = false
+			for id, o := range h.Ops {
+				if of := in.source(o.Of); in.ops[id].path == "?" && of.path != "?" {
+					in.ops[id] = derived{of.path, append(slices.Clone(of.ops), o.Op)}
+					more = true
+				}
+			}
+		}
+		for m, why := range h.Unsafe {
+			for _, one := range mark.FindAllString(m, -1) {
+				path := in.source(one).path
+				// A router takes the URL apart: its values hold no "/".
+				if strings.HasPrefix(path, "p.") && (why[0] == '.' || why == "a regular expression") {
+					continue
+				}
+				in.unsafe[path] = why
+			}
+		}
+		for why := range h.Visitor {
+			in.visitor[why] = true
+		}
+		for _, c := range h.Compared {
+			m, op, v := c[0].(string), c[1].(string), c[2]
+			from := in.source(m)
+			num, isNum := v.(float64)
+			switch k := in.kind[from.path]; {
+			case len(from.ops) > 0 || from.path == "now":
+				in.unsafe[from.path] = "compared after it was changed"
+			case k == 's' && !isNum && strings.Contains(op, "="):
+				if !strings.HasPrefix(from.path, "p.") || inURL.MatchString(v.(string)) {
+					add(from.path, "eq", v, v)
+				}
+				if op == "<=" || op == ">=" {
+					in.unsafe[from.path] = "put in order"
+				}
+			case k == 'n':
+				if s, ok := v.(string); ok { // a key of a table
+					f, err := strconv.ParseFloat(s, 64)
+					if err != nil {
+						continue
+					}
+					num = f
+				}
+				n := json.Number(strconv.FormatFloat(num, 'f', -1, 64))
+				if op[0] == '<' || op[0] == '>' {
+					add(from.path, "lt", n, json.Number(strconv.FormatFloat(num-0.37519, 'f', -1, 64)))
+				}
+				add(from.path, "eq", n, n)
+			default:
+				in.unsafe[from.path] = "put in order, or compared with another kind of value"
+			}
+		}
+		return nil
 	}
-	base, err := r.render(ctx, in.marked(sample, "", 0, "-", nil, -1), 0, false)
+	base, h, err := r.render(ctx, in.marked(sample, "", 0, "-", nil, -1), false)
 	if err != nil {
 		return nil, err
 	}
-	in.base = [2]string{canonical(base[0]), canonical(base[1])}
-	var lists []string
-	for _, p := range in.order {
-		if in.kind[p] == 'a' {
-			lists = append(lists, p)
-		}
-	}
-	two := make([][2]string, len(lists))
-	if err := each(len(lists)+len(in.specials), func(i int) error {
-		if i < len(lists) {
-			h, err := r.render(ctx, in.marked(sample, "", 0, lists[i], nil, 2), 0, false)
-			two[i] = [2]string{canonical(h[0]), canonical(h[1])}
-			return err
-		}
-		s := in.specials[i-len(lists)]
-		h, err := r.render(ctx, in.marked(sample, "", 0, s.path, s.put, -1), 0, false)
-		if err == errThrew {
-			s.bad = true
-			return nil
-		}
-		s.html = [2]string{canonical(h[0]), canonical(h[1])}
-		return err
-	}); err != nil {
+	if err := hear(h); err != nil {
 		return nil, err
 	}
-	for i, p := range lists {
-		in.twice[p] = two[i]
+	in.base = [2]string{canonical(base[0]), canonical(base[1])}
+	for _, p := range in.order {
+		if in.kind[p] == 'a' {
+			two, h, err := r.render(ctx, in.marked(sample, "", 0, p, nil, 2), false)
+			if err != nil {
+				return nil, err
+			}
+			if err := hear(h); err != nil {
+				return nil, err
+			}
+			in.twice[p] = [2]string{canonical(two[0]), canonical(two[1])}
+		}
 	}
-	for _, s := range in.specials {
-		if s.bad {
-			fmt.Printf("  the app throws when %s is %v: taken to never be\n", s.path, s.put)
+	for len(queue) > 0 { // each render may tell of more to try
+		now := queue
+		queue = nil
+		all := make([]*heard, len(now))
+		if err := each(len(now), func(i int) error {
+			s := now[i]
+			h, heard, err := r.render(ctx, in.marked(sample, "", 0, s.path, s.put, -1), false)
+			all[i] = heard
+			if err == errThrew {
+				s.bad = true
+				return nil
+			}
+			s.html = [2]string{canonical(h[0]), canonical(h[1])}
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		for _, h := range all {
+			if err := hear(h); err != nil {
+				return nil, err
+			}
+		}
+		in.specials = append(in.specials, now...)
+	}
+	// A number's cases go up in order.
+	slices.SortStableFunc(in.specials, func(a, b *special) int {
+		x, ok1 := a.val.(json.Number)
+		y, ok2 := b.val.(json.Number)
+		if a.path != b.path || !ok1 || !ok2 {
+			return cmp.Compare(slices.Index(in.order, a.path)*2+btoi(ok1), slices.Index(in.order, b.path)*2+btoi(ok2))
+		}
+		return cmp.Or(cmp.Compare(float(x), float(y)), -cmp.Compare(a.op, b.op))
+	})
+	for _, n := range in.numbers {
+		if i, err := strconv.Atoi(n); err == nil && i > 0 && i <= 12 {
+			in.lengths = append(in.lengths, i, i+1)
 		}
 	}
 	return in, nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // ---- from differences to a template
@@ -242,13 +366,13 @@ func tokens(html string) (out []string) {
 
 // changes gives where got differs from base with its mark m written as value,
 // as hunks of the base's tokens, joined where little is between them.
-func changes(base []string, m, value string, got []string) []hunk {
+func changes(base []string, value func(mark string) (string, bool), got []string) []hunk {
 	var want []string
 	start := make([]int, len(base)+1) // of each token of base, in want
 	for i, t := range base {
 		start[i] = len(want)
-		if m != "" && t == m {
-			want = append(want, tokens(value)...)
+		if v, ok := value(t); ok {
+			want = append(want, tokens(v)...)
 		} else {
 			want = append(want, t)
 		}
@@ -415,6 +539,12 @@ type caseText struct {
 
 func (in *inference) tree(part int) ([]Node, error) {
 	base := tokens(in.base[part])
+	for why := range in.visitor {
+		return nil, fmt.Errorf("it depends on the visitor: %s", why)
+	}
+	for p, why := range in.unsafe {
+		return nil, fmt.Errorf("%s: %s", p, why)
+	}
 	var edits []edit
 	for _, p := range in.order {
 		noItems := slices.Clone(base)
@@ -438,16 +568,38 @@ func (in *inference) tree(part int) ([]Node, error) {
 				continue
 			}
 			got := tokens(s.html[part])
-			m, value := "", ""
-			if k := in.kind[p]; k == 's' || k == 'n' {
-				m, value = in.markOf(p), escape(text(s.put))
-			} else if k == 'a' && slices.Equal(got, noItems) {
+			if in.kind[p] == 'a' && slices.Equal(got, noItems) {
 				continue
 			}
-			hunks := changes(base, m, value, got)
+			scalar := in.kind[p] == 's' || in.kind[p] == 'n'
+			// The marks of p, shown in the base or not, by what they become.
+			written := map[string]string{}
+			if scalar {
+				written[text(s.put)] = in.markOf(p)
+				for id, d := range in.ops {
+					if v, ok := apply(s.put, d.ops); ok && v != "" && d.path == p {
+						written[v] = "zo" + id + "00z"
+					}
+				}
+			}
+			hunks := changes(base, func(t string) (string, bool) {
+				if !scalar || !mark.MatchString(t) {
+					return "", false
+				}
+				from := in.source(t)
+				if from.path != p {
+					return "", false
+				}
+				v, _ := apply(s.put, from.ops)
+				return escape(v), true
+			}, got)
 			if s.op == "lt" {
 				for i := range hunks {
-					hunks[i].other = []string{strings.ReplaceAll(strings.Join(hunks[i].other, ""), text(s.put), m)}
+					other := strings.Join(hunks[i].other, "")
+					for _, v := range slices.SortedFunc(maps.Keys(written), func(a, b string) int { return cmp.Compare(len(b), len(a)) }) {
+						other = strings.ReplaceAll(other, v, written[v])
+					}
+					hunks[i].other = []string{other}
 				}
 			}
 			all = append(all, found{s, hunks})
@@ -524,15 +676,11 @@ func (in *inference) expr(path string, scopes []string) string {
 func (in *inference) holes(tokens []string, scopes []string) (out []Node) {
 	h, at := strings.Join(tokens, ""), 0
 	for _, m := range mark.FindAllStringSubmatchIndex(h, -1) {
-		digits := m[2:4]
-		if m[2] < 0 {
-			digits = m[6:8]
-		}
-		i, _ := strconv.Atoi(h[digits[0]:digits[1]])
 		if m[0] > at {
 			out = append(out, Node{T: h[at:m[0]]})
 		}
-		out = append(out, Node{V: in.expr(in.leaves[i], scopes)})
+		from := in.source(h[m[0]:m[1]])
+		out = append(out, Node{V: in.expr(from.path, scopes), Ops: from.ops})
 		at = m[1]
 	}
 	if at < len(h) {
@@ -546,7 +694,7 @@ func (in *inference) build(base []string, lo, hi int, edits []edit, scopes []str
 	for len(edits) > 0 {
 		x := edits[0]
 		i := 1
-		for ; i < len(edits) && (edits[i].s < x.e || edits[i].e == x.e && edits[i].s == x.s); i++ {
+		for ; i < len(edits) && (edits[i].s < x.e || edits[i].e == x.e && (edits[i].s == x.s || strings.HasPrefix(edits[i].path, x.path+"."))); i++ {
 			if edits[i].e > x.e {
 				return nil, fmt.Errorf("%s and %s change overlapping HTML", x.path, edits[i].path)
 			}
@@ -576,7 +724,7 @@ func (in *inference) build(base []string, lo, hi int, edits []edit, scopes []str
 
 // ---- other data, to check with
 
-var awkward = []string{"Kokoro", "<b>&amp;\"'</b>", "日本語 テキスト", "a b/c?d=1&e#f%20", "{0.a0}", "javascript:alert(1)", " two  spaces "}
+var awkward = []string{"Kokoro", "<b>&amp;\"'</b>", "日本語 テキスト", "a b/c?d=1&e#f%20", "{0.a0}", "Straße Ünal", "javascript:alert(1)", " two  spaces "}
 
 func (in *inference) random(v any, path string, r *rand.Rand) any {
 	if path != "" && r.IntN(12) == 0 {
@@ -585,6 +733,18 @@ func (in *inference) random(v any, path string, r *rand.Rand) any {
 				return nil
 			}
 		}
+	}
+	// A date is a time the API would send.
+	date := path == "now"
+	for _, d := range in.ops {
+		date = date || d.path == path && (d.ops[0].Op == "iso" || d.ops[0].Op == "date")
+	}
+	if date {
+		t := time.UnixMilli(r.Int64N(4e12)).UTC()
+		if _, ok := v.(json.Number); ok {
+			return json.Number(strconv.FormatInt(t.UnixMilli(), 10))
+		}
+		return t.Format("2006-01-02T15:04:05.000Z")
 	}
 	switch v := v.(type) {
 	case map[string]any:
@@ -595,7 +755,11 @@ func (in *inference) random(v any, path string, r *rand.Rand) any {
 		return m
 	case []any:
 		out := []any{}
-		for range r.IntN(4) {
+		n := r.IntN(4)
+		if len(in.lengths) > 0 && r.IntN(3) == 0 {
+			n = in.lengths[r.IntN(len(in.lengths))]
+		}
+		for range n {
 			out = append(out, in.random(v[0], path+".*", r))
 		}
 		return out
@@ -605,10 +769,20 @@ func (in *inference) random(v any, path string, r *rand.Rand) any {
 		if n := in.numbers[r.IntN(len(in.numbers))]; r.IntN(3) > 0 {
 			return json.Number(strconv.FormatFloat(float(json.Number(n))+float64(r.IntN(3)-1), 'f', -1, 64))
 		}
-		return []json.Number{"-5", "42", "3.50", "1e3", "1234567", "0.125"}[r.IntN(6)]
+		return []json.Number{"-5", "42", "3.50", "1e3", "1234567", "0.125", "1.005", "-0.001", "2.5"}[r.IntN(9)]
 	default:
 		if strings.HasPrefix(path, "p.") {
 			return fmt.Sprint("u", r.IntN(1000))
+		}
+		// What the app was heard to compare it with, or any word of its code.
+		var heard []string
+		for _, s := range in.specials {
+			if w, ok := s.val.(string); ok && s.path == path {
+				heard = append(heard, w)
+			}
+		}
+		if len(heard) > 0 && r.IntN(3) == 0 {
+			return heard[r.IntN(len(heard))]
 		}
 		if w := in.words[r.IntN(len(in.words))]; r.IntN(2) == 0 {
 			return w

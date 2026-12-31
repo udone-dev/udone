@@ -26,7 +26,7 @@ const takeOver = `<script>(() => {
     delete data[p.pathname + p.search];
     return Promise.resolve(new Response(d.status === 200 ? JSON.stringify(d.body) : "", {status: d.status, headers: {"content-type": "application/json"}}));
   };
-  const first = document.getElementById("udone-first"), root = document.getElementById("root");
+  const first = document.querySelector("[data-udone-body]"), root = document.getElementById("root");
   if (!first) return;
   const html = first.innerHTML;
   const swap = () => { o.disconnect(); clearTimeout(t); first.remove(); root.removeAttribute("style"); document.querySelectorAll("[data-udone-first]").forEach((m) => m.remove()); };
@@ -42,11 +42,11 @@ func pageHandler(rt route, res result, api http.Handler) http.Handler {
 		panic(err)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-		params := map[string]any{}
+		params := map[string]any{} // and the time, below
 		if strings.Contains(rt.page, "{id}") {
 			params["id"] = q.PathValue("id")
 		}
-		d := map[string]any{"p": params}
+		d := map[string]any{"p": params, "now": time.Now().UTC().Format("2006-01-02T15:04:05.000Z")}
 		type answer struct {
 			Status int             `json:"status"`
 			Body   json.RawMessage `json:"body,omitempty"`
@@ -75,13 +75,16 @@ func pageHandler(rt route, res result, api http.Handler) http.Handler {
 				res = result{}
 			}
 		}
-		if res.Head != nil {
+		head, ok := fillTree(res.Head, d)
+		if res.Head != nil && ok {
 			from, to := strings.Index(page, "<title>"), strings.Index(page, "</title>")+len("</title>")
-			page = page[:from] + strings.ReplaceAll(fillTree(res.Head, d), "<meta", "<meta data-udone-first") + page[to:]
+			page = page[:from] + strings.ReplaceAll(head, "<meta", "<meta data-udone-first") + page[to:]
 		}
 		root := `<div id="root"></div>`
-		if res.Body != nil {
-			root = `<div id="udone-first">` + fillTree(res.Body, d) + `</div><div id="root" style="position:absolute;visibility:hidden;width:100%"></div>`
+		if body, ok := fillTree(res.Body, d); res.Body != nil && ok {
+			// Two of the id: a rule for it applies to both, and a script that
+			// looks for it gets the first in the page, the app's.
+			root = `<div id="root" style="position:absolute;visibility:hidden;width:100%"></div><div id="root" data-udone-body>` + body + `</div>`
 		}
 		data, err := json.Marshal(answers) // with < as \u003c
 		if err != nil {
@@ -133,7 +136,7 @@ func visit(ctx context.Context, b *browser.Browser, rt route, res result, ours b
 		Seen [][2]any
 		Left bool
 	}
-	if err := p.Eval(ctx, `({seen: __seen, left: !!document.getElementById("udone-first") || document.getElementById("root").hasAttribute("style")})`, &got); err != nil {
+	if err := p.Eval(ctx, `({seen: __seen, left: !!document.querySelector("[data-udone-body]") || document.getElementById("root").hasAttribute("style")})`, &got); err != nil {
 		return "", err
 	}
 	var out []string

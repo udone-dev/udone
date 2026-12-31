@@ -12,6 +12,9 @@ export default function App() {
         : kind === "shop" ? <ShopPage id={id!} />
         : kind === "price" ? <PricePage id={id!} />
         : kind === "orders" ? <OrderPage id={id!} />
+        : kind === "hard" ? <HardPage id={id!} />
+        : kind === "sorted" ? <SortedPage id={id!} />
+        : kind === "theme" ? <ThemePage id={id!} />
         : kind === "stock" ? <StockPage id={id!} />
         : kind === "user" ? <UserPage id={id!} />
         : kind === "today" ? <TodayPage id={id!} />
@@ -100,6 +103,46 @@ function TodayPage({ id }: { id: string }) {
   const b = useApi<Book>(`/api/today/${id}`);
   if (!b) return <p>Loading…</p>;
   return <p>{b.title}, read on {new Date().toISOString().slice(0, 10)}</p>;
+}
+
+// A word the code puts together, a Map, a list of words, a switch, and formats.
+const paid = ["pa", "id"].join("");
+const icons = new Map([["card", "Card"], ["cash", "Cash"]]);
+const yen = new Intl.NumberFormat("ja-JP", { style: "currency", currency: "JPY" });
+type Order = { status: string; by: string; kind: string; total: number; rate: number; at: string; code: string };
+function HardPage({ id }: { id: string }) {
+  const o = useApi<Order>(`/api/hard/${id}`);
+  if (!o) return <p>Loading…</p>;
+  let kind = "Other";
+  switch (o.kind) {
+    case "gift": kind = "A gift"; break;
+    case "loan": kind = "A loan"; break;
+  }
+  return (
+    <dl>
+      <dt>{o.code.toUpperCase()}</dt>
+      <dd>{o.status === paid ? "Thank you" : "Waiting"}</dd>
+      <dd>{icons.get(o.by) ?? "Unknown"}</dd>
+      <dd>{["gift", "loan"].includes(o.kind) && <b>Not sold</b>} {kind}</dd>
+      <dd>{yen.format(o.total)}, {o.rate.toLocaleString("en-US", { style: "percent", maximumFractionDigits: 1 })}, {o.total.toLocaleString("de-DE", { minimumFractionDigits: 2 })}</dd>
+      <dd>{new Date(o.at).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", dateStyle: "full" })}</dd>
+      <dd>{new Date(o.at).toLocaleString("en-US", { timeZone: "America/New_York" })}</dd>
+    </dl>
+  );
+}
+
+// Puts its list in order, which a template cannot.
+function SortedPage({ id }: { id: string }) {
+  const books = useApi<Book[]>(`/api/sorted/${id}`);
+  if (!books) return <p>Loading…</p>;
+  return <ul>{[...books].sort((a, b) => (a.title < b.title ? -1 : 1)).map((b) => <li key={b.id}>{b.title}</li>)}</ul>;
+}
+
+// Depends on the visitor's browser.
+function ThemePage({ id }: { id: string }) {
+  const b = useApi<Book>(`/api/theme/${id}`);
+  if (!b) return <p>Loading…</p>;
+  return <p className={localStorage.getItem("theme") ?? "light"}>{b.title}</p>;
 }
 
 // A number only compared, never shown.

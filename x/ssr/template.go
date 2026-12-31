@@ -14,6 +14,7 @@ import (
 type Node struct {
 	T     string `json:"t,omitempty"`     // HTML as it is
 	V     string `json:"v,omitempty"`     // a value, escaped
+	Ops   []Op   `json:"ops,omitempty"`   // how it is written
 	On    string `json:"on,omitempty"`    // a choice by this value
 	Cases []Case `json:"cases,omitempty"` // the first that holds
 	Else  []Node `json:"else,omitempty"`
@@ -27,17 +28,22 @@ type Case struct {
 	Then []Node `json:"then"`
 }
 
-func fillTree(nodes []Node, data any) string {
+// fillTree fails on a value its ops do not take, as a date they cannot read.
+func fillTree(nodes []Node, data any) (string, bool) {
 	var b strings.Builder
-	fillNodes(&b, nodes, []any{data})
-	return b.String()
+	ok := fillNodes(&b, nodes, []any{data})
+	return b.String(), ok
 }
 
-func fillNodes(b *strings.Builder, nodes []Node, vars []any) {
+func fillNodes(b *strings.Builder, nodes []Node, vars []any) bool {
 	for _, n := range nodes {
 		switch {
 		case n.V != "":
-			b.WriteString(escape(text(lookup(n.V, vars))))
+			s, ok := apply(lookup(n.V, vars), n.Ops)
+			if !ok {
+				return false
+			}
+			b.WriteString(escape(s))
 		case n.On != "":
 			v, then := lookup(n.On, vars), n.Else
 			for _, c := range n.Cases {
@@ -46,16 +52,21 @@ func fillNodes(b *strings.Builder, nodes []Node, vars []any) {
 					break
 				}
 			}
-			fillNodes(b, then, vars)
+			if !fillNodes(b, then, vars) {
+				return false
+			}
 		case n.Each != "":
 			list, _ := lookup(n.Each, vars).([]any)
 			for _, item := range list {
-				fillNodes(b, n.Do, append(vars[:len(vars):len(vars)], item))
+				if !fillNodes(b, n.Do, append(vars[:len(vars):len(vars)], item)) {
+					return false
+				}
 			}
 		default:
 			b.WriteString(n.T)
 		}
 	}
+	return true
 }
 
 func lookup(path string, vars []any) any {
@@ -120,7 +131,11 @@ func show(nodes []Node) string {
 	for _, n := range nodes {
 		switch {
 		case n.V != "":
-			fmt.Fprintf(&b, "{%s}", n.V)
+			b.WriteString("{" + n.V)
+			for _, o := range n.Ops {
+				b.WriteString(" | " + o.Op)
+			}
+			b.WriteString("}")
 		case n.On != "":
 			for i, c := range n.Cases {
 				fmt.Fprintf(&b, "{%s %s %s %v}%s", []string{"if", "elif"}[min(i, 1)], n.On, c.Op, c.Val, show(c.Then))

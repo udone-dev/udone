@@ -37,6 +37,9 @@ var routes = []route{
 	{"react", "user", "/user/{id}", []string{"/api/user/{id}", "/api/user/{id}/loans"}, `{"p":{"id":"mia"},"a0":{"name":"Mia","role":"guest","bio":"Reads"},"a1":[{"id":1,"title":"Kokoro","author":"x"}]}`},
 	{"react", "price", "/price/{id}", []string{"/api/price/{id}"}, `{"p":{"id":"1"},"a0":{"name":"Ink","price":3.5,"stock":9}}`},
 	{"react", "today", "/today/{id}", []string{"/api/today/{id}"}, `{"p":{"id":"1"},"a0":{"id":2,"title":"Kokoro","author":"x"}}`},
+	{"react", "hard", "/hard/{id}", []string{"/api/hard/{id}"}, `{"p":{"id":"1"},"a0":{"status":"x","by":"y","kind":"z","total":1200,"rate":0.1,"at":"2026-12-31T10:00:00Z","code":"ab"}}`},
+	{"react", "sorted", "/sorted/{id}", []string{"/api/sorted/{id}"}, `{"p":{"id":"1"},"a0":[{"id":1,"title":"Kokoro","author":"x"}]}`},
+	{"react", "theme", "/theme/{id}", []string{"/api/theme/{id}"}, `{"p":{"id":"1"},"a0":{"id":1,"title":"Kokoro","author":"x"}}`},
 	{"solid", "book", "/books/{id}", []string{"/api/books/{id}"}, `{"p":{"id":"1"},"a0":{"id":1,"title":"Kokoro","status":"in","tags":["old"]}}`},
 	{"preact", "book", "/books/{id}", []string{"/api/books/{id}"}, `{"p":{"id":"1"},"a0":{"id":1,"title":"Kokoro","status":"in","tags":["old"]}}`},
 }
@@ -101,7 +104,7 @@ func main() {
 				w := httptest.NewRecorder()
 				bookServer(rt, res).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 				_, at, _ := strings.Cut(w.Body.String(), "<title>")
-				_, body, _ := strings.Cut(at, `<div id="udone-first">`)
+				_, body, _ := strings.Cut(at, ` data-udone-body>`)
 				fmt.Printf("  GET %s: %d <title>%.90s … %.120s\n", path, w.Code, at, body)
 			}
 		}
@@ -113,13 +116,19 @@ func main() {
 }
 
 func templates(ctx context.Context, b *browser.Browser, rt route) (result, error) {
-	r, err := newRenderer(ctx, b, rt)
+	probe, err := newRenderer(ctx, b, rt, true)
+	if err != nil {
+		return result{}, err
+	}
+	defer probe.close()
+	r, err := newRenderer(ctx, b, rt, false) // the app as it is built
 	if err != nil {
 		return result{}, err
 	}
 	defer r.close()
 	sample := decode([]byte(rt.sample))
-	in, err := newInference(ctx, r, sample)
+	sample.(map[string]any)["now"] = "2026-12-31T10:00:00.000Z"
+	in, err := newInference(ctx, probe, sample)
 	if err != nil {
 		return result{}, err
 	}
@@ -128,9 +137,10 @@ func templates(ctx context.Context, b *browser.Browser, rt route) (result, error
 	for part := range 2 {
 		if trees[part], err = in.tree(part); err != nil {
 			fmt.Printf("  %s: %v\n", partNames[part], err)
+			trees[part] = nil
 		}
 	}
-	probes := r.count.Load()
+	probes := probe.count.Load()
 
 	rnd := rand.New(rand.NewPCG(7, 7))
 	data := []any{sample}
@@ -139,7 +149,7 @@ func templates(ctx context.Context, b *browser.Browser, rt route) (result, error
 	}
 	got := make([][2]string, len(data))
 	if err := each(len(data), func(i int) (err error) {
-		got[i], err = r.render(ctx, data[i], i*37, false)
+		got[i], _, err = r.render(ctx, data[i], false)
 		return err
 	}); err != nil {
 		return result{}, err
@@ -151,12 +161,12 @@ func templates(ctx context.Context, b *browser.Browser, rt route) (result, error
 				if i-same >= 3 {
 					break
 				}
-				ours := fillTree(trees[part], data[i])
+				ours, _ := fillTree(trees[part], data[i])
 				if normal, err := r.normalize(ctx, ours); err != nil {
 					return result{}, err
 				} else if normal != got[i][part] {
 					// Rule out a page taken too early.
-					again, err := r.render(ctx, data[i], i*37, true)
+					again, _, err := r.render(ctx, data[i], true)
 					if err != nil {
 						return result{}, err
 					}
@@ -180,7 +190,7 @@ func templates(ctx context.Context, b *browser.Browser, rt route) (result, error
 			fmt.Printf("    %s\n", show(trees[part]))
 		}
 	}
-	fmt.Printf("  %d renders to find it, %d to check\n", probes, r.count.Load()-probes)
+	fmt.Printf("  %d renders to find it, %d to check\n", probes, r.count.Load())
 	res.Head, res.Body = trees[0], trees[1]
 	for _, s := range in.specials {
 		if s.bad && s.val == nil {
@@ -188,7 +198,15 @@ func templates(ctx context.Context, b *browser.Browser, rt route) (result, error
 		}
 	}
 	for i := range data {
-		res.Cases = append(res.Cases, sampleCase{data[i], fillTree(res.Head, data[i]), fillTree(res.Body, data[i])})
+		head, ok := fillTree(res.Head, data[i])
+		if !ok {
+			head = ""
+		}
+		body, ok := fillTree(res.Body, data[i])
+		if !ok {
+			body = ""
+		}
+		res.Cases = append(res.Cases, sampleCase{data[i], head, body})
 	}
 	return res, nil
 }
