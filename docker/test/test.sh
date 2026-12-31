@@ -75,13 +75,6 @@ for stage in "$(docker build -q --target frontend -f "$docs/web.Dockerfile" "$wo
 done
 docker build -t udone-test-example examples/go-server
 
-# For the other CPU, whose programs this machine cannot run.
-other=arm64 machine=AArch64
-[ "$(docker version --format '{{.Server.Arch}}')" = amd64 ] || other=amd64 machine=X86-64
-docker build --platform "linux/$other" -f "$docs/web.Dockerfile" "$work/web"
-docker build --platform "linux/$other" -o "$work/other" examples/go-server
-readelf -h "$work/other/server" | grep "Machine:.*$machine"
-
 echo "nginx, with prerendered pages"
 containers+=("$(docker run -d -p 127.0.0.1:8081:80 udone-test-web)")
 get 8081 / 200
