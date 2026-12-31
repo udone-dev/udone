@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync/atomic"
 	"testing"
 
+	"github.com/foalk-inc/udone/internal/libc"
 	"github.com/foalk-inc/udone/internal/offline"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,23 +24,26 @@ func TestShellPlatform(t *testing.T) {
 	tests := map[string]struct {
 		goos, goarch string
 		files        []string
+		musl         bool
 		want         string
 		wantErr      string
 	}{
 		"linux":            {goos: "linux", goarch: "amd64", files: []string{"/lib64/ld-linux-x86-64.so.2"}, want: "linux64"},
-		"alpine":           {goos: "linux", goarch: "amd64", wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
+		"alpine":           {goos: "linux", goarch: "amd64", musl: true, wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
 		"mac on ARM":       {goos: "darwin", goarch: "arm64", want: "mac-arm64"},
 		"mac on Intel":     {goos: "darwin", goarch: "amd64", want: "mac-x64"},
 		"windows":          {goos: "windows", goarch: "amd64", want: "win64"},
 		"windows on ARM":   {goos: "windows", goarch: "arm64", want: "win64"},
 		"linux on ARM":     {goos: "linux", goarch: "arm64", files: []string{"/lib/ld-linux-aarch64.so.1"}, want: "linux-arm64"},
-		"alpine on ARM":    {goos: "linux", goarch: "arm64", wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
+		"alpine on ARM":    {goos: "linux", goarch: "arm64", musl: true, wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
+		"alpine, gcompat":  {goos: "linux", goarch: "arm64", musl: true, files: []string{"/lib/ld-linux-aarch64.so.1"}, wantErr: "no build for this platform, Linux without glibc, such as Alpine"},
+		"no loader":        {goos: "linux", goarch: "arm64", wantErr: "no build for this platform, Linux without glibc"},
 		"linux on RISC-V":  {goos: "linux", goarch: "riscv64", wantErr: "no build for this platform, linux/riscv64: install Chromium and set UDONE_BROWSER"},
 		"another platform": {goos: "freebsd", goarch: "amd64", wantErr: "no build for this platform, freebsd/amd64"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := shellPlatform(tt.goos, tt.goarch, func(name string) bool { return slices.Contains(tt.files, name) })
+			got, err := shellPlatform(tt.goos, tt.goarch, tt.musl, func(name string) bool { return slices.Contains(tt.files, name) })
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
@@ -48,6 +53,30 @@ func TestShellPlatform(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// TestLaunch_MissingLibrary has a chrome-headless-shell in the cache that ends
+// as on a system without Chrome's libraries.
+func TestLaunch_MissingLibrary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("it runs a shell script")
+	}
+	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, libc.Musl(libc.Shell), exists)
+	if err != nil {
+		t.Skip(err)
+	}
+	cache := t.TempDir()
+	exe := shell{platform: platform}.executable(filepath.Join(cache, "chrome-headless-shell", shellSHA256[platform]))
+	require.NoError(t, os.MkdirAll(filepath.Dir(exe), 0o755))
+	const said = "error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory"
+	require.NoError(t, os.WriteFile(exe, []byte("#!/bin/sh\necho '"+said+"' >&2\nexit 127\n"), 0o755))
+
+	_, udones := Launch(t.Context(), Options{CacheDir: cache})
+	_, named := Launch(t.Context(), Options{Program: exe})
+
+	assert.ErrorContains(t, udones, said+"\n"+librariesHint)
+	assert.ErrorContains(t, named, said)
+	assert.NotContains(t, named.Error(), librariesHint, "the libraries it needs are its own")
 }
 
 func TestShellSHA256(t *testing.T) {

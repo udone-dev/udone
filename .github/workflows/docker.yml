@@ -18,6 +18,7 @@ on:
       - examples/go-server/**
       - examples/react/**
       - internal/browser/**
+      - internal/libc/**
       - internal/prerender/**
       - internal/tailwind/**
       - web/src/docs/docker/**

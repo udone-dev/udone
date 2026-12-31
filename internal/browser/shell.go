@@ -38,8 +38,8 @@ var shellSHA256 = map[string]string{
 	"win64":       "634e2d077112b1e86f8cdea50aaecd6c47e53c247009fe9c200c54aa281f2ea2",
 }
 
-// linuxLoader is what starts chrome-headless-shell on Linux, by GOARCH: a
-// system that lacks it, as Alpine does, whose C library is musl, cannot run it.
+// linuxLoader is what starts chrome-headless-shell on Linux, by GOARCH. A
+// system of glibc's may lack it too, as NixOS, which keeps it elsewhere.
 var linuxLoader = map[string]string{
 	"amd64": "/lib64/ld-linux-x86-64.so.2",
 	"arm64": "/lib/ld-linux-aarch64.so.1",
@@ -50,10 +50,11 @@ var linuxLoader = map[string]string{
 var ErrNoBuild = errors.New("chrome-headless-shell has no build for this platform")
 
 // shellPlatform is Chrome for Testing's name of the platform that runs on
-// goos and goarch. exists reports whether the system has a file.
-func shellPlatform(goos, goarch string, exists func(string) bool) (string, error) {
+// goos and goarch, whose C library is musl or not. exists reports whether the
+// system has a file.
+func shellPlatform(goos, goarch string, isMusl bool, exists func(string) bool) (string, error) {
 	switch {
-	case goos == "linux" && linuxLoader[goarch] != "" && !exists(linuxLoader[goarch]):
+	case goos == "linux" && linuxLoader[goarch] != "" && (isMusl || !exists(linuxLoader[goarch])):
 		return "", fmt.Errorf("%w, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild)
 	case goos == "linux" && goarch == "amd64":
 		return "linux64", nil
@@ -67,6 +68,21 @@ func shellPlatform(goos, goarch string, exists func(string) bool) (string, error
 		return "win64", nil
 	}
 	return "", fmt.Errorf("%w, %s/%s: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild, goos, goarch)
+}
+
+// librariesHint is what to do when chrome-headless-shell exits saying that the
+// system lacks a library, as bare container images do.
+const librariesHint = "this system lacks libraries that Chrome needs: install them (https://docs.udone.dev/testing#libraries), " +
+	"or install Chromium and set UDONE_BROWSER to its full path"
+
+// startShell starts the chrome-headless-shell at exe, with args besides
+// udone's own.
+func startShell(ctx context.Context, exe string, args []string) (*Browser, error) {
+	b, err := startBrowser(ctx, exe, args)
+	if err != nil && strings.Contains(err.Error(), "error while loading shared libraries") {
+		return nil, fmt.Errorf("%w\n%s", err, librariesHint)
+	}
+	return b, err
 }
 
 // shell is where chrome-headless-shell for platform is fetched from and kept.
