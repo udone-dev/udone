@@ -1,0 +1,41 @@
+{
+  "version": "5",
+  "specifiers": {
+    "npm:@solidjs/web@^2.0.5": "2.0.5_solid-js@2.0.5",
+    "npm:solid-js@^2.0.5": "2.0.5"
+  },
+  "npm": {
+    "@solidjs/signals@2.0.5": {
+      "integrity": "sha512-oiqlo1pQYs6YjXqmdHv7Iw8K8LPUeez0JHrLCViZg7JfPGyF+0yTjPLoI9tsW6GIla6dPwFuVX+1ChSWpuGugQ=="
+    },
+    "@solidjs/web@2.0.5_solid-js@2.0.5": {
+      "integrity": "sha512-Ko6SGud0TeytNFpho1jw4O86cUjZkSUdOqY8OR150LSzqTu8e5CsA1fWZdcSwrH9hmqM3Ky9wRr/E+yG+LiDrg==",
+      "dependencies": [
+        "csstype",
+        "seroval",
+        "seroval-plugins",
+        "solid-js"
+      ]
+    },
+    "csstype@3.2.4": {
+      "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="
+    },
+    "seroval-plugins@1.8.1_seroval@1.8.6": {
+      "integrity": "sha512-4sKSORDRE0pGQdOzaJidLHCHfAR1vQy4LgUe88Q3osb5pF/vbrrTnkSh6cJtjsoAFB6du+OeGzuiFiAz0hgGjg==",
+      "dependencies": [
+        "seroval"
+      ]
+    },
+    "seroval@1.8.6": {
+      "integrity": "sha512-3Eo3cKHwpFN79pdFGzs3mCTJqfxfFRsqEQfv0iSywXP1++re8LCJqMdlmg5NYLQudyRhQwnPCx8guSRCQUci7g=="
+    },
+    "solid-js@2.0.5": {
+      "integrity": "sha512-NCckQA6aM+SJQqRJr8Cnb6l7xqKrwW1srq6Ebz09LH7cOFlj8lUxY9UmrnMjjzlPW2Ylq+hyyp+0f2hHyfN8lA==",
+      "dependencies": [
+        "@solidjs/signals",
+        "seroval",
+        "seroval-plugins"
+      ]
+    }
+  }
+}

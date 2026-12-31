@@ -12,6 +12,9 @@ export default function App() {
         : kind === "shop" ? <ShopPage id={id!} />
         : kind === "price" ? <PricePage id={id!} />
         : kind === "orders" ? <OrderPage id={id!} />
+        : kind === "stock" ? <StockPage id={id!} />
+        : kind === "user" ? <UserPage id={id!} />
+        : kind === "today" ? <TodayPage id={id!} />
         : <BookList />}
     </main>
   );
@@ -35,6 +38,8 @@ function BookPage({ id }: { id: string }) {
   if (book === undefined) return <p>Loading…</p>;
   return (
     <>
+      <title>{book ? `${book.title} | Books` : "Not found"}</title>
+      {book && <meta property="og:title" content={book.title} />}
       <p>{book ? `${book.title}, by ${book.author}` : "There is no such book."}</p>
       <a href="/">All books</a>
     </>
@@ -72,6 +77,36 @@ function OrderPage({ id }: { id: string }) {
   const o = useApi<{ item: string; status: string }>(`/api/orders/${id}`);
   if (!o) return <p>Loading…</p>;
   return <p>{o.item}: {o.status === "paid" ? "Thank you" : `waiting (${o.status})`}</p>;
+}
+
+// Two requests, the URL's own value, null, and a word looked up in a table.
+const roles: Record<string, string> = { admin: "Runs the shop", guest: "Just looking" };
+function UserPage({ id }: { id: string }) {
+  const user = useApi<{ name: string; role: string; bio: string | null }>(`/api/user/${id}`);
+  const loans = useApi<Book[]>(`/api/user/${id}/loans`);
+  if (!user || !loans) return <p>Loading…</p>;
+  return (
+    <section>
+      <h2>{user.name} (@{id})</h2>
+      <p>{roles[user.role] ?? "Member"}</p>
+      {user.bio && <blockquote>{user.bio}</blockquote>}
+      {loans.length > 0 ? <ol>{loans.map((b) => <li key={b.id}>{b.title}</li>)}</ol> : <p>Nothing borrowed</p>}
+    </section>
+  );
+}
+
+// Shows the time.
+function TodayPage({ id }: { id: string }) {
+  const b = useApi<Book>(`/api/today/${id}`);
+  if (!b) return <p>Loading…</p>;
+  return <p>{b.title}, read on {new Date().toISOString().slice(0, 10)}</p>;
+}
+
+// A number only compared, never shown.
+function StockPage({ id }: { id: string }) {
+  const p = useApi<{ name: string; stock: number }>(`/api/stock/${id}`);
+  if (!p) return <p>Loading…</p>;
+  return <p className={p.stock === 0 ? "none" : "some"}>{p.name} {p.stock === 0 ? <i>Sold out</i> : p.stock < 5 ? <b>Only {p.stock} left</b> : <span>In stock</span>}</p>;
 }
 
 function useApi<T>(path: string) {

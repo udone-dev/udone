@@ -1,0 +1,33 @@
+{
+  "lock": "d39f01e5bbe0c334",
+  "plugins": [
+    "preact"
+  ],
+  "imports": {
+    "preact": "preact@11.3.0/dist/preact.mjs",
+    "preact/hooks": "preact@11.3.0/hooks/dist/hooks.mjs",
+    "preact/jsx-dev-runtime": "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs"
+  },
+  "integrity": {
+    "preact@11.3.0/dist/preact.mjs": "sha384-BR1ayKCHSTGFbrRp7qRyBjsqZAsz6wppB9FMEHcmgGJT4Pz78RKhzyT7P4oSn7wZ",
+    "preact@11.3.0/hooks/dist/hooks.mjs": "sha384-BnFSROj4rXCUk4MlT0VC++AxkVC0uU+uskg90zQyY76MDnHkYRBC8816TvP1Rgsl",
+    "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs": "sha384-kB1LDSGfWVSQqaUrVk6p+YcW1hYc4x2CvJNIplkLLqG/lToin1ju7gvbQ3516fQC"
+  },
+  "production": {
+    "imports": {
+      "preact": "preact@11.3.0/dist/preact.mjs",
+      "preact/hooks": "preact@11.3.0/hooks/dist/hooks.mjs",
+      "preact/jsx-runtime": "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs"
+    },
+    "integrity": {
+      "preact@11.3.0/dist/preact.mjs": "sha384-BR1ayKCHSTGFbrRp7qRyBjsqZAsz6wppB9FMEHcmgGJT4Pz78RKhzyT7P4oSn7wZ",
+      "preact@11.3.0/hooks/dist/hooks.mjs": "sha384-BnFSROj4rXCUk4MlT0VC++AxkVC0uU+uskg90zQyY76MDnHkYRBC8816TvP1Rgsl",
+      "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs": "sha384-kB1LDSGfWVSQqaUrVk6p+YcW1hYc4x2CvJNIplkLLqG/lToin1ju7gvbQ3516fQC"
+    },
+    "preload": [
+      "preact@11.3.0/dist/preact.mjs",
+      "preact@11.3.0/hooks/dist/hooks.mjs",
+      "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs"
+    ]
+  }
+}
