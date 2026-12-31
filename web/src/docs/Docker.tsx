@@ -86,8 +86,13 @@ export default function Docker() {
         </li>
         <li>
           <strong>For another CPU</strong>, as an x86 server from an ARM Mac, write{" "}
-          <code>FROM --platform=$BUILDPLATFORM</code> in the stage that builds the site. It then runs
-          on your machine's own CPU, and the files are the same.
+          <code>FROM --platform=$BUILDPLATFORM</code> in a stage that builds only the site. It then
+          runs on your machine's own CPU, and the files are the same. A stage that also builds a
+          server needs more:{" "}
+          <a href="https://github.com/udone-dev/udone/blob/main/examples/go-server/Dockerfile">
+            the example's Dockerfile
+          </a>{" "}
+          has it.
         </li>
       </ul>
 
@@ -117,7 +122,11 @@ export default function Docker() {
           </tr>
         </tbody>
       </table>
-      <p>And the whole image, a Go server with that site in it, built again:</p>
+      <p>
+        And the whole image, a Go server with that site in it, built again. Here each kept its
+        packages in <a href="#faster">a cache mount</a>, npm too; without one, they are downloaded
+        again:
+      </p>
       <table>
         <thead>
           <tr>
