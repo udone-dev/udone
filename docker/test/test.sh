@@ -54,8 +54,20 @@ without_browser() {
 # The image has the name by which the Dockerfiles take it.
 image=$(grep -oh 'ghcr\.io[^ ]*' "$docs"/*.Dockerfile examples/go-server/Dockerfile | sort -u)
 docker build -f docker/Dockerfile -t "$image" "$dist"
-docker run --rm --entrypoint sh "$image" -c 'udone new -template solid /app && udone build /app && test -f /app/dist/index.html' 2>&1 | tee "$work/log"
+# With gcompat, Alpine has glibc's loader, and still cannot start Chrome.
+docker run --rm --entrypoint sh "$image" -c 'apk add --no-cache gcompat && udone new -template solid /app && udone build /app && test -f /app/dist/index.html' 2>&1 | tee "$work/log"
 without_browser "$image"
+
+# Debian lacks libraries of Chrome's: udone says so, and those that the docs
+# name are enough.
+docker run --rm -v "$dist:/dist:ro" -v "$PWD/$docs/libraries.sh:/libraries.sh:ro" debian:stable-slim sh -ec '
+  udone=/dist/udone-linux-$(dpkg --print-architecture)
+  $udone new -template react /app
+  $udone build /app 2>&1 | tee /log
+  grep "this system lacks libraries that Chrome needs" /log
+  sh -e /libraries.sh
+  $udone build /app
+  grep "<h1>" /app/dist/index.html'
 
 cp -r examples/react "$work/web"
 cp docker/test/main.tsx "$work/web/src/main.tsx"
