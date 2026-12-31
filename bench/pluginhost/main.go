@@ -33,7 +33,7 @@ func main() {
 	n := flag.Int("n", 300, "warm transforms of each kind")
 	diff := flag.String("diff", "", "write outputs that differ to this directory")
 	cache := flag.String("cache", defaultCache(), "udone's cache directory")
-	only := flag.String("kinds", "solid,react,react-esbuild,react-swc", "the plugins to measure, by kind")
+	only := flag.String("kinds", "solid,react,react-esbuild,react-swc,react-oxc", "the plugins to measure, by kind")
 	pages := flag.Int("pages", 0, "pages of the host (0: its default)")
 	flag.Parse()
 	ctx := context.Background()
@@ -117,6 +117,9 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string, only []str
 			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true, false},
 		{"react-swc", "internal/pluginhost/testdata/plugins/swc", reactFiles,
 			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true, false},
+		// oxc does not minify: esbuild finishes its output, as it does Babel's.
+		{"react-oxc", "internal/pluginhost/testdata/plugins/oxc", reactFiles,
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", false, false},
 	}
 	for _, k := range kinds {
 		if !slices.Contains(only, k.name) {

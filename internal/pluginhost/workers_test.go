@@ -81,3 +81,31 @@ func TestWorkers_ServeHTTP(t *testing.T) {
 		})
 	}
 }
+
+// oxc's binding, through its napi-rs loader with no workers, strips the
+// types, compiles JSX for React and, in dev, registers the component for
+// Fast Refresh with udone's runtime.
+func TestHost_Transform_Oxc(t *testing.T) {
+	source, err := os.ReadFile("../scaffold/templates/react/src/Counter.tsx")
+	require.NoError(t, err)
+	h := startHost(t, Options{Plugins: []string{"testdata/plugins/oxc"}, Pages: 1})
+	tests := map[string]struct {
+		command  string
+		expected []string
+	}{
+		"dev":   {command: "dev", expected: []string{`from "react/jsx-dev-runtime"`, `globalThis.__udoneRefresh?.(`, `$RefreshReg$(_c, "Counter")`}},
+		"build": {command: "build", expected: []string{`from "react/jsx-runtime"`}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := h.Transform(t.Context(), tt.command, "Counter.tsx", string(source))
+			require.NoError(t, err)
+			for _, s := range tt.expected {
+				assert.Contains(t, got.Code, s)
+			}
+			assert.NotContains(t, got.Code, "type Props")
+		})
+	}
+	_, err = h.Transform(t.Context(), "dev", "Bad.tsx", "const a = <div>;")
+	assert.ErrorContains(t, err, "Bad.tsx: Unexpected token")
+}

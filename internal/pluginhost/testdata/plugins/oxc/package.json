@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "dependencies": {
+    "@oxc-transform/binding-wasm32-wasi": "0.165.1"
+  }
+}
