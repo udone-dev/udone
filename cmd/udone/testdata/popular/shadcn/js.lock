@@ -14,6 +14,7 @@
     "npm:react-router@^8.5.5": "8.5.5",
     "npm:react@^19.3.1": "19.3.1",
     "npm:recharts@3.8.0": "3.8.0",
+    "npm:shadcn@^4.24.1": "4.24.1",
     "npm:tailwindcss@4": "4.3.5",
     "npm:tw-animate-css@^1.5.0": "1.5.0"
   },
@@ -1430,6 +1431,11 @@
     },
     "scheduler@0.28.0": {
       "integrity": "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="
+    },
+    "shadcn@4.24.1": {
+      "integrity": "sha512-5IRU24q2tnvgbdSq8ETiubSkOUci+HmcnRSWrOa1e1pXeiFdSbYbHNMF6/6/lgJeX6EK5matRuWUSv2LwqIFcA==",
+      "bin": true,
+      "sheetsOnly": true
     },
     "tailwindcss@4.3.5": {
       "integrity": "sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ=="

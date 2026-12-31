@@ -148,7 +148,9 @@ export default function FromVite() {
           <strong>
             The <code>@/</code> alias
           </strong>{" "}
-          works with no setup. For other aliases, <code>tidy</code> names each import to change.
+          works with no setup, and is deprecated: write <code>#/</code>, with{" "}
+          <code>"imports": {"{"} "#/*": "./src/*" {"}"}</code> in <code>package.json</code>. For other
+          aliases, <code>tidy</code> names each import to change.
         </li>
         <li>
           <strong>Plugins</strong> move only if udone has <a href="/plugins">one that does the same</a>.

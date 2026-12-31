@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"debug/elf"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -32,6 +31,7 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 
 	"github.com/foalk-inc/udone/internal/files"
+	"github.com/foalk-inc/udone/internal/libc"
 )
 
 // Plugin is the name package.json enables Tailwind by.
@@ -300,7 +300,7 @@ func PinFor(ctx context.Context, releases string, packages []npm.Package, record
 
 // asset is the name of the executable for this system.
 func asset() (string, error) {
-	return assetFor(runtime.GOOS, runtime.GOARCH, musl("/bin/sh"))
+	return assetFor(runtime.GOOS, runtime.GOARCH, libc.Musl())
 }
 
 // assetFor is the name of the executable for goos and goarch, whose C
@@ -328,23 +328,6 @@ func assetFor(goos, goarch string, isMusl bool) (string, error) {
 		arch += "-musl"
 	}
 	return "tailwindcss-" + goos + "-" + arch, nil
-}
-
-// musl reports whether program, one of the system's own, is linked against
-// musl. That the musl loader is installed says less: glibc systems may have it.
-func musl(program string) bool {
-	f, err := elf.Open(program)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = f.Close() }() // not actionable: only read
-	for _, p := range f.Progs {
-		if p.Type == elf.PT_INTERP {
-			loader, err := io.ReadAll(p.Open())
-			return err == nil && bytes.Contains(loader, []byte("musl"))
-		}
-	}
-	return false
 }
 
 // Compiler compiles an app's style sheets.

@@ -69,6 +69,14 @@ summary of group parse
      4.01x faster than parse by regexp
 ok  	src/chat/parse_bench_test.ts	4.112s`;
 
+const coverageOutput = `$ udone test -coverage
+ok  	src/chat/parse_test.ts	0.412s
+ok  	src/ui/dom.test.ts	0.388s
+coverage of lines, in coverage/lcov.info:
+  92.3%	src/chat/parse.ts (24/26)
+  75.0%	src/ui/Message.tsx (12/16)
+  85.7%	total (36/42)`;
+
 const compare = `udone test -bench -count=10 > old.txt
 # change the code
 udone test -bench -count=10 > new.txt
@@ -84,6 +92,13 @@ const workflow = `steps:
 const remote = `chromium --headless --remote-debugging-port=9222 \\
   --autoplay-policy=no-user-gesture-required --lang=en-US
 UDONE_BROWSER=http://127.0.0.1:9222 udone test`;
+
+// CI installs these (docker/test).
+const libraries = import.meta.glob("/src/docs/docker/libraries.sh", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+})["/src/docs/docker/libraries.sh"]!.trim();
 
 export default function Testing() {
   return (
@@ -121,6 +136,25 @@ export default function Testing() {
         open, and waits before they start. Set a breakpoint in your TypeScript, and resume.
       </p>
 
+      <section data-since="0.10.0">
+        <h2>See what the tests run</h2>
+        <p>
+          <code>udone test -coverage</code> also counts the lines of <code>src</code> that the
+          tests run, as V8 counts them, and maps them to your TypeScript. It prints the share of
+          each file's lines that ran, and writes them as lcov to{" "}
+          <code>coverage/lcov.info</code>, which Codecov, Coveralls and editors read:
+        </p>
+        <CodeBlock code={coverageOutput} label="Output" />
+        <p>
+          To write it elsewhere, as CI may want, name the file with{" "}
+          <code>-coverprofile</code>, which implies <code>-coverage</code>.
+        </p>
+        <p>
+          It counts only the files the tests import, not the tests themselves, packages, or code
+          that runs in workers. A line counts as run if any part of it ran.
+        </p>
+      </section>
+
       <h2>Test code that waits</h2>
       <p>
         A test of a five-second timer need not take five seconds. With the{" "}
@@ -157,14 +191,19 @@ export default function Testing() {
       <h2>Using another browser</h2>
       <p>
         udone downloads a Chrome without a window, about 130 MB, the first time. To use a Chromium
-        of your own, start it on the same machine and name its address. On Linux on ARM udone
-        has none to download, so do this:
+        of your own, start it on the same machine and name its address. On Linux on ARM
+        <span data-since="0.10.0">{" "}before udone 0.10.0</span>, udone has none to download, so do this:
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
       <p data-since="0.8.1">
         Or let udone start it: set <code>UDONE_BROWSER</code> to its full path, as{" "}
         <code>/usr/bin/chromium</code>.
       </p>
+      <p id="libraries">
+        A bare Debian or Ubuntu, as in most container images, lacks libraries that Chrome needs.
+        On current ones, install them with:
+      </p>
+      <CodeBlock code={libraries} label="Shell" />
       <p>
         On Linux systems that forbid it, such as Ubuntu 24.04 and most containers, the browser runs
         without its sandbox, and udone says so. It loads only your tests and the packages you have

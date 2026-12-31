@@ -1,15 +1,26 @@
 name: Docker
 
-# Builds the images, the Dockerfiles that the docs show and that of
-# examples/go-server, and checks what they serve (docker/test/test.sh). The release does so too, with its own
-# binaries, before it publishes them.
+# Builds the image, the Dockerfiles that the docs show and that of
+# examples/go-server, and checks what they serve (docker/test/test.sh). The
+# release does so too, with its own binaries, before it publishes the image.
+#
+# Every night too: the images they start from, and the browser, change with no
+# change in udone. That run also finds what a change to udone breaks in a
+# container outside the paths below.
 on:
+  schedule:
+    - cron: "45 18 * * *" # 03:45 in Japan
   workflow_dispatch:
   pull_request:
     paths:
       - .github/workflows/docker.yml
       - docker/**
       - examples/go-server/**
+      - examples/react/**
+      - internal/browser/**
+      - internal/libc/**
+      - internal/prerender/**
+      - internal/tailwind/**
       - web/src/docs/docker/**
 
 permissions:
@@ -30,4 +41,48 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: mkdir "$RUNNER_TEMP/dist" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$RUNNER_TEMP/dist/udone-linux-$(go env GOARCH)" ./cmd/udone
+      # Here, and not in ci.yml, for Linux on ARM. The build only warns if it has
+      # no browser, so the page is looked at.
+      - name: The browser udone downloads renders pages, runs tests and takes shots
+        run: |
+          udone="$RUNNER_TEMP/dist/udone-linux-$(go env GOARCH)" app="$RUNNER_TEMP/app"
+          "$udone" new -template react "$app"
+          "$udone" build "$app"
+          grep '<h1>' "$app/dist/index.html"
+          echo 'import { test } from "udone:test"; test("has a page", () => { document.body.append("text"); });' > "$app/src/page_test.ts"
+          "$udone" test "$app" | tee /dev/stderr | grep '^ok.*page_test.ts'
+          (cd "$app" && "$udone" shot -o "$RUNNER_TEMP/home.png" /)
+          file "$RUNNER_TEMP/home.png" | grep 'PNG image data'
       - run: bash docker/test/test.sh "$RUNNER_TEMP/dist"
+
+  # As a reader builds them: with the published image, and for the other CPU,
+  # whose programs the runner cannot run. A builder in a container sees no
+  # image of this machine, so it takes the published one, which has both CPUs.
+  published:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            for: arm64
+            machine: AArch64
+          - os: ubuntu-24.04-arm
+            for: amd64
+            machine: X86-64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PLATFORM: linux/${{ matrix.for }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker buildx create --use --driver docker-container
+      - name: examples/go-server, with prerendered pages in the server
+        run: |
+          docker buildx build --platform "$PLATFORM" -o "$RUNNER_TEMP/image" examples/go-server
+          readelf -h "$RUNNER_TEMP/image/server" | grep "Machine:.*$MACHINE"
+          grep -q '<h1>Books</h1>' "$RUNNER_TEMP/image/server"
+      - name: The Dockerfile of the docs, around the same page
+        run: |
+          cp web/src/docs/docker/nginx.conf examples/go-server/web/
+          docker buildx build --platform "$PLATFORM" -f web/src/docs/docker/web.Dockerfile examples/go-server/web

@@ -31,28 +31,35 @@ const (
 // shellSHA256 is the SHA-256 of chrome-headless-shell-<platform>.zip, by
 // Chrome for Testing's name of the platform.
 var shellSHA256 = map[string]string{
-	"linux64":   "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693",
-	"mac-arm64": "ecc6d4de24a3b0319fd1c6b7c284d05c6798ce4649c4b74a7d657fd6ad1b4c3b",
-	"mac-x64":   "a4d6ed656087e7465f2a72a59878680497b3b1771c38fa10292b576bd0bc6566",
-	"win64":     "634e2d077112b1e86f8cdea50aaecd6c47e53c247009fe9c200c54aa281f2ea2",
+	"linux-arm64": "d5ab64c278bdc6902aa45101a5b35901436e6f1334c4792a5272a1f1976f1359",
+	"linux64":     "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693",
+	"mac-arm64":   "ecc6d4de24a3b0319fd1c6b7c284d05c6798ce4649c4b74a7d657fd6ad1b4c3b",
+	"mac-x64":     "a4d6ed656087e7465f2a72a59878680497b3b1771c38fa10292b576bd0bc6566",
+	"win64":       "634e2d077112b1e86f8cdea50aaecd6c47e53c247009fe9c200c54aa281f2ea2",
 }
 
-// linuxLoader is what starts chrome-headless-shell on Linux: a system that
-// lacks it, as Alpine does, whose C library is musl, cannot run it.
-const linuxLoader = "/lib64/ld-linux-x86-64.so.2"
+// linuxLoader is what starts chrome-headless-shell on Linux, by GOARCH. A
+// system of glibc's may lack it too, as NixOS, which keeps it elsewhere.
+var linuxLoader = map[string]string{
+	"amd64": "/lib64/ld-linux-x86-64.so.2",
+	"arm64": "/lib/ld-linux-aarch64.so.1",
+}
 
 // ErrNoBuild is the error of Launch on a platform chrome-headless-shell has
 // no build for.
 var ErrNoBuild = errors.New("chrome-headless-shell has no build for this platform")
 
 // shellPlatform is Chrome for Testing's name of the platform that runs on
-// goos and goarch. exists reports whether the system has a file.
-func shellPlatform(goos, goarch string, exists func(string) bool) (string, error) {
+// goos and goarch, whose C library is musl or not. exists reports whether the
+// system has a file.
+func shellPlatform(goos, goarch string, isMusl bool, exists func(string) bool) (string, error) {
 	switch {
-	case goos == "linux" && goarch == "amd64" && !exists(linuxLoader):
+	case goos == "linux" && linuxLoader[goarch] != "" && (isMusl || !exists(linuxLoader[goarch])):
 		return "", fmt.Errorf("%w, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild)
 	case goos == "linux" && goarch == "amd64":
 		return "linux64", nil
+	case goos == "linux" && goarch == "arm64":
+		return "linux-arm64", nil
 	case goos == "darwin" && goarch == "arm64":
 		return "mac-arm64", nil
 	case goos == "darwin" && goarch == "amd64":
@@ -61,6 +68,21 @@ func shellPlatform(goos, goarch string, exists func(string) bool) (string, error
 		return "win64", nil
 	}
 	return "", fmt.Errorf("%w, %s/%s: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild, goos, goarch)
+}
+
+// librariesHint is what to do when chrome-headless-shell exits saying that the
+// system lacks a library, as bare container images do.
+const librariesHint = "this system lacks libraries that Chrome needs: install them (https://docs.udone.dev/testing#libraries), " +
+	"or install Chromium and set UDONE_BROWSER to its full path"
+
+// startShell starts the chrome-headless-shell at exe, with args besides
+// udone's own.
+func startShell(ctx context.Context, exe string, args []string) (*Browser, error) {
+	b, err := startBrowser(ctx, exe, args)
+	if err != nil && strings.Contains(err.Error(), "error while loading shared libraries") {
+		return nil, fmt.Errorf("%w\n%s", err, librariesHint)
+	}
+	return b, err
 }
 
 // shell is where chrome-headless-shell for platform is fetched from and kept.

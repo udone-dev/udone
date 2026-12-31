@@ -46,8 +46,38 @@ type script struct {
 
 // mapped is where a script's code comes from.
 type mapped struct {
+	code   string // as the page got it
 	m      srcmap.Map
 	before int // the bytes, all ASCII, that its first line has before what m maps
+}
+
+// line is the line of the app file at name that line and column of the
+// code, counted from 1, come from, counted so too. It reports false if the
+// map does not say, or says another file.
+func (m *mapped) line(name string, line, column int) (int, bool) {
+	if line == 1 {
+		column -= m.before
+	}
+	source, fromLine, _, ok := m.m.Source(line, column)
+	return fromLine, ok && path.Base(source) == path.Base(name)
+}
+
+// Script is the code of the module of the app the page got at name, asked
+// for with query, and where its places come from: line gives, for a line
+// and column of the code, counted from 1 in UTF-16 units, the line of the
+// app file at name that they come from, or false. It reports false for
+// what is no such script, and for one made from what the file no longer
+// holds.
+func (s *Sources) Script(ctx context.Context, name, query string) (code string, line func(line, column int) (int, bool), ok bool) {
+	server := s.server.Load()
+	if server == nil {
+		return "", nil, false
+	}
+	made, ok := server.mappedScript(ctx, name, query)
+	if !ok {
+		return "", nil, false
+	}
+	return made.code, func(l, c int) (int, bool) { return made.line(name, l, c) }, true
 }
 
 // scriptKey is the key of the module at name, asked for with query.
@@ -82,25 +112,36 @@ func (s *server) stack(ctx context.Context, origin, text string) string {
 // script served at it with query. It reports false for what is no such
 // script, and for one made from what the file no longer holds.
 func (s *server) sourceOf(ctx context.Context, name, query string, line, column int) (fromLine, fromColumn int, ok bool) {
-	v, ok := s.scripts.Load(scriptKey(name, query))
+	made, ok := s.mappedScript(ctx, name, query)
 	if !ok {
 		return 0, 0, false
-	}
-	served := v.(*script) // not actionable: source stores only *script
-	made := served.mapped.Load()
-	if made == nil {
-		var err error
-		if made, err = s.mapScript(ctx, name, query, served.sum); err != nil {
-			s.log.Debug("no source map", "file", name, "err", err) // not actionable: the place stays as it came
-			return 0, 0, false
-		}
-		served.mapped.Store(made)
 	}
 	if line == 1 {
 		column -= made.before
 	}
 	source, fromLine, fromColumn, ok := made.m.Source(line, column)
 	return fromLine, fromColumn, ok && path.Base(source) == path.Base(name)
+}
+
+// mappedScript is where the script served at name with query comes from,
+// made once. It reports false for what is no such script, and for one made
+// from what the file no longer holds.
+func (s *server) mappedScript(ctx context.Context, name, query string) (*mapped, bool) {
+	v, ok := s.scripts.Load(scriptKey(name, query))
+	if !ok {
+		return nil, false
+	}
+	served := v.(*script) // not actionable: source stores only *script
+	made := served.mapped.Load()
+	if made == nil {
+		var err error
+		if made, err = s.mapScript(ctx, name, query, served.sum); err != nil {
+			s.log.Debug("no source map", "file", name, "err", err) // not actionable: the caller goes without
+			return nil, false
+		}
+		served.mapped.Store(made)
+	}
+	return made, true
 }
 
 // mapScript makes the module at name again, as source does, with its map,
@@ -139,5 +180,5 @@ func (s *server) mapScript(ctx context.Context, name, query string, sum [sha256.
 	if sha256.Sum256([]byte(code)) != sum {
 		return nil, errors.New("the file has changed since")
 	}
-	return &mapped{m: m, before: len(before)}, nil
+	return &mapped{code: code, m: m, before: len(before)}, nil
 }

@@ -454,6 +454,40 @@ func buildError(appDir, dir string, msg api.Message) error {
 	return failed
 }
 
+// unresolved matches what esbuild says of an import it cannot resolve, with
+// the specifier.
+var unresolved = regexp.MustCompile(`^Could not resolve "([^"]+)"`)
+
+// withInstallScript adds to err, made of msg, an error of a walk whose
+// packages are in pkgDir, that the package a file could not be resolved in
+// makes files with an install script, when it does: the file may be one of
+// them. The package is the one a bare specifier names, or the importer's.
+func withInstallScript(err error, msg api.Message, pkgDir string, packages []npm.Package) error {
+	m := unresolved.FindStringSubmatch(msg.Text)
+	if m == nil {
+		return err
+	}
+	name := ""
+	switch specifier := m[1]; {
+	case !strings.HasPrefix(specifier, ".") && !strings.HasPrefix(specifier, "/"):
+		name = packageOf(specifier, packages)
+	case msg.Location != nil:
+		file := msg.Location.File
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(pkgDir, filepath.FromSlash(file))
+		}
+		if rel, relErr := filepath.Rel(pkgDir, file); relErr == nil && filepath.IsLocal(rel) {
+			name = packageOf(filepath.ToSlash(rel), packages)
+		}
+	}
+	for _, p := range packages {
+		if p.Name == name && p.Scripts {
+			return fmt.Errorf("%w\n%s makes files with an install script, which udone does not run", err, name)
+		}
+	}
+	return err
+}
+
 // LineIs reports whether text is the line of source at line, counted from 1:
 // whether a place in what esbuild read is one in source, not in what a
 // compiler made of it.
@@ -612,7 +646,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}}},
 	})
 	if len(result.Errors) > 0 {
-		return nil, buildError(appDir, pkgDir, result.Errors[0])
+		return nil, withInstallScript(buildError(appDir, pkgDir, result.Errors[0]), result.Errors[0], pkgDir, packages)
 	}
 	// An import map is for the whole page: a package that imports a barrel
 	// would get the wrapper too, without the names it needs. Walk again with
@@ -880,7 +914,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				// A style sheet of a package, which the import map sends to
 				// a module that adds it to the page.
 				if strings.HasSuffix(imp.Path, ".module.css") {
-					return nil, fmt.Errorf("%s imports %q: CSS modules are not supported", importer, imp.Original)
+					return nil, fmt.Errorf("%s imports %q, a CSS module of a package, which udone does not load: udone compiles only the CSS modules of the app, below src", importer, imp.Original)
 				}
 				target, err := versioned(imp.Path)
 				if err != nil {
@@ -1183,8 +1217,10 @@ func WalkApp(ctx context.Context, c compiler, resolver *compat.Resolver, entries
 					}
 					return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
 				}
-				if strings.HasPrefix(args.Path, "node:") {
-					return api.OnResolveResult{}, fmt.Errorf("imports %q, a module of Node.js, which a browser does not have: remove the import, or do its work on a server", args.Path)
+				// No package's name has a colon, as node:fs and npm:x do, and
+				// a URL with a host was let through above.
+				if strings.Contains(args.Path, ":") && !filepath.IsAbs(args.Path) {
+					return api.OnResolveResult{}, fmt.Errorf("imports %q, which udone cannot resolve", args.Path)
 				}
 				if strings.HasPrefix(args.Path, "#/") {
 					return api.OnResolveResult{}, fmt.Errorf(`imports %q, which names no file: write its extension, and have "imports" in package.json map it, as "#/*": "./src/*"`, args.Path)

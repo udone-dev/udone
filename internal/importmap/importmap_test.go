@@ -1333,7 +1333,7 @@ func TestWalkApp_NoSuchFile(t *testing.T) {
 		want      string
 	}{
 		"relative":             {specifier: "./utli.ts", manifest: imports, want: `src/main.ts:2: Could not resolve "./utli.ts"`},
-		"of Node.js":           {specifier: "node:fs", manifest: imports, want: `src/main.ts:2: imports "node:fs", a module of Node.js, which a browser does not have`},
+		"with a colon":         {specifier: "node:fs", manifest: imports, want: `src/main.ts:2: imports "node:fs", which udone cannot resolve`},
 		"a Sass sheet":         {specifier: "./a.scss", manifest: imports, want: `src/main.ts:2: imports "./a.scss", but udone does not compile .scss files: write it as .css`},
 		"a Vue component":      {specifier: "./a.vue", manifest: imports, want: `src/main.ts:2: imports "./a.vue", but udone does not compile .vue files`},
 		"by @/":                {specifier: "@/utli", manifest: imports, want: `src/main.ts:2: imports "@/utli", which is not a file of the app`},

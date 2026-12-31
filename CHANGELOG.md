@@ -10,6 +10,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `udone stats` prints the usage statistics udone counts on this machine, a month at a time: its version, the operating system and architecture, and how many times each command succeeded or failed, nothing about the app. Nothing is sent until you agree: once a month, after a command run in a terminal (never in CI), udone shows last month's totals and asks whether to send them, with yes, always, no or never. `udone stats on`, `off` and `ask` set it; `off` counts nothing and deletes what was counted.
+- On Linux on ARM, udone downloads its own browser, as elsewhere: `build` prerenders, and `test` and `shot` run, with no Chromium to install. Alpine still needs one, named by `UDONE_BROWSER`.
+- When udone's browser cannot start for want of the system's libraries, as in a bare Debian or Ubuntu image, the error says so and what to do.
+- `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`, or to the file `-coverprofile` names.
+
+### Changed
+
+- The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
+- A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
+- An import with a colon in it that is no URL, such as `node:fs` or `virtual:pwa-register`, stops with `imports "node:fs", which udone cannot resolve`, as any import udone cannot resolve does; before, only `node:` had an error of its own, and the rest were taken for packages. (#681).
+- When a file of a package cannot be resolved and the package has an install script, the error says that the package makes files with an install script, which udone does not run (#681).
+- An unknown name in `udone.plugins` now says that udone runs only its own plugins, and lists them; two runtime plugins say to keep the one the app's JSX is written for (#681).
+
+### Deprecated
+
+- `@/` for the app's own files. Write `#/`, with `"imports": { "#/*": "./src/*" }` in `package.json`, as `udone new` does. `@/` keeps working, and nothing warns (#431).
+
+### Removed
+
+- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, copy udone from the image without a browser into a stage that has a Chromium, such as Debian with `chromium-headless-shell` installed, and set `UDONE_BROWSER` to its full path. See [Docker](https://docs.udone.dev/deploying#docker).
+
+### Fixed
+
+- `udone tidy` resolves an app that shadcn/ui sets up, with `@import "shadcn/tailwind.css";` in its style sheet: a package that only style sheets under `src` `@import`, and no module there mentions, is locked for its sheets, without its dependencies, which the page never loads. Those of shadcn, its command-line tool's, asked for several versions of eight packages, and `tidy` stopped on them. `js.lock` marks such a package `"sheetsOnly": true`; once a module imports it, `tidy` resolves its dependencies as before, and `dev` and `build` say to run it (#655).
 
 ## [v0.9.0] - 2026-12-28
 

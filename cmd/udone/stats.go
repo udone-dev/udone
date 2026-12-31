@@ -20,7 +20,6 @@ import (
 )
 
 // statsURL is where udone sends a month's totals, once the user agrees.
-// The receiver is not live yet.
 const statsURL = "https://udone.dev/stats"
 
 // statsTimeout bounds a send: udone has finished its command and only waits

@@ -2,49 +2,83 @@ import { For, Show } from "solid-js";
 
 const repo = "https://github.com/udone-dev/udone";
 
-interface NotHandled {
-  readonly name: string;
+interface Rule {
+  readonly rule: string;
   readonly body: string;
   readonly link?: { readonly href: string; readonly label: string };
 }
 
-const notHandled: readonly NotHandled[] = [
+// Each rule is one a user can check against their app, and each error that
+// tidy, dev, build or test stops with on something in the app comes from one.
+const rules: readonly Rule[] = [
   {
-    name: "Install scripts",
+    rule: "A package's install script does not run.",
     body:
-      "A package that has to build itself when it is installed does not work. This keeps package code off your machine.",
+      "A package that has to build itself when it is installed does not work. udone uses it as it was published, which keeps package code off your machine. js.lock marks such a package with scripts.",
   },
   {
-    name: "Third-party build plugins",
-    body: "Vite plugins included. udone has its own for React, Solid, Preact, Hono and Tailwind CSS.",
+    rule: "udone runs no build plugin but its own.",
+    body:
+      "Vite plugins included. udone has its own for React, Solid, Preact, Hono and Tailwind CSS, in udone.plugins in package.json, and an import of a Vite package stops tidy.",
   },
-  { name: "Node's built-in modules", body: "Your app runs in the browser, which has none of them." },
   {
-    name: "Server Components and Server Functions",
+    rule: "An import names a package, or a file of the app.",
+    body:
+      "udone cannot resolve any other import, such as node:fs, and it stops tidy. Your app runs in the browser, which has no module of Node.js: remove such an import, or do that work on a server.",
+  },
+  {
+    rule: "An app has no Server Components or Server Functions.",
     body: "Your app runs in the browser, and talks to your server through an API.",
     link: { href: `${repo}/discussions/36`, label: "Why" },
   },
   {
-    name: "Server-side rendering",
+    rule: "Pages are not rendered on the server.",
     body:
       "Pages are written once, when you build, and not for each visitor. Your server can be in any language.",
     link: { href: `${repo}/discussions/248`, label: "Why" },
   },
   {
-    name: "Some uses of CSS",
-    body:
-      "In CSS modules, Tailwind and composes from another file. Also packages whose code imports its own style sheet.",
-  },
-  {
-    name: "Lint rules a linter already has",
+    rule: "udone check has no lint rules a linter already has.",
     body:
       "udone check reports type errors and what only udone can see, such as web features beyond your Baseline. For rules such as accessibility, run Biome beside udone: it needs no Node.js either.",
     link: { href: `${repo}/issues/561`, label: "Why" },
   },
   {
-    name: "Two versions of one package",
-    body: "An app has one version of each package, for now.",
+    rule: "An app has one version of each package.",
+    body:
+      "For now. When no version satisfies all that ask for a package, tidy stops and says who asks for what.",
     link: { href: `${repo}/issues/23`, label: "Issue" },
+  },
+  {
+    rule: "An app uses one runtime framework.",
+    body:
+      "udone.plugins names one of react, preact, solid or hono, and the app's JSX compiles for it. Naming two stops udone, and so does importing another of them; with preact-compat, imports of React go to Preact.",
+  },
+  {
+    rule: "A package's code is read as a browser reads it.",
+    body:
+      "What only bundlers make of a package stops tidy: code that imports a style sheet, image or JSON file, a CSS module, a style sheet that @imports another package's, and a module its browser field maps to false.",
+  },
+  {
+    rule: "A CSS module is plain CSS.",
+    body:
+      "It does not use Tailwind, and composes only from classes of its own file. Use Tailwind in a plain style sheet.",
+  },
+  {
+    rule: "What the page loads is below src.",
+    body:
+      'An import of a file outside src, or of a test, stops. Import the app\'s own files as "#/...", with "imports": { "#/*": "./src/*" } in package.json; relative imports work too, and so does @/, which is deprecated. ~/ stops tidy.',
+    link: { href: `${repo}/discussions/431`, label: "Why" },
+  },
+  {
+    rule: "udone compiles TypeScript, JSX and CSS.",
+    body: "An import of a .scss or .less file stops. Compile it with its own tool first, and import what it makes.",
+  },
+  {
+    rule: "package.json names a package by an npm range, jsr:, file: or a git host.",
+    body:
+      "udone reads no workspace ranges and no npm aliases but those of JSR packages. A local package, file:, is in dependencies, beside the app, and holds modules and style sheets: an image or CSS module in it stops, for now.",
+    link: { href: `${repo}/issues/251`, label: "Issue" },
   },
 ];
 
@@ -57,13 +91,35 @@ export default function Scope() {
         the test runner, the formatter and the bundler.
       </p>
 
-      <h2>Check whether your app fits</h2>
-      <p>If you depend on one of these, udone is not for you yet:</p>
+      <h2>What udone does not do, and why</h2>
+      <p>
+        From your app's source you can tell what udone will do with it. udone resolves what the
+        modules below <code>src</code> import, and nothing else:
+      </p>
+      <ul>
+        <li>
+          The modules below <code>src</code>, what they import, and what that imports in turn, are
+          resolved, whether or not a page loads them.
+        </li>
+        <li data-since="0.10.0">
+          A package that only a style sheet <code>@import</code>s has its style sheets fetched, and
+          those they <code>@import</code>, but not its JavaScript dependencies.
+        </li>
+        <li>
+          A package in <code>devDependencies</code> that nothing in <code>src</code> mentions, such as
+          a linter, is left alone.
+        </li>
+      </ul>
+      <p>
+        These are the rules beyond it. If your app needs what one of them rules out, udone is not for
+        you yet. When udone stops on something in your app, the error names the rule and says what to
+        do:
+      </p>
       <dl class="def-list">
-        <For each={notHandled}>
+        <For each={rules}>
           {(item) => (
             <>
-              <dt>{item.name}</dt>
+              <dt>{item.rule}</dt>
               <dd>
                 {item.body}{" "}
                 <Show when={item.link}>
@@ -74,6 +130,10 @@ export default function Scope() {
           )}
         </For>
       </dl>
+      <p>
+        An error that comes from none of these rules is a bug in udone, or a rule we have yet to
+        write: <a href={`${repo}/issues`}>tell us</a>.
+      </p>
 
       <h2>What works with no setup</h2>
       <ul>

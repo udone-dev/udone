@@ -112,6 +112,10 @@ const (
 	asOptional             // of optionalDependencies
 	asPeer                 // of peerDependencies: resolved like a dependency
 	asOptionalPeer         // only of a package that something else asks for
+	// asSheets is package.json's for a package that only style sheets
+	// @import: its dependencies are left out, unless another package depends
+	// on it too.
+	asSheets
 )
 
 func (a wanted) peer() bool { return a.kind == asPeer || a.kind == asOptionalPeer }
@@ -228,6 +232,9 @@ type choice struct {
 	edges   []edge
 	// refused are asks the version does not satisfy.
 	refused []wanted
+	// sheetsOnly is that only asSheets asks for it: its edges are not
+	// followed.
+	sheetsOnly bool
 }
 
 // maxWalks bounds the walks. Each takes the versions the last one's ranges
@@ -388,6 +395,9 @@ func (r *resolving) walk(ctx context.Context, roots []wanted, asked map[string][
 				continue
 			}
 			chosen[name] = c
+			if c.sheetsOnly {
+				continue
+			}
 			for _, e := range c.edges {
 				if e.ask.kind == asOptionalPeer {
 					optionalPeers = append(optionalPeers, e.ask)
@@ -473,6 +483,7 @@ func (r *resolving) choose(name string, asks []wanted) (*choice, error) {
 		return nil, r.unmatched(name, d, needed[0])
 	}
 	c := &choice{version: version, info: d.Versions[version]}
+	c.sheetsOnly = !slices.ContainsFunc(asks, func(a wanted) bool { return a.kind != asSheets })
 	for _, a := range asks {
 		// Of the asks best took a version for, it may be one before a tag's that
 		// is too new, which is no conflict.
@@ -677,6 +688,7 @@ func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries R
 			Deprecated: len(c.info.Deprecated) > 0 && !slices.Contains([]string{"false", "null", `""`}, string(c.info.Deprecated)),
 			Bin:        len(c.info.Bin) > 0 && string(c.info.Bin) != "null",
 			Scripts:    c.info.HasInstallScript,
+			SheetsOnly: c.sheetsOnly && len(c.edges) > 0,
 		}
 		for _, script := range []string{"preinstall", "install", "postinstall"} {
 			p.Scripts = p.Scripts || c.info.Scripts[script] != ""
@@ -688,6 +700,9 @@ func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries R
 			p.Tarball = &c.info.Dist.Tarball // that of npm's follows from the name and version
 		}
 		for _, e := range c.edges {
+			if c.sheetsOnly {
+				break
+			}
 			target := chosen[e.ask.name]
 			if target == nil {
 				continue // left out, or an optional peer that nothing brings
@@ -706,7 +721,7 @@ func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries R
 			}
 		}
 		file.NPM[id] = p
-		pkg := Package{ID: id, Name: name, Version: c.version}
+		pkg := Package{ID: id, Name: name, Version: c.version, Scripts: p.Scripts}
 		pkg.Dist.Tarball, pkg.Dist.Integrity = c.info.Dist.Tarball, c.info.Dist.Integrity
 		packages = append(packages, pkg)
 	}
@@ -807,15 +822,20 @@ func (c *Client) resolveNew(ctx context.Context, reqs []string, lock []byte) ([]
 	return r.lock(roots, chosen, c.registries)
 }
 
-// rootsOf reads the requirements of package.json, "name@range" each.
+// rootsOf reads the requirements of package.json, "name@range" each, or
+// "sheets:name@range" for a package that only style sheets @import.
 func rootsOf(reqs []string) ([]wanted, error) {
 	var roots []wanted
 	for _, req := range reqs {
+		kind := asDependency
+		if rest, ok := strings.CutPrefix(req, sheetsPrefix); ok {
+			req, kind = rest, asSheets
+		}
 		name, text, ok := splitNameAt(req)
 		if !ok {
 			return nil, fmt.Errorf("%s: expected name@range", req)
 		}
-		roots = append(roots, newAsk(name, text, byManifest, asDependency))
+		roots = append(roots, newAsk(name, text, byManifest, kind))
 	}
 	return roots, nil
 }

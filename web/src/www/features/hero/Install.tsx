@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
-import CopyButton from "@/www/components/CopyButton.tsx";
-import Tabs from "@/www/components/Tabs.tsx";
+import CopyButton from "#/www/components/CopyButton.tsx";
+import Tabs from "#/www/components/Tabs.tsx";
 
 type Way = { name: string; prompt: string; command: string };
 

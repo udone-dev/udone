@@ -40,6 +40,10 @@ type Manifest struct {
 		// prerenders every app, whatever it says.
 		Prerender json.RawMessage `json:"prerender"`
 	} `json:"udone"`
+
+	// sheetsOnly are the packages, as ForSheets names them, that Reqs asks
+	// for without their dependencies.
+	sheetsOnly []string
 }
 
 // ParseManifest reads package.json content. It accepts any npm alias in
@@ -217,7 +221,8 @@ func (m Manifest) JSR() map[string]string {
 // Reqs lists every dependency of a registry as "name@range", sorted, but for
 // Vite's (see ViteTools) and a local package, which a file: range names, and
 // which no registry has. A JSR package is named as npm.jsr.io publishes it,
-// however it is declared.
+// however it is declared. One of ForSheets is asked for as
+// "sheets:name@range": its own files, without its dependencies.
 func (m Manifest) Reqs() []string {
 	merged := map[string]string{}
 	for name, version := range m.DevDependencies {
@@ -238,14 +243,32 @@ func (m Manifest) Reqs() []string {
 		return nil
 	}
 	reqs := make([]string, 0, len(merged))
-	for name, version := range merged {
+	for declared, version := range merged {
+		name := declared
 		if jsr, ok := jsrRange(version); ok {
 			name, version = jsrName(name), jsr
 		}
-		reqs = append(reqs, name+"@"+version)
+		req := name + "@" + version
+		if slices.Contains(m.sheetsOnly, declared) && !strings.HasPrefix(version, "git:") {
+			req = sheetsPrefix + req
+		}
+		reqs = append(reqs, req)
 	}
 	slices.Sort(reqs)
 	return reqs
+}
+
+// sheetsPrefix starts a requirement of Reqs for a package that only style
+// sheets @import: the page loads its sheets, and none of its modules, so its
+// dependencies are not resolved.
+const sheetsPrefix = "sheets:"
+
+// ForSheets returns m with the packages names, as package.json declares them,
+// asked for by Reqs without their dependencies, as only style sheets @import
+// them. A package that another one depends on still gets them.
+func (m Manifest) ForSheets(names []string) Manifest {
+	m.sheetsOnly = names
+	return m
 }
 
 // CheckJSRNames returns an error when a name the app imports a JSR package

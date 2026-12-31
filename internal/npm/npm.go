@@ -85,6 +85,9 @@ type Package struct {
 		Integrity string `json:"integrity"`
 	} `json:"dist"`
 	Git *GitDist `json:"git,omitempty"`
+	// Scripts is that the package has an install script, which udone does
+	// not run, as js.lock marks it.
+	Scripts bool `json:"scripts,omitempty"`
 }
 
 // Client talks to the registries.
