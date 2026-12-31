@@ -1,0 +1,18 @@
+# After a release of udone, moves the Dockerfiles of the docs and of
+# examples/go-server to its image, in one pull request. The sites are not
+# published until it is merged (sites.yml).
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories:
+      - /examples/go-server
+      - /web/src/docs/docker
+    schedule:
+      interval: daily
+    allow:
+      - dependency-name: udone-dev/udone
+    groups:
+      udone:
+        patterns: ["*"]
+    cooldown:
+      exclude: [udone-dev/udone] # or it waits three days after a release
