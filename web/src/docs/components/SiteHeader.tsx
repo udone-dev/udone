@@ -1,4 +1,4 @@
-import logo from "@/brand/logo.svg";
+import logo from "#/brand/logo.svg";
 
 export default function SiteHeader() {
   return (
