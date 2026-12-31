@@ -1,0 +1,19 @@
+name: Docker bench
+on: { push: { branches: [docker-front-page-bench] } }
+permissions: { contents: read }
+jobs:
+  bench:
+    strategy: { matrix: { replica: [1, 2, 3] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: |
+          mkdir "$RUNNER_TEMP/dist"
+          curl -fsSL -o "$RUNNER_TEMP/dist/udone-linux-amd64" https://github.com/udone-dev/udone/releases/download/v0.9.0/udone-linux-amd64
+          chmod +x "$RUNNER_TEMP/dist/udone-linux-amd64"
+          bash bench/docker/bench.sh "$RUNNER_TEMP/dist" 5 "$RUNNER_TEMP/docker.json"
+          echo "REPORT $(jq -c .tools "$RUNNER_TEMP/docker.json")"
+          echo "SAMPLES"; cat /tmp/tmp.*/samples 2>/dev/null || true
