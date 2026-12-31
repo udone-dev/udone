@@ -880,7 +880,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				// A style sheet of a package, which the import map sends to
 				// a module that adds it to the page.
 				if strings.HasSuffix(imp.Path, ".module.css") {
-					return nil, fmt.Errorf("%s imports %q: CSS modules are not supported", importer, imp.Original)
+					return nil, fmt.Errorf("%s imports %q, a CSS module of a package, which udone does not load: udone compiles only the CSS modules of the app, below src", importer, imp.Original)
 				}
 				target, err := versioned(imp.Path)
 				if err != nil {

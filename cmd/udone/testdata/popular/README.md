@@ -19,8 +19,7 @@ are gone from `package.json`, `udone` is there, and `index.html` has
 Some things differ because udone cannot do them yet. Put them back when it can:
 
 - `tanstack-router` holds `@tanstack/react-query-devtools` at 5.102 (#23).
-- `shadcn` does not import `shadcn/tailwind.css` (#655), and has Radix, not Base
-  UI, beside recharts (#23).
+- `shadcn` has Radix, not Base UI, beside recharts (#23).
 
 To move an app to newer packages, run `go run ./cmd/udone tidy -u` on it, and
 delete the `js.importmap.json` it writes: the test makes that.

@@ -904,7 +904,7 @@ func (c *copier) compiledSheet(name string, content []byte) ([]byte, error) {
 	switch {
 	case compat.IsCSSModule(name):
 		if usesTailwind {
-			return nil, fmt.Errorf("%s: a CSS module that uses Tailwind is not supported", name)
+			return nil, fmt.Errorf("%s: a CSS module that uses Tailwind is not supported: use Tailwind in a plain style sheet, and keep CSS modules to plain CSS", name)
 		}
 		css, _, err := compat.CSSModule(c.appDir, name, true)
 		if err != nil {

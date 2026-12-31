@@ -51,7 +51,7 @@ func CSSModule(appDir, rel string, minify bool) (css, classes string, err error)
 				case args.Kind == api.ResolveJSImportStatement && args.Path == cssModuleNamespace:
 					return api.OnResolveResult{Path: name, Namespace: cssModuleNamespace}, nil
 				case args.Kind == api.ResolveCSSComposesFrom:
-					return api.OnResolveResult{}, errors.New("composes from another file is not supported")
+					return api.OnResolveResult{}, errors.New("composes from another file is not supported: compose from a class of the same CSS module, or write the class there")
 				}
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
 			})

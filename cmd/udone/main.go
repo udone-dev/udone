@@ -855,7 +855,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	} else if leftOut, err = tidy.Unused(appDir, declared, tools); err != nil {
 		return err
 	}
-	declared = declared.Without(leftOut)
+	// What only style sheets @import is resolved without its dependencies.
+	sheetsOnly, err := tidy.SheetsOnly(appDir, declared)
+	if err != nil {
+		return err
+	}
+	declared = declared.Without(leftOut).ForSheets(sheetsOnly)
 	if err := declared.CheckAliases(); err != nil {
 		return err
 	}
