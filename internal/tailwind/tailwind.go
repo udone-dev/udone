@@ -300,7 +300,7 @@ func PinFor(ctx context.Context, releases string, packages []npm.Package, record
 
 // asset is the name of the executable for this system.
 func asset() (string, error) {
-	return assetFor(runtime.GOOS, runtime.GOARCH, libc.Musl(libc.Shell))
+	return assetFor(runtime.GOOS, runtime.GOARCH, libc.Musl())
 }
 
 // assetFor is the name of the executable for goos and goarch, whose C

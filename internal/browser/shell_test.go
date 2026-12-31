@@ -61,7 +61,7 @@ func TestLaunch_MissingLibrary(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("it runs a shell script")
 	}
-	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, libc.Musl(libc.Shell), exists)
+	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, libc.Musl(), exists)
 	if err != nil {
 		t.Skip(err)
 	}

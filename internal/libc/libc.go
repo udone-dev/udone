@@ -9,13 +9,13 @@ import (
 	"io"
 )
 
-// Shell is the program of the system's own to ask Musl about.
-const Shell = "/bin/sh"
+// Musl reports whether the system's C library is musl, by what its shell is
+// linked against. That a loader is installed says less: glibc systems may have
+// musl's, and Alpine has glibc's with gcompat.
+func Musl() bool { return linksMusl("/bin/sh") }
 
-// Musl reports whether program, one of the system's own, is linked against
-// musl. That a loader is installed says less: glibc systems may have musl's,
-// and Alpine has glibc's with gcompat.
-func Musl(program string) bool {
+// linksMusl reports whether program is linked against musl.
+func linksMusl(program string) bool {
 	f, err := elf.Open(program)
 	if err != nil {
 		return false

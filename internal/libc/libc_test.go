@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMusl(t *testing.T) {
+func TestLinksMusl(t *testing.T) {
 	tests := map[string]struct {
 		loader string // of the program; "" for a static one
 		want   bool
@@ -26,17 +26,17 @@ func TestMusl(t *testing.T) {
 			program := filepath.Join(t.TempDir(), "sh")
 			require.NoError(t, os.WriteFile(program, elfFile(t, tt.loader), 0o755))
 
-			assert.Equal(t, tt.want, Musl(program))
+			assert.Equal(t, tt.want, linksMusl(program))
 		})
 	}
 }
 
-func TestMusl_NotELF(t *testing.T) {
+func TestLinksMusl_NotELF(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "sh")
 	require.NoError(t, os.WriteFile(script, []byte("#!/lib/ld-musl-aarch64.so.1\n"), 0o755))
 
-	assert.False(t, Musl(script))
-	assert.False(t, Musl(filepath.Join(t.TempDir(), "missing")))
+	assert.False(t, linksMusl(script))
+	assert.False(t, linksMusl(filepath.Join(t.TempDir(), "missing")))
 }
 
 // elfFile is a program with nothing but the name of its loader, if any.
