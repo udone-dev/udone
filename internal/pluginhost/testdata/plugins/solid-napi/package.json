@@ -1,0 +1,7 @@
+{
+  "name": "udone-plugin-solid-napi",
+  "private": true,
+  "dependencies": {
+    "@solidjs/compiler-wasm32-wasi": "2.0.4"
+  }
+}

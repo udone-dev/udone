@@ -237,3 +237,60 @@ func BenchmarkMarshal(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkLoader is Solid's compiler with the plugin's own Node-API shim,
+// against the loader napi-rs generated, unchanged, with no workers and with
+// real ones: one warm transform of each file in turn, and every file at
+// once, with the host's default pages.
+func BenchmarkLoader(b *testing.B) {
+	corpus := solidCorpus(b)
+	for _, l := range []struct {
+		name    string
+		plugin  string
+		workers bool
+	}{
+		{"shim", "testdata/plugins/solid", false},
+		{"napi", "testdata/plugins/solid-napi", false},
+		{"napi-workers", "testdata/plugins/solid-napi", true},
+	} {
+		h := startHost(b, Options{Plugins: []string{l.plugin}, Workers: l.workers})
+		h.opening.Wait()
+		batch := func(b *testing.B) {
+			var g errgroup.Group
+			for p, code := range corpus {
+				g.Go(func() error {
+					_, err := h.Transform(b.Context(), "dev", filepath.Base(p), code)
+					return err
+				})
+			}
+			if err := g.Wait(); err != nil {
+				b.Fatal(err)
+			}
+		}
+		for range 3 { // every page warm
+			batch(b)
+		}
+		b.Run("transform/"+l.name, func(b *testing.B) {
+			var paths []string
+			for p := range corpus {
+				paths = append(paths, p)
+			}
+			i := 0
+			for b.Loop() {
+				p := paths[i%len(paths)]
+				i++
+				if _, err := h.Transform(b.Context(), "dev", filepath.Base(p), corpus[p]); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run("batch/"+l.name, func(b *testing.B) {
+			for b.Loop() {
+				batch(b)
+			}
+		})
+		if err := h.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

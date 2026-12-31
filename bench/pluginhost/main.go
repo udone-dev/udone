@@ -106,14 +106,17 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string, only []str
 		build    compiler
 		template string
 		final    bool // the plugin gives JavaScript as udone serves it: no esbuild after it
+		workers  bool // real workers in the page (pluginhost.Options.Workers)
 	}{
-		{"solid", "internal/pluginhost/testdata/plugins/solid", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false},
+		{"solid", "internal/pluginhost/testdata/plugins/solid", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, false},
+		{"solid-napi", "internal/pluginhost/testdata/plugins/solid-napi", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, false},
+		{"solid-napi-workers", "internal/pluginhost/testdata/plugins/solid-napi", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, true},
 		{"react", "internal/pluginhost/testdata/plugins/react", reactFiles,
-			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", false},
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", false, false},
 		{"react-esbuild", "internal/pluginhost/testdata/plugins/esbuild", reactFiles,
-			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true},
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true, false},
 		{"react-swc", "internal/pluginhost/testdata/plugins/swc", reactFiles,
-			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true},
+			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", true, false},
 	}
 	for _, k := range kinds {
 		if !slices.Contains(only, k.name) {
@@ -122,7 +125,7 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string, only []str
 		fmt.Printf("== %s\n", k.name)
 		started := time.Now()
 		h, err := pluginhost.Start(ctx, pluginhost.Options{
-			Browser: browser.Options{CacheDir: cacheDir}, Plugins: []string{k.plugin}, Client: client, CacheDir: cacheDir, Pages: pages,
+			Browser: browser.Options{CacheDir: cacheDir}, Plugins: []string{k.plugin}, Client: client, CacheDir: cacheDir, Pages: pages, Workers: k.workers,
 		})
 		if err != nil {
 			return err
