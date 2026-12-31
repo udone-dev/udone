@@ -184,10 +184,15 @@ export default function Deploying() {
       </p>
       <CodeBlock code={dockerfile("web")} label="Dockerfile" />
       <p>
-        The two lines with Chromium are for <a href="/prerendering">prerendering</a>. Without them the
-        build still succeeds, but your pages are not prerendered. If the stage has a Chromium
-        already, set <code>UDONE_BROWSER</code> to its full path instead of installing another. The
-        browser is for the build only: the image you deploy has nginx and your files.
+        Chromium is there for <a href="/prerendering">prerendering</a>. Without it the build still
+        succeeds, but your pages are not prerendered. It is for the build only: the image you deploy
+        has nginx and your files.
+      </p>
+      <p>
+        Any image that has a Chromium can take the place of Debian's: leave out the line that installs
+        one, and set <code>UDONE_BROWSER</code> to its full path. Docker keeps the Chromium it
+        installed for later builds; <code>docker build --no-cache</code> installs the newest that
+        Debian has.
       </p>
       <p>
         <code>--platform=$BUILDPLATFORM</code> builds the site on your machine's own CPU, whichever
