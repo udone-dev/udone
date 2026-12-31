@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -369,4 +370,44 @@ test("patching performance.now does not corrupt test duration", () => {
 	assert.Contains(t, out.String(), "--- PASS: unwrapped worker runs without prelude")
 	assert.Contains(t, out.String(), "--- PASS: classic worker runs prelude via importScripts")
 	assert.Contains(t, out.String(), "--- PASS: patching performance.now does not corrupt test duration (0.")
+}
+
+// TestRun_Coverage counts the lines of the app's src that the tests run,
+// and none of the tests' own or udone's.
+func TestRun_Coverage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	b := testBrowser(t)
+	app := apptest.App(t, map[string]string{
+		"index.html": `<html><!-- importmap --><script type="module" src="/src/main.ts"></script></html>`,
+		"src/main.ts": `type N = number;
+
+export const add = (a: N, b: N): N => a + b;
+
+function unused(): N {
+  return 0;
+}
+`,
+		"src/a_test.ts": `import { test } from "udone:test";
+import { add } from "./main.ts";
+test("adds", () => { if (add(1, 2) !== 3) throw new Error("no"); });
+`,
+	})
+	cache := t.TempDir()
+	profile := filepath.Join(t.TempDir(), "out", "lcov.info")
+	var out bytes.Buffer
+
+	err := Run(ctx, Options{
+		Dev: dev.Options{
+			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
+			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
+		},
+		Files: []string{"src/a_test.ts"}, Browser: b, Timeout: time.Minute, Coverage: profile, Out: &out,
+	})
+
+	require.NoError(t, err, out.String())
+	lcov, err := os.ReadFile(profile)
+	require.NoError(t, err, "written where asked, its directory made")
+	assert.Equal(t, "TN:\nSF:src/main.ts\nDA:3,1\nDA:5,0\nDA:6,0\nDA:7,0\nLF:4\nLH:1\nend_of_record\n", string(lcov))
+	assert.Contains(t, out.String(), "coverage of lines, in "+profile+":\n  25.0%\tsrc/main.ts (1/4)\n")
 }

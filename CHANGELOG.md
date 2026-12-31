@@ -7,14 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`, or to the file `-coverprofile` names.
+
 ### Changed
 
 - **Breaking:** `udone build` fails if `UDONE_BROWSER` is set and that browser cannot be used: it does not start, nothing answers at its address, or the value is neither a full path nor a DevTools endpoint. It only warned, so a site could go out without its prerendered pages. Correct `UDONE_BROWSER`, or unset it: without it, a machine that has no browser udone can run still builds, with a warning.
+- The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
 - A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
 
 ### Removed
 
-- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, take the image without a browser and add `RUN apk add --no-cache chromium` and `ENV UDONE_BROWSER=/usr/bin/chromium` to the build stage. See [Docker](https://docs.udone.dev/deploying#docker).
+- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, copy udone from the image without a browser into a stage that has a Chromium, such as Debian with `chromium-headless-shell` installed, and set `UDONE_BROWSER` to its full path. See [Docker](https://docs.udone.dev/deploying#docker).
 
 ### Fixed
 

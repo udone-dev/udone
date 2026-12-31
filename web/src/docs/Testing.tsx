@@ -69,6 +69,14 @@ summary of group parse
      4.01x faster than parse by regexp
 ok  	src/chat/parse_bench_test.ts	4.112s`;
 
+const coverageOutput = `$ udone test -coverage
+ok  	src/chat/parse_test.ts	0.412s
+ok  	src/ui/dom.test.ts	0.388s
+coverage of lines, in coverage/lcov.info:
+  92.3%	src/chat/parse.ts (24/26)
+  75.0%	src/ui/Message.tsx (12/16)
+  85.7%	total (36/42)`;
+
 const compare = `udone test -bench -count=10 > old.txt
 # change the code
 udone test -bench -count=10 > new.txt
@@ -120,6 +128,25 @@ export default function Testing() {
         <code>udone test -inspect</code> opens the tests in your own Chrome or Edge, with DevTools
         open, and waits before they start. Set a breakpoint in your TypeScript, and resume.
       </p>
+
+      <section data-since="0.10.0">
+        <h2>See what the tests run</h2>
+        <p>
+          <code>udone test -coverage</code> also counts the lines of <code>src</code> that the
+          tests run, as V8 counts them, and maps them to your TypeScript. It prints the share of
+          each file's lines that ran, and writes them as lcov to{" "}
+          <code>coverage/lcov.info</code>, which Codecov, Coveralls and editors read:
+        </p>
+        <CodeBlock code={coverageOutput} label="Output" />
+        <p>
+          To write it elsewhere, as CI may want, name the file with{" "}
+          <code>-coverprofile</code>, which implies <code>-coverage</code>.
+        </p>
+        <p>
+          It counts only the files the tests import, not the tests themselves, packages, or code
+          that runs in workers. A line counts as run if any part of it ran.
+        </p>
+      </section>
 
       <h2>Test code that waits</h2>
       <p>

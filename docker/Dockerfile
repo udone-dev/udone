@@ -1,7 +1,7 @@
 # Official udone build image, published to ghcr.io/udone-dev/udone on each v*
 # release. The build context is the release dist/ directory holding udone-linux-*.
 # libstdc++ is needed by Tailwind's standalone binary when the tailwind plugin is on.
-FROM alpine:3.23
+FROM alpine:3
 
 ARG TARGETARCH
 
