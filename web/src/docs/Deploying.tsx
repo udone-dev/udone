@@ -1,6 +1,4 @@
-import { Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
-import { latest, released } from "./release.ts";
 
 const rsync = `rsync -av --delete dist/ user@host:/var/www/my-app/`;
 
@@ -46,13 +44,7 @@ const docker = import.meta.glob("/src/docs/docker/*", {
 
 const nginx = docker["/src/docs/docker/nginx.conf"]!.trim();
 
-// The image with a browser comes with 0.8.1: until then the Dockerfiles name
-// the one there is. Once it is out, this can go.
-const withBrowser = () => released("0.8.1", latest());
-const dockerfile = (name: string) => {
-  const text = docker[`/src/docs/docker/${name}.Dockerfile`]!.trim();
-  return withBrowser() ? text : text.replace("udone:0.8-chromium", "udone:0.8");
-};
+const dockerfile = (name: string) => docker[`/src/docs/docker/${name}.Dockerfile`]!.trim();
 
 export default function Deploying() {
   return (
@@ -191,36 +183,32 @@ export default function Deploying() {
         mount makes later builds quick:
       </p>
       <CodeBlock code={dockerfile("web")} label="Dockerfile" />
-      <p data-since="0.8.1">
-        This image has a browser, so your pages are <a href="/prerendering">prerendered</a>. It is
-        for the build only: the image you deploy has nginx and your files.
+      <p>
+        The two lines with Chromium are for <a href="/prerendering">prerendering</a>. Without them the
+        build still succeeds, but your pages are not prerendered. If the stage has a Chromium
+        already, set <code>UDONE_BROWSER</code> to its full path instead of installing another. The
+        browser is for the build only: the image you deploy has nginx and your files.
+      </p>
+      <p>
+        <code>--platform=$BUILDPLATFORM</code> builds the site on your machine's own CPU, whichever
+        one the image is for, as the files are the same.
       </p>
       <p>
         If your backend is built in a container already, copy udone into that stage instead:
       </p>
       <CodeBlock code={dockerfile("go")} label="Dockerfile" />
-      <p data-since="0.8.1">
+      <p>
         For a whole app to start from, copy the{" "}
         <a href="https://github.com/udone-dev/udone/tree/main/examples/go-server">
           Go server with a React page
         </a>
         . Its image holds only the server's binary, with prerendered pages in it.
       </p>
-      <Show
-        when={withBrowser()}
-        fallback={
-          <p>
-            The image has no browser, so pages built in it are not{" "}
-            <a href="/prerendering">prerendered</a>. To have them prerendered, build outside it and
-            copy <code>dist</code> in.
-          </p>
-        }
-      >
-        <p>
-          That stage has no browser, so the pages are not prerendered. To have them prerendered,
-          build the site in a stage of its own, as above, and copy <code>dist</code> from there.
-        </p>
-      </Show>
+      <p>
+        The Go stage above has no browser, so the pages are not prerendered. To have them prerendered,
+        build the site in a stage of its own, as in the first Dockerfile, and copy <code>dist</code>{" "}
+        from there.
+      </p>
 
       <h2 id="content-security-policy">Content Security Policy</h2>
       <p>
