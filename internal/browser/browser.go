@@ -24,6 +24,23 @@ type Browser struct {
 	cdp     *cdp
 	untie   func() error // ends what is left of the browser's processes
 	waited  error        // what waiting for the process gave, once exited is closed
+	single  bool         // experiment: a connection made for one page
+}
+
+// openAlone is Open over a connection of the page's own. Experiment:
+// Lightpanda has one browser context at a time per connection.
+func (b *Browser) openAlone(ctx context.Context, url, script string, listen func(method string, params json.RawMessage)) (*Page, error) {
+	c, err := dialCDP(ctx, b.cdp.url)
+	if err != nil {
+		return nil, err
+	}
+	p, err := (&Browser{cdp: c, single: true}).Open(ctx, url, script, listen)
+	if err != nil {
+		return nil, errors.Join(err, c.close())
+	}
+	dispose := p.close
+	p.close = func() error { return errors.Join(dispose(), c.close()) }
+	return p, nil
 }
 
 // browserArgs start a browser with the profile in dir that listens for
@@ -176,6 +193,9 @@ type Page struct {
 // The browser disposes of the context when udone's connection ends, so that
 // a browser UDONE_BROWSER names keeps no pages of a run stopped by Ctrl-C.
 func (b *Browser) Open(ctx context.Context, url, script string, listen func(method string, params json.RawMessage)) (*Page, error) {
+	if !b.single && strings.Contains(os.Getenv("UDONE_LP"), "alone") {
+		return b.openAlone(ctx, url, script, listen)
+	}
 	var bc struct {
 		BrowserContextID string `json:"browserContextId"`
 	}

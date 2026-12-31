@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -185,7 +186,7 @@ func (n *network) listen(method string, params json.RawMessage) {
 		// A worker's script, which no element or script of the page asks
 		// for, ends in the worker's session, not the page's: it would be
 		// waited for until the time was up.
-		if e.Type == "Script" && e.Initiator.Type == "other" {
+		if e.Type == "Script" && e.Initiator.Type == "other" && !strings.Contains(os.Getenv("UDONE_LP"), "scripts") { // experiment: Lightpanda says "other" of every request
 			return
 		}
 		n.inFlight[e.RequestID] = e.Request.URL
