@@ -139,6 +139,10 @@ export default function Testing() {
         </p>
         <CodeBlock code={coverageOutput} label="Output" />
         <p>
+          To write it elsewhere, as CI may want, name the file with{" "}
+          <code>-coverprofile</code>, which implies <code>-coverage</code>.
+        </p>
+        <p>
           It counts only the files the tests import, not the tests themselves, packages, or code
           that runs in workers. A line counts as run if any part of it ran.
         </p>

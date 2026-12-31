@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`.
+- `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`, or to the file `-coverprofile` names.
 
 ### Removed
 

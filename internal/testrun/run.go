@@ -49,10 +49,10 @@ type Options struct {
 	// Bench, unless nil, runs the files' benchmarks, one file at a time, in
 	// place of their tests.
 	Bench *Bench
-	// Coverage has V8 count the lines of the app's src that the tests run,
-	// and writes them as lcov to coverage/lcov.info of the app, with a
-	// summary to Out. Workers are not counted.
-	Coverage bool
+	// Coverage, unless "", has V8 count the lines of the app's src that the
+	// tests run, and is the file they are written to as lcov, with a summary
+	// to Out. Workers are not counted.
+	Coverage string
 }
 
 // ErrFailed is what Run returns when a test failed, once it has said so.
@@ -254,7 +254,7 @@ func Run(ctx context.Context, o Options) (err error) {
 	start := time.Now()
 	serveOptions := o.Dev
 	sources := &dev.Sources{}
-	if o.Coverage {
+	if o.Coverage != "" {
 		serveOptions.Sources = sources
 	}
 	serveOptions.Tests = &dev.Tests{
@@ -366,15 +366,14 @@ func Run(ctx context.Context, o Options) (err error) {
 		_, err := fmt.Fprintln(o.Out, "no "+what)
 		return err
 	}
-	if o.Coverage {
+	if o.Coverage != "" {
 		if coverErr != nil {
 			return coverErr
 		}
-		written := filepath.Join(o.Dev.AppDir, coverageFile)
-		if err := covered.write(written); err != nil {
+		if err := covered.write(o.Coverage); err != nil {
 			return err
 		}
-		if _, err := io.WriteString(o.Out, covered.summary(written)); err != nil {
+		if _, err := io.WriteString(o.Out, covered.summary(o.Coverage)); err != nil {
 			return err
 		}
 	}
@@ -448,7 +447,7 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 		case <-ctx.Done():
 			r.ended = "stopped"
 		}
-		if o.Coverage && ctx.Err() == nil {
+		if o.Coverage != "" && ctx.Err() == nil {
 			r.coverage, r.coverErr = takeCoverage(ctx, pg)
 		}
 		_ = pg.Close() // not actionable: the browser disposes of the page's context when udone disconnects
@@ -464,14 +463,14 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 // the modules it imports have run, and so before its tests: a breakpoint
 // udone sets, which DevTools shows as any pause.
 func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, page string, listen func(string, json.RawMessage)) (*browser.Page, error) {
-	if !o.Inspect && !o.Coverage {
+	if !o.Inspect && o.Coverage == "" {
 		return b.Open(ctx, page, "", listen)
 	}
 	pg, err := b.Open(ctx, "about:blank", "", listen)
 	if err != nil {
 		return nil, err
 	}
-	if o.Coverage {
+	if o.Coverage != "" {
 		err = startCoverage(ctx, pg)
 	}
 	if err == nil && o.Inspect {

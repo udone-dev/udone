@@ -18,10 +18,6 @@ import (
 	"github.com/foalk-inc/udone/internal/dev"
 )
 
-// coverageFile is where udone test -coverage writes its lcov, relative to
-// the app.
-const coverageFile = "coverage/lcov.info"
-
 // scriptCoverage is what V8 says of a script it ran, as
 // Profiler.takePreciseCoverage gives it.
 type scriptCoverage struct {

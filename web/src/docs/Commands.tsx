@@ -286,7 +286,13 @@ const flagGroups: readonly FlagGroup[] = [
         name: "-coverage",
         value: "",
         body:
-          "Also count the lines of src the tests run: print the share of each file's, and write them as lcov to coverage/lcov.info.",
+          "Also count the lines of src the tests run: print the share of each file's, and write them as lcov to DIR/coverage/lcov.info.",
+        since: "0.10.0",
+      },
+      {
+        name: "-coverprofile",
+        value: "file",
+        body: "Write the lcov of -coverage to file, relative to the current directory, not DIR/coverage/lcov.info. Implies -coverage.",
         since: "0.10.0",
       },
       {

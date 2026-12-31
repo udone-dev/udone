@@ -394,6 +394,7 @@ test("adds", () => { if (add(1, 2) !== 3) throw new Error("no"); });
 `,
 	})
 	cache := t.TempDir()
+	profile := filepath.Join(t.TempDir(), "out", "lcov.info")
 	var out bytes.Buffer
 
 	err := Run(ctx, Options{
@@ -401,12 +402,12 @@ test("adds", () => { if (add(1, 2) !== 3) throw new Error("no"); });
 			Compiler: jsx.Compiler{}, Fetcher: npmtest.Client(t, ""), AppDir: app, CacheDir: cache, PkgDir: filepath.Join(cache, "tree"),
 			LockID: "lock-1", Packages: []npm.Package{}, Log: slog.New(slog.DiscardHandler),
 		},
-		Files: []string{"src/a_test.ts"}, Browser: b, Timeout: time.Minute, Coverage: true, Out: &out,
+		Files: []string{"src/a_test.ts"}, Browser: b, Timeout: time.Minute, Coverage: profile, Out: &out,
 	})
 
 	require.NoError(t, err, out.String())
-	lcov, err := os.ReadFile(filepath.Join(app, "coverage", "lcov.info"))
-	require.NoError(t, err)
+	lcov, err := os.ReadFile(profile)
+	require.NoError(t, err, "written where asked, its directory made")
 	assert.Equal(t, "TN:\nSF:src/main.ts\nDA:3,1\nDA:5,0\nDA:6,0\nDA:7,0\nLF:4\nLH:1\nend_of_record\n", string(lcov))
-	assert.Contains(t, out.String(), "coverage of lines, in "+filepath.Join(app, "coverage", "lcov.info")+":\n  25.0%\tsrc/main.ts (1/4)\n")
+	assert.Contains(t, out.String(), "coverage of lines, in "+profile+":\n  25.0%\tsrc/main.ts (1/4)\n")
 }
