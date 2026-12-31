@@ -11,7 +11,7 @@ const posts = import.meta.glob("/content/posts/*/*.md", { query: "?raw", import:
 // { "/content/posts/en/hello.md": "# Hello\\n", ... }
 
 // partner logos, as URLs build hashes
-const logos = import.meta.glob("@/assets/partners/*.{svg,png}", { query: "?url", import: "default", eager: true });
+const logos = import.meta.glob("/src/assets/partners/*.{svg,png}", { query: "?url", import: "default", eager: true });
 
 // modules
 const pages = import.meta.glob<{ title: string }>("./pages/*.tsx", { eager: true });`;
