@@ -982,6 +982,18 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 			styles = opened
 		}
+		b, err := prerenderBrowser(ctx, appDir, sites, cacheDir)
+		if err != nil {
+			return err
+		}
+		if b != nil {
+			defer func() {
+				// The pages are rendered, or the build has failed for another reason.
+				if err := b.Stop(); err != nil {
+					fmt.Fprintf(os.Stderr, "warning: prerender: the browser did not stop cleanly: %v\n", err)
+				}
+			}()
+		}
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -999,7 +1011,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			for _, w := range built.Warnings {
 				fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 			}
-			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, cacheDir, runtime); err != nil {
+			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, b, runtime); err != nil {
 				return err
 			}
 			sources, err := build.WriteCSP(outDir)
@@ -1226,12 +1238,37 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 // prerenderWarning is the warning for an app that sets udone.prerender.
 const prerenderWarning = "udone.prerender in package.json is no longer needed, and changes nothing: build prerenders the pages the app's links reach from /; remove it"
 
+// prerenderBrowser starts the browser that build renders the pages of sites
+// in, before it writes anything: a browser that UDONE_BROWSER names and that
+// cannot be used fails the build, which leaves the last one as it was. nil if
+// no site has a page to render, or, with a warning, if UDONE_BROWSER is not set
+// and udone has no browser it can run.
+func prerenderBrowser(ctx context.Context, appDir string, sites []string, cacheDir string) (*browser.Browser, error) {
+	app := os.DirFS(appDir)
+	if !slices.ContainsFunc(sites, func(name string) bool { return prerender.HasPage(reach.Site(app, name)) }) {
+		return nil, nil
+	}
+	o, err := browserOptions("build", cacheDir)
+	if err != nil {
+		return nil, fmt.Errorf("prerender: %w", err)
+	}
+	b, err := browser.Launch(ctx, o)
+	switch {
+	case err == nil:
+		return b, nil
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case o.Program != "" || o.Endpoint != nil:
+		return nil, fmt.Errorf("prerender: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: %v\n", err)
+	return nil, nil
+}
+
 // prerenderPages renders the pages of the site app built into outDir, as cfg
-// says, into their HTML.
-func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string) error {
-	// Run fails with noBrowser only if there is a page to render.
-	b, noBrowser := browserOptions("build", cacheDir)
-	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b, NoBrowser: noBrowser}
+// says, into their HTML, in b, which may be nil (see prerenderBrowser).
+func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir string, b *browser.Browser, runtime string) error {
+	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b}
 	start := time.Now()
 	rep, err := prerender.Run(ctx, o)
 	for _, w := range rep.Warnings {

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,7 +18,6 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
-	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/browser/browsertest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -361,18 +359,14 @@ func TestBelow(t *testing.T) {
 	}
 }
 
-// TestRun_NoBrowser warns when UDONE_BROWSER is not set and udone has no
-// browser, as here with no cache to keep one in, and leaves the pages as they
-// were built.
+// TestRun_NoBrowser leaves the pages as they were built.
 func TestRun_NoBrowser(t *testing.T) {
 	dir := apptest.App(t, map[string]string{"index.html": testPage})
 
 	rep, err := Run(t.Context(), Options{OutDir: dir})
 
 	require.NoError(t, err)
-	require.Len(t, rep.Warnings, 1)
-	assert.Contains(t, rep.Warnings[0], "prerender: no browser to render the pages in, so they are written as they were built: ")
-	assert.Zero(t, rep.Rendered)
+	assert.Zero(t, rep)
 	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
 	require.NoError(t, err)
 	assert.Equal(t, testPage, string(page))
@@ -381,41 +375,13 @@ func TestRun_NoBrowser(t *testing.T) {
 	assert.Equal(t, testPage, string(shell), "the host may be set to answer with it")
 }
 
-// TestRun_NamedBrowser fails when nothing listens at the endpoint that
-// UDONE_BROWSER names, and leaves no page that looks finished.
-func TestRun_NamedBrowser(t *testing.T) {
-	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
-	require.NoError(t, err)
-	dir := apptest.App(t, map[string]string{"index.html": testPage})
-
-	rep, err := Run(t.Context(), Options{OutDir: dir, Browser: browser.Options{Endpoint: nowhere}})
-
-	assert.ErrorContains(t, err, "UDONE_BROWSER=ws://127.0.0.1:1/devtools/browser/1: ")
-	assert.ErrorContains(t, err, "\nSet UDONE_BROWSER to ")
-	assert.Empty(t, rep.Warnings)
-	assert.NoFileExists(t, filepath.Join(dir, "index.html"))
-}
-
-func TestRun_Canceled(t *testing.T) {
-	dir := apptest.App(t, map[string]string{"index.html": testPage})
-	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
-	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	rep, err := Run(ctx, Options{OutDir: dir, Browser: browser.Options{Endpoint: nowhere}})
-
-	assert.EqualError(t, err, context.Canceled.Error(), "not that there is no browser")
-	assert.Empty(t, rep.Warnings)
-}
-
 // TestRun_NoMount leaves an index.html with nowhere to render alone, as of a
-// site with no app, and starts no browser, nor fails for a bad UDONE_BROWSER.
+// site with no app.
 func TestRun_NoMount(t *testing.T) {
 	page := `<html><body><div id="root">Loading</div></body></html>`
 	dir := apptest.App(t, map[string]string{"index.html": page})
 
-	rep, err := Run(t.Context(), Options{OutDir: dir, NoBrowser: errors.New("UDONE_BROWSER=x")})
+	rep, err := Run(t.Context(), Options{OutDir: dir})
 
 	require.NoError(t, err)
 	assert.Empty(t, rep.Warnings)
@@ -437,7 +403,8 @@ func TestRun_OwnFile(t *testing.T) {
 // TestRun_Logged warns once of what several pages give console.error, and
 // writes them.
 func TestRun_Logged(t *testing.T) {
-	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
 	const main = `console.error("%s is read\nat length", "a value");
 if (location.pathname === "/about") console.error(new Error("handled"));
 console.warn("old");
@@ -445,7 +412,7 @@ document.getElementById("root").innerHTML = '<a href="/about">About</a>';
 `
 	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
 
-	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: b})
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, rep.Rendered)
@@ -458,7 +425,8 @@ document.getElementById("root").innerHTML = '<a href="/about">About</a>';
 // TestRun_Address renders two pages in a browser with a share link of each and
 // a mention of another local address, and warns once.
 func TestRun_Address(t *testing.T) {
-	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
 	const main = `const share = document.createElement("a");
 share.href = "https://x.com/intent/post?" + new URLSearchParams({ text: document.title, url: location.href });
 share.textContent = "Share";
@@ -468,7 +436,7 @@ document.getElementById("root").append(share, note);
 `
 	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
 
-	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: b})
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, rep.Rendered)
@@ -483,7 +451,8 @@ document.getElementById("root").append(share, note);
 // URL, which is absolute, in an icon link and an image, and writes the site's
 // URL in their place, as the build writes it for the base.
 func TestRun_AssetURL(t *testing.T) {
-	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
 	const main = `const logo = new URL("./logo.svg", import.meta.url).href;
 const link = document.createElement("link");
 link.rel = "icon";
@@ -505,7 +474,7 @@ document.getElementById("root").append(img);
 		t.Run(name, func(t *testing.T) {
 			dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main, "src/logo.svg": "<svg></svg>"})
 
-			rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: tt.base, Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+			rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: tt.base, Browser: b})
 
 			require.NoError(t, err)
 			assert.Equal(t, 2, rep.Rendered)
@@ -527,7 +496,8 @@ const testAt = "http://127.0.0.1:5199"
 // TestRun_Preloads renders a page whose content a chunk the page's file
 // imports draws, with a package of its own, and preloads both from the page.
 func TestRun_Preloads(t *testing.T) {
-	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
 	const page = `<!doctype html>
 <html>
   <head>
@@ -545,7 +515,7 @@ func TestRun_Preloads(t *testing.T) {
 		"udone/npm/1a2b3c4d/greet.js": `export const greet = () => "hello";`,
 	})
 
-	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: b})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, rep.Rendered)
@@ -690,11 +660,12 @@ func TestWrite_RootNotRendered(t *testing.T) {
 // TestRun_SVGLink renders a page in a browser whose link is an SVG <a>, whose
 // href is not a string, and follows it.
 func TestRun_SVGLink(t *testing.T) {
-	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	b := browsertest.Launch(t)
+	defer func() { assert.NoError(t, b.Stop()) }()
 	const main = `document.getElementById("root").innerHTML = '<svg><a href="/drawing"><text>x</text></a></svg>';`
 	dir := apptest.App(t, map[string]string{"index.html": testPage, "src/main.1a2b3c4d.js": main})
 
-	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: browser.Options{CacheDir: browsertest.Cache(t)}})
+	rep, err := Run(t.Context(), Options{App: fstest.MapFS{}, OutDir: dir, Base: "/", Browser: b})
 
 	require.NoError(t, err)
 	assert.Equal(t, 3, rep.Rendered, "/, /about of index.html and /drawing")
