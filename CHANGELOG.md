@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
+- A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
 
 ### Removed
 
