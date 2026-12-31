@@ -1,0 +1,28 @@
+name: ARM browser check
+# Temporary, on its own branch only.
+on:
+  push:
+    branches: [default-browser-libraries-check]
+permissions:
+  contents: read
+jobs:
+  images:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-latest]
+        image: ["ubuntu:24.04", "debian:stable-slim", "golang:1.26", "node:26", "alpine:3"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: CGO_ENABLED=0 go build -o udone-bin ./cmd/udone
+      - run: |
+          docker run --rm -v "$PWD/udone-bin:/usr/local/bin/udone" -v "$PWD/web/src/docs/docker/libraries.sh:/l.sh" ${{ matrix.image }} sh -c '
+            udone new -template react /a >/dev/null 2>&1
+            [ ! -e /etc/alpine-release ] || apk add -q gcompat
+            echo BEFORE; udone build /a 2>&1 | grep -v "^time="; ls /root/.cache/udone | grep chrome
+            [ -e /etc/alpine-release ] || { sh -e /l.sh >/dev/null 2>&1; echo "AFTER $?"; udone build /a 2>&1 | grep -v "^time="; grep -c "<h1>" /a/dist/index.html; }'
