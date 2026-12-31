@@ -184,9 +184,10 @@ export default function Deploying() {
       </p>
       <CodeBlock code={dockerfile("web")} label="Dockerfile" />
       <p>
-        Chromium is there for <a href="/prerendering">prerendering</a>. Without it the build still
-        succeeds, but your pages are not prerendered. It is for the build only: the image you deploy
-        has nginx and your files.
+        Chromium is there for <a href="/prerendering">prerendering</a>. To build without
+        it, leave out both its lines, <code>RUN apt-get</code> and <code>ENV UDONE_BROWSER</code>:
+        your pages are then not prerendered. It is for the build only: the image you deploy has nginx
+        and your files.
       </p>
       <p>
         Any image that has a Chromium can take the place of Debian's: leave out the line that installs

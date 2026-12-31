@@ -24,7 +24,7 @@ func startDevTools(ctx context.Context, o Options) (*Browser, error) {
 			return nil, err
 		}
 	}
-	return startBrowser(ctx, exe, append([]string{"--auto-open-devtools-for-tabs"}, o.sandboxArgs()...))
+	return o.start(ctx, exe, "--auto-open-devtools-for-tabs")
 }
 
 // hasDisplay says why a window cannot open on goos, with the environment

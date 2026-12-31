@@ -118,8 +118,8 @@ export default function Prerendering() {
 
       <h2>If a page looks wrong</h2>
       <p>
-        Prerendering never fails the build. It warns, and saves what it has. These are the usual
-        reasons:
+        A page that does not render does not fail the build, which warns and saves what it has. These
+        are the usual reasons:
       </p>
       <ul>
         <li>
@@ -151,7 +151,10 @@ export default function Prerendering() {
           <span data-since="0.10.0">{" "}before udone 0.10.0</span> has no such browser, nor
           does the Docker image. Install Chromium, and set <code>UDONE_BROWSER</code> to its full
           path, or to the DevTools address of one that runs.{" "}
-          For Docker, there is <a href="/deploying#docker">a Dockerfile</a> that does so.
+          For Docker, there is <a href="/deploying#docker">a Dockerfile</a> that does so.{" "}
+          <span data-since="0.10.0">
+            That browser takes the place of udone's own, and the build fails without it.
+          </span>
         </li>
         <li>
           <strong>Your router shows nothing at some address.</strong> A page is opened at the address
