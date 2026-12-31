@@ -176,10 +176,26 @@ type Page struct {
 // The browser disposes of the context when udone's connection ends, so that
 // a browser UDONE_BROWSER names keeps no pages of a run stopped by Ctrl-C.
 func (b *Browser) Open(ctx context.Context, url, script string, listen func(method string, params json.RawMessage)) (*Page, error) {
+	return b.open(ctx, url, script, "", listen)
+}
+
+// OpenProxied is Open with every request of the page's browser context,
+// of its workers and the pages it opens too, sent through the HTTP proxy at
+// proxy, host:port, those to loopback addresses included.
+func (b *Browser) OpenProxied(ctx context.Context, url, script, proxy string, listen func(method string, params json.RawMessage)) (*Page, error) {
+	return b.open(ctx, url, script, proxy, listen)
+}
+
+func (b *Browser) open(ctx context.Context, url, script, proxy string, listen func(method string, params json.RawMessage)) (*Page, error) {
 	var bc struct {
 		BrowserContextID string `json:"browserContextId"`
 	}
-	if err := b.cdp.call(ctx, "Target.createBrowserContext", map[string]any{"disposeOnDetach": true}, &bc); err != nil {
+	params := map[string]any{"disposeOnDetach": true}
+	if proxy != "" {
+		params["proxyServer"] = "http://" + proxy
+		params["proxyBypassList"] = "<-loopback>" // loopback is not bypassed
+	}
+	if err := b.cdp.call(ctx, "Target.createBrowserContext", params, &bc); err != nil {
 		return nil, err
 	}
 	unlisten := func() {}
