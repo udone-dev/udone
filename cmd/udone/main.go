@@ -986,14 +986,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		if b != nil {
-			defer func() {
-				// The pages are rendered, or the build has failed for another reason.
-				if err := b.Stop(); err != nil {
-					fmt.Fprintf(os.Stderr, "warning: prerender: the browser did not stop cleanly: %v\n", err)
-				}
-			}()
-		}
+		// The last one started, whether or not the build succeeds.
+		defer func() { stopPrerenderBrowser(b) }()
 		var leftOut []string // of every site
 		for i, name := range sites {
 			out := cfg.out
@@ -1003,6 +997,13 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			outDir, err := filepath.Abs(out)
 			if err != nil {
 				return err
+			}
+			// One that crashed on the site before is replaced.
+			if b != nil && b.Gone() {
+				stopPrerenderBrowser(b)
+				if b, err = prerenderBrowser(ctx, appDir, sites[i:], cacheDir); err != nil {
+					return err
+				}
 			}
 			built, err := build.Build(ctx, build.Options{Compiler: production, Styles: styles, AppDir: appDir, Name: name, OutDir: outDir, PkgDir: pkgDir, CacheDir: cacheDir, LockID: lockID, Plugins: declared.Udone.Plugins, Base: cfg.base, Locked: packages, JSR: declared.JSR(), Metafile: cfg.metafile})
 			if err != nil {
@@ -1263,6 +1264,17 @@ func prerenderBrowser(ctx context.Context, appDir string, sites []string, cacheD
 	}
 	fmt.Fprintf(os.Stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: %v\n", err)
 	return nil, nil
+}
+
+// stopPrerenderBrowser stops b, which may be nil. One that does not stop
+// cleanly is worth a warning, not a failed build.
+func stopPrerenderBrowser(b *browser.Browser) {
+	if b == nil {
+		return
+	}
+	if err := b.Stop(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: prerender: the browser did not stop cleanly: %v\n", err)
+	}
 }
 
 // prerenderPages renders the pages of the site app built into outDir, as cfg

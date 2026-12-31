@@ -275,6 +275,14 @@ func (p *Page) Eval(ctx context.Context, expr string, result any) error {
 	return json.Unmarshal(out.Result.Value, result)
 }
 
+// Gone reports whether the connection to the browser has ended, as when it
+// crashed: it renders nothing more, and is still to be stopped.
+func (b *Browser) Gone() bool {
+	b.cdp.mu.Lock()
+	defer b.cdp.mu.Unlock()
+	return b.cdp.err != nil
+}
+
 // browserStopTimeout is how long a browser has to close by itself before
 // it is killed.
 const browserStopTimeout = 5 * time.Second
