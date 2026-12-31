@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
 - A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
-- An import with a colon in it that is no URL, such as `node:fs` or `virtual:pwa-register`, stops with `imports "node:fs", which udone cannot resolve`, as any import udone cannot resolve does; before, only `node:` had an error of its own, and the rest were taken for packages. For `npm:react` the error says to import `"react"` and run `udone tidy`, which declares it, and for `jsr:@std/assert` what to declare in `package.json` (#681).
+- An import with a colon in it that is no URL, such as `node:fs` or `virtual:pwa-register`, stops with `imports "node:fs", which udone cannot resolve`, as any import udone cannot resolve does; before, only `node:` had an error of its own, and the rest were taken for packages. (#681).
 - When a file of a package cannot be resolved and the package has an install script, the error says that the package makes files with an install script, which udone does not run (#681).
 - An unknown name in `udone.plugins` now says that udone runs only its own plugins, and lists them; two runtime plugins say to keep the one the app's JSX is written for (#681).
 

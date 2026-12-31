@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
-	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
@@ -346,53 +345,6 @@ func TestTidy_UnknownPackage(t *testing.T) {
 			for _, want := range tt.want {
 				assert.ErrorContains(t, err, want)
 			}
-		})
-	}
-}
-
-// TestTidy_RegistryImport follows what the error for an import that names
-// its registry says to do, and tidy then does the rest.
-func TestTidy_RegistryImport(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
-	defer cancel()
-	client := npmtest.Client(t, npmtest.Registry(t, map[string][]string{"@jsr/qumo__moq": {"0.31.0"}, "fresh": {"1.0.0"}}, nil))
-	tests := map[string]struct {
-		specifier string
-		wantErr   string
-		// what the error says to do: the import in its place, and package.json
-		instead, declared string
-	}{
-		"npm": {
-			specifier: "npm:fresh",
-			wantErr:   `src/main.tsx:1: imports "npm:fresh", which udone cannot resolve: import "fresh", and run udone tidy, which declares it`,
-			instead:   "fresh", declared: `{}`,
-		},
-		"npm, with a version and a subpath": {
-			specifier: "npm:fresh@1/sub",
-			wantErr:   `src/main.tsx:1: imports "npm:fresh@1/sub", which udone cannot resolve: import "fresh/sub", and run udone tidy, which declares fresh at a version it picks`,
-			instead:   "fresh/sub", declared: `{}`,
-		},
-		"JSR, with a range": {
-			specifier: "jsr:@qumo/moq@^0.31.0",
-			wantErr:   `src/main.tsx:1: imports "jsr:@qumo/moq@^0.31.0", which udone cannot resolve: declare it in package.json as "@qumo/moq": "jsr:^0.31.0" and import it as "@qumo/moq", and run udone tidy`,
-			instead:   "@qumo/moq", declared: `{"dependencies":{"@qumo/moq":"jsr:^0.31.0"}}`,
-		},
-		"JSR": {
-			specifier: "jsr:@qumo/moq",
-			wantErr:   `src/main.tsx:1: imports "jsr:@qumo/moq", which udone cannot resolve: declare it in package.json as "@qumo/moq": "jsr:*" and import it as "@qumo/moq", and run udone tidy`,
-			instead:   "@qumo/moq", declared: `{"dependencies":{"@qumo/moq":"jsr:*"}}`,
-		},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := Tidy(ctx, wasmtest.Helper(t), client, testApp(t, map[string]string{"main.tsx": `import "` + tt.specifier + `";`}), []byte(`{}`), nil, nil)
-
-			assert.EqualError(t, err, tt.wantErr)
-			got, err := Tidy(ctx, wasmtest.Helper(t), client, testApp(t, map[string]string{"main.tsx": `import "` + tt.instead + `";`}), []byte(tt.declared), nil, nil)
-			require.NoError(t, err)
-			m, err := npm.ParseManifest(got.Manifest)
-			require.NoError(t, err)
-			assert.Contains(t, m.Dependencies, importmap.PackageName(tt.instead))
 		})
 	}
 }

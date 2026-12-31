@@ -157,7 +157,6 @@ func TestScope(t *testing.T) {
 			},
 			pinnedBy: []string{
 				"internal/importmap.TestMake_BrowserFalse/a_require", // what a package's browser field maps to false is no import
-				"internal/tidy.TestTidy_RegistryImport",              // npm: and jsr: say what to import and declare instead
 			},
 		},
 		// Nothing in an app's source for udone to stop on: udone has no

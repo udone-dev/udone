@@ -60,40 +60,6 @@ func explainUnknown(err error, appDir string, locals []localpkg.Package, walked 
 		strings.Join(imports, "\n"), unknown.Name, alias.File, alias.Key, alias.Target, insteadOf(alias))
 }
 
-// registryImport matches the walk's error for an import that names its
-// registry, as Deno's do: the specifier.
-var registryImport = regexp.MustCompile(`^imports "((?:npm|jsr):[^"]+)", which udone cannot resolve$`)
-
-// npmSpecifier matches an import of npm's that names its registry: the
-// package, its range and the subpath.
-var npmSpecifier = regexp.MustCompile(`^npm:/?((?:@[^/@]+/)?[^/@]+)(?:@([^/]*))?(/.*)?$`)
-
-// explainRegistryImport adds to err, if it is the walk's for an import of
-// "npm:..." or "jsr:...", what to import instead, and to declare, so that
-// tidy does the rest.
-func explainRegistryImport(err error) error {
-	var failed *importmap.FileError
-	if !errors.As(err, &failed) {
-		return err
-	}
-	m := registryImport.FindStringSubmatch(failed.Text)
-	if m == nil {
-		return err
-	}
-	specifier := m[1]
-	if jsrTarget.MatchString(specifier) {
-		return fmt.Errorf("%w: %s, and run udone tidy", err, insteadOf(compat.Alias{Key: specifier, Target: specifier}))
-	}
-	n := npmSpecifier.FindStringSubmatch(specifier)
-	if n == nil {
-		return err
-	}
-	if n[2] == "" {
-		return fmt.Errorf(`%w: import "%s", and run udone tidy, which declares it`, err, n[1]+n[3])
-	}
-	return fmt.Errorf(`%w: import "%s", and run udone tidy, which declares %s at a version it picks`, err, n[1]+n[3], n[1])
-}
-
 // jsrTarget matches what deno.json maps a name to if it is JSR's: the
 // package, its range and the subpath.
 var jsrTarget = regexp.MustCompile(`^jsr:/?(@[^/@]+/[^/@]+)(?:@([^/]*))?(/.*)?$`)

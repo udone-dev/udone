@@ -85,7 +85,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	if len(files) > 0 {
 		walked, err = importmap.WalkApp(ctx, c, compat.NewResolver(appDir), files)
 		if err != nil {
-			return Result{}, explainRegistryImport(err)
+			return Result{}, err
 		}
 	}
 	var aliased []string
