@@ -85,6 +85,7 @@ import (
 	"github.com/foalk-inc/udone/internal/localpkg"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/offline"
+	"github.com/foalk-inc/udone/internal/pluginhost"
 	"github.com/foalk-inc/udone/internal/prerender"
 	"github.com/foalk-inc/udone/internal/reach"
 	"github.com/foalk-inc/udone/internal/scaffold"
@@ -836,6 +837,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 	}
+	if dirs := os.Getenv("UDONE_PLUGIN_HOST"); dirs != "" && (cfg.command == "dev" || cfg.command == "build") {
+		host, err := startPluginHost(ctx, cfg.command, filepath.SplitList(dirs), client, cacheDir)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, host.Close()) }()
+		development = pluginhost.Compiler{Host: host, Fallback: development}
+		production = pluginhost.Compiler{Host: host, Fallback: production, Production: true}
+	}
 	var added, removed, turnedOn []string // what tidy changed in package.json
 	tools, err := declared.NotLocked(oldLock)
 	if err != nil {
@@ -1324,6 +1334,24 @@ func warn(slow []importmap.Slow) {
 
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
+}
+
+// startPluginHost starts the plugin host of internal/pluginhost with the
+// plugins in dirs, which UDONE_PLUGIN_HOST lists: an experiment for ADR 0006
+// (#376), which nothing else turns on.
+func startPluginHost(ctx context.Context, command string, dirs []string, client *npm.Client, cacheDir string) (*pluginhost.Host, error) {
+	b, err := browserOptions(command, cacheDir)
+	if err != nil {
+		return nil, err
+	}
+	started := time.Now()
+	host, err := pluginhost.Start(ctx, pluginhost.Options{Browser: b, Plugins: dirs, Client: client, CacheDir: cacheDir})
+	if err != nil {
+		return nil, fmt.Errorf("UDONE_PLUGIN_HOST: %w", err)
+	}
+	fmt.Fprintf(os.Stderr, "udone %s: UDONE_PLUGIN_HOST, an experiment: plugins %s run in the browser (started in %v)\n",
+		command, strings.Join(host.Names(), ", "), time.Since(started).Round(time.Millisecond))
+	return host, nil
 }
 
 // compilerFor picks the TSX compiler for the runtime plugin of m, for

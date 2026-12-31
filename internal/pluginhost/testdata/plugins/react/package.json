@@ -1,0 +1,8 @@
+{
+  "name": "udone-plugin-react",
+  "private": true,
+  "dependencies": {
+    "@babel/standalone": "8.1.9",
+    "react-refresh": "0.19.0"
+  }
+}
