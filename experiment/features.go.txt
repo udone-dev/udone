@@ -112,7 +112,9 @@ func main() {
 	eval("shared WebAssembly.Memory", `new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }).buffer.constructor.name`)
 	eval("postMessage of shared memory", `(() => { try { structuredClone(new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }).buffer); return "yes"; } catch (e) { return String(e); } })()`)
 	eval("compileStreaming", `WebAssembly.compileStreaming(fetch("/w.wasm")).then((m) => m.constructor.name)`)
-	eval("scoped import map", `import("/plugin/0/m.js").then((m) => m.default + " " + m.url)`)
+	eval("import() of a path, evaluated", `import("/plugin/0/m.js").then((m) => m.default + " " + m.url)`)
+	eval("import() of a URL, evaluated", `import(location.origin + "/plugin/0/m.js").then((m) => m.default + " " + m.url)`)
+	eval("import() of a path, in a script", `new Promise((r) => { globalThis.done = r; const s = document.createElement("script"); s.type = "module"; s.textContent = 'import("/plugin/0/m.js").then((m) => done(m.default + " " + m.url), (e) => done(String(e)))'; document.head.append(s); })`)
 	eval("new Function", `new Function("return 'yes'")()`)
 	var fn struct {
 		Result struct{ ObjectID string }
