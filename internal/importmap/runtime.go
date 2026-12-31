@@ -52,7 +52,7 @@ func Runtime(plugins []string) (string, error) {
 		}
 	}
 	if len(found) > 1 {
-		return "", fmt.Errorf("package.json: udone.plugins has more than one runtime: %s; the app's JSX is written for one of them", strings.Join(found, ", "))
+		return "", fmt.Errorf("package.json: udone.plugins has more than one runtime: %s; the app's JSX is written for one of them: keep that one in udone.plugins, and take out the others", strings.Join(found, ", "))
 	}
 	runtime := ""
 	if len(found) == 1 {

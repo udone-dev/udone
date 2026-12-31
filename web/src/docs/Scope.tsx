@@ -22,9 +22,9 @@ const rules: readonly Rule[] = [
       "Vite plugins included. udone has its own for React, Solid, Preact, Hono and Tailwind CSS, in udone.plugins in package.json, and an import of a Vite package stops tidy.",
   },
   {
-    rule: "An app imports no module of Node.js.",
+    rule: "An import names a package, or a file of the app.",
     body:
-      "Your app runs in the browser, which has none of them. An import of node:fs, or of any node: module, stops tidy: remove it, or do that work on a server.",
+      "udone cannot resolve any other import, such as node:fs, and it stops tidy. Your app runs in the browser, which has no module of Node.js: remove such an import, or do that work on a server.",
   },
   {
     rule: "An app has no Server Components or Server Functions.",
@@ -93,13 +93,13 @@ export default function Scope() {
 
       <h2>What udone does not do, and why</h2>
       <p>
-        From your app's source you can tell what udone will do with it. udone resolves what the page
-        loads, and nothing else:
+        From your app's source you can tell what udone will do with it. udone resolves what the
+        modules below <code>src</code> import, and nothing else:
       </p>
       <ul>
         <li>
-          The modules that <code>index.html</code> loads, what they import, and what that imports in
-          turn, are resolved.
+          The modules below <code>src</code>, what they import, and what that imports in turn, are
+          resolved, whether or not a page loads them.
         </li>
         <li data-since="0.10.0">
           A package that only a style sheet <code>@import</code>s has its style sheets fetched, and

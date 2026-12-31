@@ -721,7 +721,7 @@ func (r *resolving) lock(roots []wanted, chosen map[string]*choice, registries R
 			}
 		}
 		file.NPM[id] = p
-		pkg := Package{ID: id, Name: name, Version: c.version}
+		pkg := Package{ID: id, Name: name, Version: c.version, Scripts: p.Scripts}
 		pkg.Dist.Tarball, pkg.Dist.Integrity = c.info.Dist.Tarball, c.info.Dist.Integrity
 		packages = append(packages, pkg)
 	}
