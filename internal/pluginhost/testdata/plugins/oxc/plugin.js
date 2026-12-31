@@ -4,8 +4,8 @@
 // compiles JSX for React's automatic runtime and, for dev, runs oxc's own
 // Fast Refresh transform, whose signatures are joined into one for udone's
 // refresh runtime as the SWC and Babel plugins do (see ../swc/plugin.js).
-// The loader starts workers that transformSync never uses: the host's page
-// gives it workers that run nothing.
+// transformSync gives the loader's workers no work: the host's page never
+// starts them (see host.js).
 import { transformSync } from "@oxc-transform/binding-wasm32-wasi";
 
 function refreshFor(code) {

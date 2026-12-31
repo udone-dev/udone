@@ -239,21 +239,22 @@ func BenchmarkMarshal(b *testing.B) {
 }
 
 // BenchmarkLoader is Solid's compiler with the plugin's own Node-API shim,
-// against the loader napi-rs generated, unchanged, with no workers and with
-// real ones: one warm transform of each file in turn, and every file at
-// once, with the host's default pages.
+// against the loader napi-rs generated, unchanged, with workers that start
+// when given work, which Solid's never are, and with workers that start at
+// once: one warm transform of each file in turn, and every file at once,
+// with the host's default pages.
 func BenchmarkLoader(b *testing.B) {
 	corpus := solidCorpus(b)
 	for _, l := range []struct {
 		name    string
 		plugin  string
-		workers bool
+		eager  bool
 	}{
 		{"shim", "testdata/plugins/solid", false},
 		{"napi", "testdata/plugins/solid-napi", false},
-		{"napi-workers", "testdata/plugins/solid-napi", true},
+		{"napi-eager", "testdata/plugins/solid-napi", true},
 	} {
-		h := startHost(b, Options{Plugins: []string{l.plugin}, Workers: l.workers})
+		h := startHost(b, Options{Plugins: []string{l.plugin}, EagerWorkers: l.eager})
 		h.opening.Wait()
 		batch := func(b *testing.B) {
 			var g errgroup.Group

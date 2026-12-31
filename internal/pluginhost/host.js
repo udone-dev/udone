@@ -9,52 +9,136 @@
 
 const plugins = []; // by index: { url, make, byCommand: { dev, build } }
 
-// Without real workers (Options.Workers), the page's Worker is NoWorker,
-// which runs nothing. Loaders that napi-rs generates (Solid's, oxc's,
-// Tailwind's) start a pool of workers as they load and wait for each to say
-// "loaded", though a synchronous transform never uses them; their scripts
-// would not load anyway, since a worker has no import map. NoWorker says
-// "loaded". Any other work it is given, a thread to start or async work,
-// fails the hooks from then on with workerError, and never hangs them.
+// The page's Worker is LazyWorker. Loaders that napi-rs generates (Solid's,
+// oxc's, Tailwind's) start a pool of workers as they load and wait for each
+// to say "loaded", though a synchronous transform never uses them. A
+// LazyWorker says "loaded" at once and keeps what it is sent; only when it
+// is given work, a thread to start or async work, does it start the real
+// worker, whose script the host serves bundled (see packages.go), send it
+// all it kept, in order, and from then on stand for it. The real worker's
+// own "loaded", for a "load" already answered, is not passed on.
+//
+// A worker that cannot start fails the hooks from then on with workerError,
+// so that they do not wait for the timeout.
 let workerError;
 let failWorkers;
-const workerAsked = new Promise((_, reject) => (failWorkers = reject));
-workerAsked.catch(() => {}); // seen by the hooks it fails
+const workerFailed = new Promise((_, reject) => (failWorkers = reject));
+workerFailed.catch(() => {}); // seen by the hooks it fails
 
-class NoWorker extends EventTarget {
-  onmessage = null;
-  onerror = null;
-  onmessageerror = null;
+const RealWorker = globalThis.Worker;
+let started = 0; // real workers, for the tests
+
+class LazyWorker extends EventTarget {
   #url;
+  #options;
+  #kept = []; // [message, transfer], until the real worker starts
+  #real;
+  #ended = false;
+  #answered = 0; // "load" messages answered with "loaded"
+  #heard = false; // anything from the real worker
+  #handlers = {}; // onmessage, onerror, onmessageerror
 
-  constructor(url) {
+  constructor(url, options) {
     super();
-    this.#url = String(url);
+    this.#url = new URL(url, location.href).href; // throws as Worker's does
+    this.#options = options;
   }
 
-  postMessage(data) {
-    const emnapi = data?.__emnapi__;
-    if (emnapi?.type === "load") {
-      // emnapi's pool waits for this before the module is instantiated.
-      queueMicrotask(() => this.#answer({ __emnapi__: { type: "loaded", payload: {} } }));
+  postMessage(message, transfer) {
+    if (this.#ended) return;
+    const list = Array.isArray(transfer) ? transfer : (transfer?.transfer ?? []);
+    if (this.#real) {
+      this.#real.postMessage(message, list);
       return;
     }
-    if (data?.__napiRsAddonCrashFlag !== undefined) return; // napi-rs: where to flag a crashed thread
-    const what = emnapi ? `"${emnapi.type}"` : "work";
-    workerError ??= new Error(
-      `this package needs workers: it gave its worker ${this.#url.replace(location.origin, "")} ${what} to do, and plugins get no workers`,
-    );
+    // What postMessage would send, now: a copy, with what it transfers taken
+    // from the sender.
+    const copy = structuredClone({ message, list }, { transfer: list });
+    this.#kept.push(copy);
+    if (message?.__emnapi__?.type === "load") {
+      // emnapi waits for this before the module is instantiated.
+      this.#answered++;
+      queueMicrotask(() => this.#dispatch(new MessageEvent("message", { data: { __emnapi__: { type: "loaded", payload: {} } } })));
+      return;
+    }
+    if (message?.__napiRsAddonCrashFlag !== undefined) return; // napi-rs: where to flag a crashed thread
+    this.#start();
+  }
+
+  #start() {
+    started++;
+    let real;
+    try {
+      real = new RealWorker(this.#url, this.#options);
+    } catch (e) {
+      this.#fail(e);
+      return;
+    }
+    this.#real = real;
+    real.onmessage = (e) => {
+      this.#heard = true;
+      if (this.#answered > 0 && e.data?.__emnapi__?.type === "loaded") {
+        this.#answered--;
+        return;
+      }
+      this.#dispatch(new MessageEvent("message", { data: e.data, ports: [...e.ports] }));
+    };
+    real.onmessageerror = () => this.#dispatch(new MessageEvent("messageerror"));
+    real.onerror = (e) => {
+      if (!this.#heard) this.#fail(new Error(e.message || "its script did not load"));
+      const event = new ErrorEvent("error", { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno, error: e.error, cancelable: true });
+      if (!this.#dispatch(event)) e.preventDefault();
+    };
+    for (const { message, list } of this.#kept) real.postMessage(message, list);
+    this.#kept = null;
+  }
+
+  #fail(cause) {
+    workerError ??= new Error(`the worker ${this.#url.replace(location.origin, "")} did not start: ${cause.message ?? cause}`);
     failWorkers(workerError);
-    throw workerError;
   }
 
-  #answer(data) {
-    const event = new MessageEvent("message", { data });
-    this.dispatchEvent(event);
-    this.onmessage?.(event);
+  /** Dispatches event, and gives false if a listener prevented its default. */
+  #dispatch(event) {
+    if (this.#ended) return true;
+    return this.dispatchEvent(event);
   }
 
-  terminate() {}
+  terminate() {
+    this.#ended = true;
+    this.#kept = null;
+    this.#real?.terminate();
+  }
+
+  // Event handler attributes, called in the order listeners were added, as
+  // a Worker's are.
+  #handler(type) {
+    return this.#handlers[type] ?? null;
+  }
+  #setHandler(type, fn) {
+    if (!(type in this.#handlers)) {
+      this.addEventListener(type, (e) => this.#handlers[type]?.call(this, e));
+    }
+    this.#handlers[type] = typeof fn === "function" ? fn : null;
+  }
+  get onmessage() {
+    return this.#handler("message");
+  }
+  set onmessage(fn) {
+    this.#setHandler("message", fn);
+  }
+  get onerror() {
+    return this.#handler("error");
+  }
+  set onerror(fn) {
+    this.#setHandler("error", fn);
+  }
+  get onmessageerror() {
+    return this.#handler("messageerror");
+  }
+  set onmessageerror(fn) {
+    this.#setHandler("messageerror", fn);
+  }
 }
 
 // What a hook has as this: enough of Rollup's plugin context for the two
@@ -85,8 +169,8 @@ async function instance(i, command) {
  * of its transform hook, as a RegExp's source and flags, for udone to test
  * the files against before it sends one; null takes every file.
  */
-export async function load(urls, { workers = false } = {}) {
-  if (!workers) globalThis.Worker = NoWorker;
+export async function load(urls, { eager = false } = {}) {
+  if (!eager) globalThis.Worker = LazyWorker;
   const found = [];
   for (const url of urls) {
     const { default: make } = await import(url);
@@ -116,13 +200,13 @@ export async function transform(i, command, code, id) {
   const started = performance.now();
   let out;
   try {
-    out = await Promise.race([handler.call(context(plugin.name), code, id), workerAsked]);
+    out = await Promise.race([handler.call(context(plugin.name), code, id), workerFailed]);
   } catch (e) {
-    throw workerError ?? e; // what a package without its workers throws says less
+    throw workerError ?? e; // what a package whose worker failed throws says less
   }
   const ms = performance.now() - started;
   if (out == null) return null;
   return { code: typeof out === "string" ? out : out.code, ms };
 }
 
-globalThis.__udoneHost = { load, transform };
+globalThis.__udoneHost = { load, transform, started: () => started };

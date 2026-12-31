@@ -50,11 +50,12 @@ type Options struct {
 	// Timeout is how long a transform may take before its page is given up
 	// for a new one. 0: defaultTimeout.
 	Timeout time.Duration
-	// Workers gives the plugins real workers: a script a package starts as
-	// one is served bundled (see workers). Without, the page's Worker runs
-	// nothing: it answers what napi-rs loaders wait for as they start, and
-	// fails the transform if it is asked to do work (see host.js).
-	Workers bool
+	// EagerWorkers starts a worker as soon as a package makes one. Without,
+	// the page's Worker starts the real one only when it is given work, and
+	// before that answers what napi-rs loaders wait for as they start (see
+	// host.js). Either way, a script a package starts as a worker is served
+	// bundled (see workers).
+	EagerWorkers bool
 }
 
 // defaultTimeout is the timeout of Options that say 0.
@@ -70,7 +71,7 @@ func defaultPages() int { return min(4, max(1, runtime.NumCPU()/2)) }
 type Host struct {
 	plugins []plugin // as the first page reported them
 	urls    []string // of the plugins' modules, which each page imports
-	workers bool     // Options.Workers
+	eager   bool     // Options.EagerWorkers
 	origin  string   // of the host's server
 	proxy   string   // the gate's address
 	launch  browser.Options
@@ -141,10 +142,7 @@ func Start(ctx context.Context, o Options) (_ *Host, err error) {
 		scopes[prefix], scopes[npmPrefix] = imports, imports
 		mux.Handle(prefix, http.StripPrefix(prefix, http.FileServerFS(os.DirFS(dir))))
 		if len(packages) > 0 {
-			var files http.Handler = npm.Files(os.DirFS(pkgDir), packages)
-			if o.Workers {
-				files = &workers{ctx: context.WithoutCancel(ctx), pkgDir: pkgDir, packages: packages, next: files, bundles: map[string]string{}}
-			}
+			files := &workers{ctx: context.WithoutCancel(ctx), pkgDir: pkgDir, packages: packages, next: npm.Files(os.DirFS(pkgDir), packages), bundles: map[string]string{}}
 			mux.Handle(npmPrefix, http.StripPrefix(npmPrefix, files))
 		}
 		urls = append(urls, prefix+"plugin.js")
@@ -164,7 +162,7 @@ func Start(ctx context.Context, o Options) (_ *Host, err error) {
 	})
 
 	pages := cmp.Or(o.Pages, defaultPages())
-	h := &Host{urls: urls, workers: o.Workers, timeout: cmp.Or(o.Timeout, defaultTimeout), served: make(chan error, 2), idle: make(chan *page, pages)}
+	h := &Host{urls: urls, eager: o.EagerWorkers, timeout: cmp.Or(o.Timeout, defaultTimeout), served: make(chan error, 2), idle: make(chan *page, pages)}
 	h.ctx, h.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	defer func() {
 		if err != nil {

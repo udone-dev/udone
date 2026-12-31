@@ -106,11 +106,11 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string, only []str
 		build    compiler
 		template string
 		final    bool // the plugin gives JavaScript as udone serves it: no esbuild after it
-		workers  bool // real workers in the page (pluginhost.Options.Workers)
+		eager    bool // workers started at once (pluginhost.Options.EagerWorkers)
 	}{
 		{"solid", "internal/pluginhost/testdata/plugins/solid", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, false},
 		{"solid-napi", "internal/pluginhost/testdata/plugins/solid-napi", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, false},
-		{"solid-napi-workers", "internal/pluginhost/testdata/plugins/solid-napi", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, true},
+		{"solid-napi-eager", "internal/pluginhost/testdata/plugins/solid-napi", solidFiles, helper.Development(""), helper.Production(), "internal/scaffold/templates/solid/", false, true},
 		{"react", "internal/pluginhost/testdata/plugins/react", reactFiles,
 			jsx.Compiler{ImportSource: "react", Refresh: true}, jsx.Compiler{ImportSource: "react", Production: true}, "internal/scaffold/templates/react/", false, false},
 		{"react-esbuild", "internal/pluginhost/testdata/plugins/esbuild", reactFiles,
@@ -128,7 +128,7 @@ func run(ctx context.Context, cacheDir string, n int, diffDir string, only []str
 		fmt.Printf("== %s\n", k.name)
 		started := time.Now()
 		h, err := pluginhost.Start(ctx, pluginhost.Options{
-			Browser: browser.Options{CacheDir: cacheDir}, Plugins: []string{k.plugin}, Client: client, CacheDir: cacheDir, Pages: pages, Workers: k.workers,
+			Browser: browser.Options{CacheDir: cacheDir}, Plugins: []string{k.plugin}, Client: client, CacheDir: cacheDir, Pages: pages, EagerWorkers: k.eager,
 		})
 		if err != nil {
 			return err

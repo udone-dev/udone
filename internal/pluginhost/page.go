@@ -56,7 +56,7 @@ func (h *Host) open(ctx context.Context, b *browser.Browser) (*page, error) {
 	p, err := b.OpenProxied(openCtx, h.origin+"/", noRTC, h.proxy, heard)
 	if err == nil {
 		pg := &page{b: b, p: p, gone: gone}
-		if err = pg.start(openCtx, h.urls, h.workers); err == nil {
+		if err = pg.start(openCtx, h.urls, h.eager); err == nil {
 			return pg, nil
 		}
 		err = errors.Join(err, p.Close())
@@ -69,8 +69,8 @@ func (h *Host) open(ctx context.Context, b *browser.Browser) (*page, error) {
 }
 
 // start waits for the page to load, and imports the plugins at urls, with
-// real workers or not.
-func (pg *page) start(ctx context.Context, urls []string, workers bool) error {
+// workers that start at once (eager) or when given work.
+func (pg *page) start(ctx context.Context, urls []string, eager bool) error {
 	// Inspector's events say when the page crashes or closes.
 	if err := pg.p.Call(ctx, "Inspector.enable", nil, nil); err != nil {
 		return err
@@ -82,7 +82,7 @@ func (pg *page) start(ctx context.Context, urls []string, workers bool) error {
 	if err != nil {
 		return err
 	}
-	if err := pg.p.Eval(ctx, fmt.Sprintf(`import("/host.js").then((h) => h.load(%s, { workers: %t }))`, urlsJSON, workers), &pg.plugins); err != nil {
+	if err := pg.p.Eval(ctx, fmt.Sprintf(`import("/host.js").then((h) => h.load(%s, { eager: %t }))`, urlsJSON, eager), &pg.plugins); err != nil {
 		return fmt.Errorf("load the plugins: %w", err)
 	}
 	var fn struct {
