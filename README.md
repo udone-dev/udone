@@ -35,6 +35,10 @@ udone check             # type errors; -baseline widely also reports newer web f
 
 `udone tidy` makes `package.json` and `js.lock` match what `src` imports.
 
+## Docker
+
+Build your site from `ghcr.io/udone-dev/udone`, with no Node.js image and no `npm ci` in your Dockerfile. For a small React app, the build stage downloads 15 MB, not 95 MB: [the Dockerfile, and how it was measured](https://docs.udone.dev/docker).
+
 ## Learn more
 
 - Docs: [docs.udone.dev](https://docs.udone.dev)

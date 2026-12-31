@@ -906,6 +906,27 @@ code {
   color: var(--code-faint);
 }
 
+.dockerfiles {
+  margin-top: 2.5rem;
+  display: grid;
+  gap: 1.5rem;
+}
+
+.dockerfiles-more {
+  margin: 1rem 0 0;
+}
+
+.dockerfile {
+  margin: 0;
+  padding: 1rem 1.25rem 1.25rem;
+  overflow-x: auto;
+  color: var(--code-text);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
+
 /* A sub-heading under the section's title, not a second title. */
 .footprint-times {
   margin: 0 0 0.75rem;

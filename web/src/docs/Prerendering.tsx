@@ -151,7 +151,7 @@ export default function Prerendering() {
           <span data-since="0.10.0">{" "}before udone 0.10.0</span> has no such browser, nor
           does the Docker image. Install Chromium, and set <code>UDONE_BROWSER</code> to its full
           path, or to the DevTools address of one that runs.{" "}
-          For Docker, there is <a href="/deploying#docker">a Dockerfile</a> that does so.{" "}
+          For Docker, there is <a href="/docker#prerendering">a Dockerfile</a> that does so.{" "}
           <span data-since="0.10.0">
             That browser takes the place of udone's own, and the build fails without it.
           </span>
