@@ -50,7 +50,7 @@ jobs:
           grep '<h1>' "$app/dist/index.html"
           echo 'import { test } from "udone:test"; test("has a page", () => { document.body.append("text"); });' > "$app/src/page_test.ts"
           "$udone" test "$app" | tee /dev/stderr | grep '^ok.*page_test.ts'
-          "$udone" shot -o "$RUNNER_TEMP/home.png" "$app" /
+          (cd "$app" && "$udone" shot -o "$RUNNER_TEMP/home.png" /)
           file "$RUNNER_TEMP/home.png" | grep 'PNG image data, 1280 x'
       - run: bash docker/test/test.sh "$RUNNER_TEMP/dist"
 
