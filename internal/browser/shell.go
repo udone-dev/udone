@@ -42,7 +42,6 @@ var shellSHA256 = map[string]string{
 // system that lacks it, as Alpine does, whose C library is musl, cannot run it.
 var linuxLoader = map[string]string{
 	"amd64": "/lib64/ld-linux-x86-64.so.2",
-	"arm64": "/lib/ld-linux-aarch64.so.1",
 }
 
 // ErrNoBuild is the error of Launch on a platform chrome-headless-shell has
@@ -57,8 +56,6 @@ func shellPlatform(goos, goarch string, exists func(string) bool) (string, error
 		return "", fmt.Errorf("%w, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER to its full path", ErrNoBuild)
 	case goos == "linux" && goarch == "amd64":
 		return "linux64", nil
-	case goos == "linux" && goarch == "arm64":
-		return "linux-arm64", nil
 	case goos == "darwin" && goarch == "arm64":
 		return "mac-arm64", nil
 	case goos == "darwin" && goarch == "amd64":
