@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -22,6 +23,13 @@ var direct = &http.Client{Transport: &http.Transport{}}
 // /json/version.
 func ParseEndpoint(value string) (*url.URL, error) {
 	u, err := url.Parse(value)
+	if strings.ContainsAny(value, "@?#") { // it may hold a secret
+		if err != nil {
+			value, err = "…", errors.New("it is not a URL")
+		} else {
+			value = withoutSecrets(u)
+		}
+	}
 	if err == nil {
 		switch {
 		case u.Scheme != "ws" && u.Scheme != "wss" && u.Scheme != "http" && u.Scheme != "https":
@@ -36,6 +44,31 @@ func ParseEndpoint(value string) (*url.URL, error) {
 	return u, nil
 }
 
+// withoutSecrets is u for an error, which may end in CI's log: without its
+// password and its query, which may be a token.
+func withoutSecrets(u *url.URL) string {
+	shown := *u
+	if shown.RawQuery != "" {
+		shown.RawQuery = "xxxxx" // as Redacted writes a password
+	}
+	shown.Fragment, shown.RawFragment = "", ""
+	if _, host, ok := strings.Cut(shown.Opaque, "@"); ok { // user:password@host, with no scheme
+		shown.Opaque = "xxxxx@" + host
+	}
+	return shown.Redacted()
+}
+
+// endpointError is the error err of the browser at u, which UDONE_BROWSER
+// names. net/http's errors repeat the URL, with its query: only why it failed
+// is kept of them.
+func endpointError(u *url.URL, err error) error {
+	var request *url.Error
+	if errors.As(err, &request) {
+		err = request.Err
+	}
+	return namedError(withoutSecrets(u), err)
+}
+
 // connectBrowser connects to the running browser whose endpoint is u. A
 // browser at an HTTP endpoint may still be starting, as one in a service
 // container does, so it is asked until it answers or browserStartTimeout
@@ -45,12 +78,12 @@ func connectBrowser(ctx context.Context, u *url.URL) (*Browser, error) {
 	if u.Scheme == "http" || u.Scheme == "https" {
 		var err error
 		if ws, err = versionEndpoint(ctx, u); err != nil {
-			return nil, namedError(u.String(), err)
+			return nil, endpointError(u, err)
 		}
 	}
 	c, err := dialCDP(ctx, ws)
 	if err != nil {
-		return nil, namedError(u.String(), err)
+		return nil, endpointError(u, err)
 	}
 	return &Browser{cdp: c}, nil
 }
@@ -67,7 +100,7 @@ func versionEndpoint(ctx context.Context, u *url.URL) (string, error) {
 		if err == nil {
 			parsed, err := url.Parse(ws)
 			if err != nil || (parsed.Scheme != "ws" && parsed.Scheme != "wss") {
-				return "", fmt.Errorf("%s names %q, not a WebSocket URL", version, ws)
+				return "", errors.New("/json/version names no WebSocket URL")
 			}
 			parsed.Host = u.Host
 			if u.Scheme == "https" {
@@ -77,7 +110,7 @@ func versionEndpoint(ctx context.Context, u *url.URL) (string, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return "", fmt.Errorf("%s: %w", version, err)
+			return "", fmt.Errorf("/json/version: %w", err)
 		case <-time.After(200 * time.Millisecond):
 		}
 	}

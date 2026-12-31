@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An error about the browser at the address in `UDONE_BROWSER` leaves out the address's password and query, as in `?token=…`, which ended up in CI's log.
 - `udone tidy` resolves an app that shadcn/ui sets up, with `@import "shadcn/tailwind.css";` in its style sheet: a package that only style sheets under `src` `@import`, and no module there mentions, is locked for its sheets, without its dependencies, which the page never loads. Those of shadcn, its command-line tool's, asked for several versions of eight packages, and `tidy` stopped on them. `js.lock` marks such a package `"sheetsOnly": true`; once a module imports it, `tidy` resolves its dependencies as before, and `dev` and `build` say to run it (#655).
 
 ## [v0.9.0] - 2026-12-28

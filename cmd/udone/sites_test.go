@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -11,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/foalk-inc/udone/internal/apptest"
@@ -102,11 +105,11 @@ func TestBuild_Sites(t *testing.T) {
 	}
 }
 
-// TestBuild_Sites_BrowserGone builds an app of two sites, and the browser goes
-// as the first is to render: the second is prerendered all
-// the same, or, if the browser UDONE_BROWSER names does not come back, the
-// build fails and leaves the last build of it as it was.
-func TestBuild_Sites_BrowserGone(t *testing.T) {
+// TestBuild_BrowserGone builds an app whose browser goes, as the first of two
+// sites is to render, or while the only one compiles: what is still to render
+// is prerendered all the same, or, if the browser UDONE_BROWSER names does not
+// come back, the build fails.
+func TestBuild_BrowserGone(t *testing.T) {
 	b := browsertest.Launch(t)
 	defer func() { assert.NoError(t, b.Stop()) }()
 	p, err := b.Open(t.Context(), "about:blank", "", nil)
@@ -128,18 +131,36 @@ func TestBuild_Sites_BrowserGone(t *testing.T) {
 	cache := t.TempDir()
 
 	tests := map[string]struct {
+		compiling bool // it goes while the only site compiles
 		comesBack bool
 		wantCode  int
 		wantErr   string
-		want      string // in the second site's page
+		want      map[string]string // in the page of each output
 	}{
-		"comes back": {comesBack: true, wantErr: "warning: prerender: / was not rendered", want: `>docs</div>`},
-		"stays away": {wantCode: 1, wantErr: "udone: prerender: UDONE_BROWSER=ws://", want: "the last docs"},
+		"after a site, and comes back": {comesBack: true, wantErr: "warning: prerender: / was not rendered", want: map[string]string{"docs.dist": ">docs</div>"}},
+		"after a site, and stays away": {wantCode: 1, wantErr: "udone: prerender: UDONE_BROWSER=ws://", want: map[string]string{"docs.dist": "the last docs"}},
+		"compiling, and comes back":    {compiling: true, comesBack: true, want: map[string]string{"dist": ">www</div>"}},
+		"compiling, and stays away":    {compiling: true, wantCode: 1, wantErr: "udone: prerender: UDONE_BROWSER=ws://"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			// The first connection ends at its first command, and the next is
-			// to the browser.
+			app := apptest.App(t, map[string]string{
+				"package.json":         `{"private": true}`,
+				"index.html":           `<html><head><link rel="icon" href="/icon.png"><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/www.ts"></script></body></html>`,
+				"src/www.ts":           `document.getElementById("root")!.textContent = "www";`,
+				"icon.png":             "",
+				"dist/last.txt":        "",
+				"docs.dist/index.html": "the last docs",
+			})
+			if tt.compiling {
+				// Takes a while to write, once the last build is cleared.
+				require.NoError(t, os.Truncate(filepath.Join(app, "icon.png"), 64<<20))
+			} else {
+				require.NoError(t, os.WriteFile(filepath.Join(app, "docs.index.html"), []byte(`<html><head><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/docs.ts"></script></body></html>`), 0o644))
+				require.NoError(t, os.WriteFile(filepath.Join(app, "src", "docs.ts"), []byte(`document.getElementById("root")!.textContent = "docs";`), 0o644))
+			}
+			// The first connection ends once the build clears dist, or at its
+			// first command, and the next is to the browser.
 			proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: endpoint.Host})
 			var connections atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,8 +170,15 @@ func TestBuild_Sites_BrowserGone(t *testing.T) {
 					if !assert.NoError(t, err) {
 						return
 					}
-					_, _, err = conn.Read(r.Context())
-					assert.NoError(t, err)
+					if tt.compiling {
+						assert.Eventually(t, func() bool {
+							_, err := os.Stat(filepath.Join(app, "dist", "last.txt"))
+							return errors.Is(err, fs.ErrNotExist)
+						}, 30*time.Second, time.Millisecond)
+					} else {
+						_, _, err = conn.Read(r.Context())
+						assert.NoError(t, err)
+					}
 					assert.NoError(t, conn.CloseNow())
 				case tt.comesBack:
 					proxy.ServeHTTP(w, r)
@@ -160,14 +188,6 @@ func TestBuild_Sites_BrowserGone(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("UDONE_BROWSER", "ws"+strings.TrimPrefix(server.URL, "http")+endpoint.Path)
-			app := apptest.App(t, map[string]string{
-				"package.json":         `{"private": true}`,
-				"index.html":           `<html><head><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/www.ts"></script></body></html>`,
-				"docs.index.html":      `<html><head><!-- importmap --></head><body><div id="root"></div><script type="module" src="/src/docs.ts"></script></body></html>`,
-				"src/www.ts":           `document.getElementById("root")!.textContent = "www";`,
-				"src/docs.ts":          `document.getElementById("root")!.textContent = "docs";`,
-				"docs.dist/index.html": "the last docs",
-			})
 			require.Equal(t, 0, cli([]string{"tidy", "-cache", cache, app}), "tidy")
 			var code int
 
@@ -176,9 +196,11 @@ func TestBuild_Sites_BrowserGone(t *testing.T) {
 			assert.Equal(t, tt.wantCode, code, stderr)
 			assert.Contains(t, stderr, tt.wantErr)
 			assert.NotContains(t, stderr, "did not stop cleanly")
-			page, err := os.ReadFile(filepath.Join(app, "docs.dist", "index.html"))
-			require.NoError(t, err)
-			assert.Contains(t, string(page), tt.want)
+			for out, want := range tt.want {
+				page, err := os.ReadFile(filepath.Join(app, out, "index.html"))
+				require.NoError(t, err)
+				assert.Contains(t, string(page), want)
+			}
 		})
 	}
 }
