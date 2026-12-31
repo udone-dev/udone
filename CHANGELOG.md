@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `udone tidy` resolves an app that shadcn/ui sets up, with `@import "shadcn/tailwind.css";` in its style sheet: a package that only style sheets under `src` `@import`, and no module there mentions, is locked for its sheets, without its dependencies, which the page never loads. Those of shadcn, its command-line tool's, asked for several versions of eight packages, and `tidy` stopped on them. `js.lock` marks such a package `"sheetsOnly": true`; once a module imports it, `tidy` resolves its dependencies as before, and `dev` and `build` say to run it (#655).
+
 ## [v0.9.0] - 2026-12-28
 
 **`udone shot -compare` tells which pages a change reached.** It compares each shot with an earlier one and says which routes differ, by how many pixels and where, and exits with 1 if any does, so CI can fail on it. Shots hold still for it: the caret and animations stop before each.

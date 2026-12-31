@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -174,7 +175,11 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 			}
 			updated.DevDependencies[tailwindPackage] = "^4" // the plugin compiles Tailwind 4
 		}
-		packages, resolved, err := r.Resolve(ctx, updated.Without(unchanged.LeftOut).Reqs(), lock, false)
+		sheetsOnly, err := SheetsOnly(appDir, updated)
+		if err != nil {
+			return Result{}, err
+		}
+		packages, resolved, err := r.Resolve(ctx, updated.Without(unchanged.LeftOut).ForSheets(sheetsOnly).Reqs(), lock, false)
 		if err != nil {
 			return Result{}, explainUnknown(err, appDir, locals, walked)
 		}
@@ -221,6 +226,66 @@ func Unused(appDir string, m npm.Manifest, tools []string) ([]string, error) {
 	_, text, err := sources(appDir)
 	return unused(text, m, tools), err
 }
+
+// SheetsOnly lists, sorted, the packages m declares that only style sheets
+// under src @import: no module there mentions them, no plugin of m uses them,
+// and no local package depends on them. The page loads their sheets and none
+// of their modules, so they are resolved without their dependencies (see
+// npm.Manifest.ForSheets), as shadcn is, whose package is also a command-line
+// tool, for "shadcn/tailwind.css".
+func SheetsOnly(appDir string, m npm.Manifest) ([]string, error) {
+	srcDir := filepath.Join(appDir, "src")
+	if _, err := os.Stat(srcDir); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	app := os.DirFS(appDir)
+	var modules strings.Builder
+	imported := map[string]bool{}
+	err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		ext := path.Ext(name)
+		if ext != ".css" && !slices.Contains(moduleExts, ext) {
+			return nil
+		}
+		content, err := fs.ReadFile(app, name)
+		if err != nil {
+			return err
+		}
+		if ext != ".css" {
+			modules.Write(content)
+			modules.WriteByte('\n')
+			return nil
+		}
+		for _, at := range tailwind.ImportURLs(content) {
+			if url := string(content[at[0]:at[1]]); importmap.PackageImport(app, name, url) {
+				imported[importmap.PackageName(url)] = true
+			}
+		}
+		return nil
+	})
+	if err != nil || len(imported) == 0 {
+		return nil, err
+	}
+	locals, err := localpkg.Read(appDir)
+	if err != nil {
+		return nil, err
+	}
+	text := modules.String()
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(imported)) {
+		if !m.Declares(name) || mentions(text, name) || implied(m.Udone.Plugins, name) ||
+			slices.ContainsFunc(locals, func(p localpkg.Package) bool { _, ok := p.Ranges[name]; return ok }) {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+// moduleExts are the extensions of the modules that sources reads.
+var moduleExts = []string{".ts", ".tsx", ".js", ".jsx", ".mjs"}
 
 // unused lists which of tools neither text, all of src, nor m's plugins use.
 // An npm alias is used only if text imports it: one kept would be an error
@@ -342,9 +407,7 @@ func sources(appDir string) (files []string, text string, err error) {
 		if err != nil || entry.IsDir() {
 			return err
 		}
-		switch filepath.Ext(name) {
-		case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".css":
-		default:
+		if ext := filepath.Ext(name); ext != ".css" && !slices.Contains(moduleExts, ext) {
 			return nil
 		}
 		content, err := os.ReadFile(name)

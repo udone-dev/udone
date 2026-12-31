@@ -289,6 +289,14 @@ func TestResolving(t *testing.T) {
 		"a version the registry gives as null": {
 			registry: fakeRegistry{"a": {"1.0.0": "null"}}, reqs: []string{"a@^1.0.0"}, wantErr: []string{"a@^1.0.0", "no version satisfies"},
 		},
+		"a package only style sheets import, without its dependencies": {
+			registry: fakeRegistry{"shadcn": {"4.0.0": deps(`"cn":"^0.2.4"`)}, "cn": {"0.2.4": "", "0.5.2": ""}},
+			reqs:     []string{"sheets:shadcn@^4.0.0", "cn@^0.5.2"}, want: []string{"shadcn@4.0.0", "cn@0.5.2"},
+		},
+		"a package only style sheets import, that another depends on": {
+			registry: fakeRegistry{"a": {"1.0.0": deps(`"s":"^1.0.0"`)}, "s": {"1.0.0": deps(`"b":"^1.0.0"`)}, "b": {"1.0.0": ""}},
+			reqs:     []string{"a@^1.0.0", "sheets:s@^1.0.0"}, want: []string{"a@1.0.0", "s@1.0.0", "b@1.0.0"},
+		},
 		"a dependency that is not in the registry": {
 			registry: fakeRegistry{"a": {"1.0.0": deps(`"b":"github:x/b"`)}}, reqs: []string{"a@1"}, wantErr: []string{"a@1.0.0 depends on b", "github:x/b"},
 		},
