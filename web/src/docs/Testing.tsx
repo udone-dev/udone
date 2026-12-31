@@ -93,6 +93,13 @@ const remote = `chromium --headless --remote-debugging-port=9222 \\
   --autoplay-policy=no-user-gesture-required --lang=en-US
 UDONE_BROWSER=http://127.0.0.1:9222 udone test`;
 
+// CI installs these (docker/test).
+const libraries = import.meta.glob("/src/docs/docker/libraries.sh", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+})["/src/docs/docker/libraries.sh"]!.trim();
+
 export default function Testing() {
   return (
     <>
@@ -184,14 +191,19 @@ export default function Testing() {
       <h2>Using another browser</h2>
       <p>
         udone downloads a Chrome without a window, about 130 MB, the first time. To use a Chromium
-        of your own, start it on the same machine and name its address. On Linux on ARM udone
-        has none to download, so do this:
+        of your own, start it on the same machine and name its address. On Linux on ARM
+        <span data-since="0.10.0">{" "}before udone 0.10.0</span>, udone has none to download, so do this:
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
       <p data-since="0.8.1">
         Or let udone start it: set <code>UDONE_BROWSER</code> to its full path, as{" "}
         <code>/usr/bin/chromium</code>.
       </p>
+      <p id="libraries">
+        A bare Debian or Ubuntu, as in most container images, lacks libraries that Chrome needs.
+        On current ones, install them with:
+      </p>
+      <CodeBlock code={libraries} label="Shell" />
       <p>
         On Linux systems that forbid it, such as Ubuntu 24.04 and most containers, the browser runs
         without its sandbox, and udone says so. It loads only your tests and the packages you have

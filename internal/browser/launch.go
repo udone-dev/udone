@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/url"
 	"runtime"
+
+	"github.com/foalk-inc/udone/internal/libc"
 )
 
 // Options say which browser Launch gives.
@@ -47,6 +49,7 @@ func Launch(ctx context.Context, o Options) (*Browser, error) {
 		if exe, err = fetchShell(ctx, o); err != nil {
 			return nil, err
 		}
+		return startShell(ctx, exe, append([]string{"--headless"}, o.sandboxArgs()...))
 	}
 	return o.start(ctx, exe, "--headless")
 }
@@ -71,7 +74,7 @@ func namedError(value string, err error) error {
 // fetchShell is the chrome-headless-shell in o.CacheDir, fetched if it is not
 // there.
 func fetchShell(ctx context.Context, o Options) (string, error) {
-	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, exists)
+	platform, err := shellPlatform(runtime.GOOS, runtime.GOARCH, libc.Musl(), exists)
 	if err != nil {
 		return "", err
 	}

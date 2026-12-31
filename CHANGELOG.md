@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On Linux on ARM, udone downloads its own browser, as elsewhere: `build` prerenders, and `test` and `shot` run, with no Chromium to install. Alpine still needs one, named by `UDONE_BROWSER`.
+- When udone's browser cannot start for want of the system's libraries, as in a bare Debian or Ubuntu image, the error says so and what to do.
 - `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`, or to the file `-coverprofile` names.
 
 ### Changed
@@ -16,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `udone build` fails, and leaves the last build as it was, if the browser that `UDONE_BROWSER` puts in place of udone's own cannot be used: it does not start, nothing answers at its address, or the value is neither a full path nor a DevTools endpoint. It only warned, so a site could go out without its prerendered pages. Correct `UDONE_BROWSER`, or unset it for udone's own browser. Where that one cannot run, `build` still only warns.
 - The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
 - A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
+- An import with a colon in it that is no URL, such as `node:fs` or `virtual:pwa-register`, stops with `imports "node:fs", which udone cannot resolve`, as any import udone cannot resolve does; before, only `node:` had an error of its own, and the rest were taken for packages. (#681).
+- When a file of a package cannot be resolved and the package has an install script, the error says that the package makes files with an install script, which udone does not run (#681).
+- An unknown name in `udone.plugins` now says that udone runs only its own plugins, and lists them; two runtime plugins say to keep the one the app's JSX is written for (#681).
 
 ### Deprecated
 

@@ -74,7 +74,7 @@ func readLock(reqs []string, lock []byte, jsrRegistry string, frozen bool) (pack
 			return nil, nil, fmt.Errorf("js.lock: %q is not name@version", id)
 		}
 		var pkg Package
-		pkg.ID, pkg.Name, pkg.Version = id, name, version
+		pkg.ID, pkg.Name, pkg.Version, pkg.Scripts = id, name, version, p.Scripts
 		pkg.Dist.Tarball = defaultTarball(name, version)
 		// A lock may not send a package elsewhere than to its registry.
 		if strings.HasPrefix(name, jsrScope) {

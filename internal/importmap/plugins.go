@@ -59,7 +59,7 @@ func unknownPlugin(name string) error {
 		return fmt.Errorf("package.json: udone does what the %s plugin did with no plugin since 0.5.0 (%s); take %q out of udone.plugins", name, does, name)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "package.json: unknown plugin %q in udone.plugins; the plugins are:", name)
+	fmt.Fprintf(&b, "package.json: unknown plugin %q in udone.plugins: udone runs only its own plugins, which are:", name)
 	for _, p := range builtIn {
 		fmt.Fprintf(&b, "\n  %-14s %s", p.name, p.does)
 	}
