@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "udone": {
+    "plugins": [
+      "preact"
+    ]
+  },
+  "dependencies": {
+    "preact": "^11.3.0"
+  }
+}
