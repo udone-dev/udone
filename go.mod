@@ -7,6 +7,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/coder/websocket v1.8.16
 	github.com/evanw/esbuild v0.28.2
+	github.com/fastschema/qjs v0.1.1
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-json-experiment/json v1.27.2
 	github.com/mackerelio/go-osstat v0.2.9
