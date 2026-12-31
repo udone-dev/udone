@@ -198,7 +198,7 @@ type config struct {
 	minAge, timeout                                        time.Duration
 	parallel                                               int
 	update, verbose, check, browsers, webFeatures, offline bool
-	inspect                                                bool
+	inspect, coverage                                      bool
 	tests                                                  []string // the test files udone test names, if any
 	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
 	shot                                                   shotConfig
@@ -400,6 +400,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		own.DurationVar(&cfg.timeout, "timeout", time.Minute, "fail a test file that has not finished in this time (0: no limit)")
 		own.IntVar(&cfg.parallel, "parallel", 0, "how many test files run at once, each in a page of its own (default: up to 4)")
 		own.BoolVar(&cfg.inspect, "inspect", false, "run in a Chrome or Edge window with DevTools open, one file at a time with no timeout, each waiting before its tests until resumed")
+		own.BoolVar(&cfg.coverage, "coverage", false, "also count the lines of src the tests run: a summary of each file, and lcov in DIR/coverage/lcov.info")
 		own.BoolVar(&cfg.bench.on, "bench", false, "run the benchmarks, one file at a time, and no tests")
 		cfg.bench.Time = testrun.Benchtime{D: time.Second}
 		own.Var(&cfg.bench.Time, "benchtime", "with -bench: run each benchmark for this long, or this many times, as 100x")
@@ -495,6 +496,9 @@ func parseBench(cfg *config, set *flag.FlagSet) error {
 			}
 		}
 		return nil
+	}
+	if cfg.coverage {
+		return errors.New("udone test: -coverage counts what the tests run, and -bench runs none")
 	}
 	if cfg.bench.Count < 1 {
 		return errors.New("udone test: -count must be 1 or more")
@@ -1060,7 +1064,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		b.DevTools = cfg.inspect
 		return testrun.Run(ctx, testrun.Options{
 			Dev: served, Files: files, Run: cfg.run, Browser: b, Timeout: cfg.timeout, Parallel: cfg.parallel, Inspect: cfg.inspect, Verbose: cfg.verbose,
-			Bench: bench, Out: os.Stdout, Log: os.Stderr,
+			Bench: bench, Coverage: cfg.coverage, Out: os.Stdout, Log: os.Stderr,
 		})
 	case "dev":
 		pkgDir := treeDir(cacheDir, treeID)

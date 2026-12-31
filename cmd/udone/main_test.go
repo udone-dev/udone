@@ -122,6 +122,10 @@ func TestParse(t *testing.T) {
 			args: []string{"test", "-bench", "-timeout", "1m"},
 			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, bench: benchConfig{on: true, Bench: benchDefaults.Bench}},
 		},
+		"test with coverage": {
+			args: []string{"test", "-coverage"},
+			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, coverage: true, bench: benchDefaults},
+		},
 		"test in DevTools": {
 			args: []string{"test", "-inspect"},
 			want: config{command: "test", app: ".", cache: "/cache", minAge: 24 * time.Hour, timeout: time.Minute, inspect: true, bench: benchDefaults},
@@ -310,6 +314,7 @@ func TestParse_BenchUsage(t *testing.T) {
 		"-count must be 1 or more":        {"test", "-bench", "-count", "0"},
 		"-cpu-throttle must be 1 or more": {"test", "-bench", "-cpu-throttle", "0.5"},
 		"invalid count":                   {"test", "-bench", "-benchtime", "0x"},
+		"-bench runs none":                {"test", "-bench", "-coverage"},
 	}
 	for want, args := range tests {
 		t.Run(want, func(t *testing.T) {

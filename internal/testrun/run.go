@@ -49,6 +49,10 @@ type Options struct {
 	// Bench, unless nil, runs the files' benchmarks, one file at a time, in
 	// place of their tests.
 	Bench *Bench
+	// Coverage has V8 count the lines of the app's src that the tests run,
+	// and writes them as lcov to coverage/lcov.info of the app, with a
+	// summary to Out. Workers are not counted.
+	Coverage bool
 }
 
 // ErrFailed is what Run returns when a test failed, once it has said so.
@@ -249,6 +253,10 @@ func Run(ctx context.Context, o Options) (err error) {
 	served := make(chan error, 1)
 	start := time.Now()
 	serveOptions := o.Dev
+	sources := &dev.Sources{}
+	if o.Coverage {
+		serveOptions.Sources = sources
+	}
 	serveOptions.Tests = &dev.Tests{
 		Files: o.Files,
 		Report: func(file string, e testapi.Event) {
@@ -319,6 +327,8 @@ func Run(ctx context.Context, o Options) (err error) {
 		}
 	}()
 	failed, printed := false, false
+	covered := coverage{}
+	var coverErr error
 	for i := range o.Files {
 		var r fileResult
 		select {
@@ -336,6 +346,10 @@ func Run(ctx context.Context, o Options) (err error) {
 				return err
 			}
 		}
+		covered.add(ctx, sources, origin, r.coverage)
+		if r.coverErr != nil {
+			coverErr = errors.Join(coverErr, fmt.Errorf("coverage of %s: %w", r.file, r.coverErr))
+		}
 		text, ok := report(r, origin, o.Verbose)
 		failed = failed || !ok
 		printed = printed || text != ""
@@ -351,6 +365,18 @@ func Run(ctx context.Context, o Options) (err error) {
 		}
 		_, err := fmt.Fprintln(o.Out, "no "+what)
 		return err
+	}
+	if o.Coverage {
+		if coverErr != nil {
+			return coverErr
+		}
+		written := filepath.Join(o.Dev.AppDir, coverageFile)
+		if err := covered.write(written); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(o.Out, covered.summary(written)); err != nil {
+			return err
+		}
 	}
 	if failed {
 		_, err := fmt.Fprintln(o.Out, "FAIL")
@@ -422,6 +448,9 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 		case <-ctx.Done():
 			r.ended = "stopped"
 		}
+		if o.Coverage && ctx.Err() == nil {
+			r.coverage, r.coverErr = takeCoverage(ctx, pg)
+		}
 		_ = pg.Close() // not actionable: the browser disposes of the page's context when udone disconnects
 	}
 	r.elapsed = time.Since(start)
@@ -430,23 +459,31 @@ func (o Options) runFile(ctx context.Context, b *browser.Browser, origin, file s
 }
 
 // open opens page, the URL of the test file named file, in b. With
-// o.Inspect, the page waits in the debugger before the file's first
-// statement, once the modules it imports have run, and so before its tests:
-// a breakpoint udone sets, which DevTools shows as any pause.
+// o.Coverage, V8 counts what runs from the first script. With o.Inspect,
+// the page waits in the debugger before the file's first statement, once
+// the modules it imports have run, and so before its tests: a breakpoint
+// udone sets, which DevTools shows as any pause.
 func (o Options) open(ctx context.Context, b *browser.Browser, origin, file, page string, listen func(string, json.RawMessage)) (*browser.Page, error) {
-	if !o.Inspect {
+	if !o.Inspect && !o.Coverage {
 		return b.Open(ctx, page, "", listen)
 	}
 	pg, err := b.Open(ctx, "about:blank", "", listen)
 	if err != nil {
 		return nil, err
 	}
-	err = pg.Call(ctx, "Debugger.enable", nil, nil)
-	if err == nil {
-		err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + "/" + browserPath(file), "lineNumber": 0}, nil)
+	if o.Coverage {
+		err = startCoverage(ctx, pg)
+	}
+	if err == nil && o.Inspect {
+		err = pg.Call(ctx, "Debugger.enable", nil, nil)
+		if err == nil {
+			err = pg.Call(ctx, "Debugger.setBreakpointByUrl", map[string]any{"url": origin + "/" + browserPath(file), "lineNumber": 0}, nil)
+		}
+		if err == nil {
+			o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
+		}
 	}
 	if err == nil {
-		o.notef("%s waits before its tests: resume it in DevTools, at %s", file, pg.DevToolsURL())
 		err = pg.Navigate(ctx, page)
 	}
 	if err != nil {
