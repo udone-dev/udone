@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
+
 ## [v0.9.0] - 2026-12-28
 
 **`udone shot -compare` tells which pages a change reached.** It compares each shot with an earlier one and says which routes differ, by how many pixels and where, and exits with 1 if any does, so CI can fail on it. Shots hold still for it: the caret and animations stop before each.

@@ -856,7 +856,7 @@ func (s *server) cssModule(name string) (css, classes string, err error) {
 	if uses, err := tailwind.UsesFile(s.app, name); err != nil {
 		return "", "", err
 	} else if uses {
-		return "", "", fmt.Errorf("%s: a CSS module that uses Tailwind is not supported", name)
+		return "", "", fmt.Errorf("%s: a CSS module that uses Tailwind is not supported: use Tailwind in a plain style sheet, and keep CSS modules to plain CSS", name)
 	}
 	css, classes, err = compat.CSSModule(s.dir, name, false)
 	if err == nil {

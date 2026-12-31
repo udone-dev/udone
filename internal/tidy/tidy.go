@@ -126,7 +126,7 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	}
 	for _, name := range slices.Sorted(maps.Keys(used)) {
 		if npm.IsViteTool(name) {
-			return Result{}, fmt.Errorf("the app imports %q, a Vite package udone does not run", name)
+			return Result{}, fmt.Errorf("the app imports %q, a Vite package udone does not run: udone runs no build plugins or tools but its own; take the import out (https://docs.udone.dev/scope)", name)
 		}
 	}
 
