@@ -156,6 +156,12 @@ func (b *Browser) Version(ctx context.Context) (string, error) {
 	return version.Product, err
 }
 
+// Call sends the DevTools command method with params to the browser itself,
+// not to a page, and decodes its result into result, which may be nil.
+func (b *Browser) Call(ctx context.Context, method string, params, result any) error {
+	return b.cdp.call(ctx, method, params, result)
+}
+
 // ErrNotLoaded is the error of Open when the browser could not load the
 // page at all, as net::ERR_CONNECTION_REFUSED says.
 var ErrNotLoaded = errors.New("the browser could not load the page")
@@ -170,7 +176,8 @@ type Page struct {
 
 // Open opens url in a page of a browser context of its own, so that pages
 // share no storage. listen hears each of the page's Network events, one at a
-// time, from its first request, and those of the domains enabled later. script, unless it is "", runs in the page
+// time, from its first request, and those of the domains enabled later, and
+// Target.detachedFromTarget if the page closes before Close. script, unless it is "", runs in the page
 // before any script of the page's own.
 //
 // The browser disposes of the context when udone's connection ends, so that

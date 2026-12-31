@@ -70,10 +70,20 @@ func (c *cdp) read(ctx context.Context) {
 			return
 		}
 		if r.ID == 0 { // an event
+			session := r.SessionID
+			if r.Method == "Target.detachedFromTarget" && session == "" {
+				// The browser's own, about a session: the page has closed.
+				var detached struct {
+					SessionID string `json:"sessionId"`
+				}
+				if json.Unmarshal(r.Params, &detached) == nil {
+					session = detached.SessionID
+				}
+			}
 			c.mu.Lock()
-			listener := c.listeners[r.SessionID]
+			listener := c.listeners[session]
 			c.mu.Unlock()
-			if listener != nil && r.SessionID != "" {
+			if listener != nil && session != "" {
 				listener(r.Method, r.Params)
 			}
 			continue
@@ -101,6 +111,10 @@ func (c *cdp) listen(session string, listener func(method string, params json.Ra
 	}
 }
 
+// ErrGone is the error of a call to a browser that has exited, or whose
+// connection has ended.
+var ErrGone = errors.New("the browser has gone")
+
 // sendTimeout is how long a command may take to send, to a browser that no
 // longer reads.
 const sendTimeout = 10 * time.Second
@@ -119,7 +133,7 @@ func (c *cdp) callIn(ctx context.Context, session, method string, params, result
 	if c.err != nil {
 		err := c.err
 		c.mu.Unlock()
-		return fmt.Errorf("%s: the browser has gone: %w", method, err)
+		return fmt.Errorf("%s: %w: %w", method, ErrGone, err)
 	}
 	c.next++
 	id := c.next
@@ -161,7 +175,7 @@ func (c *cdp) callIn(ctx context.Context, session, method string, params, result
 		return fmt.Errorf("%s: %w", method, ctx.Err())
 	case r, ok := <-ch:
 		if !ok {
-			return fmt.Errorf("%s: the browser has gone", method)
+			return fmt.Errorf("%s: %w", method, ErrGone)
 		}
 		if r.Error != nil {
 			return fmt.Errorf("%s: %s", method, r.Error.Message)

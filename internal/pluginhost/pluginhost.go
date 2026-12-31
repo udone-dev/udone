@@ -12,6 +12,7 @@
 package pluginhost
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/foalk-inc/udone/internal/browser"
@@ -41,19 +43,44 @@ type Options struct {
 	Plugins  []string    // the plugins' directories
 	Client   *npm.Client // fetches their dependencies
 	CacheDir string
+	// Pages is how many pages run the plugins, each with instances of its
+	// own, so that as many files transform at once. 0: defaultPages.
+	Pages int
+	// Timeout is how long a transform may take before its page is given up
+	// for a new one. 0: defaultTimeout.
+	Timeout time.Duration
 }
 
-// Host is the page that runs the plugins.
+// defaultPages and defaultTimeout are what Options take when they say 0.
+const (
+	defaultPages   = 2
+	defaultTimeout = 30 * time.Second
+)
+
+// Host is the pages that run the plugins, in a browser of their own.
 type Host struct {
-	plugins []plugin
-	b       *browser.Browser
-	page    *browser.Page
+	plugins []plugin // as the first page reported them
+	urls    []string // of the plugins' modules, which each page imports
+	origin  string   // of the host's server
+	proxy   string   // the gate's address
+	launch  browser.Options
+	timeout time.Duration
 	srv     *http.Server
 	gateSrv *http.Server
 	gate    *gate
-	// transform is the page's transform function, by its remote object ID.
-	transform string
-	served    chan error // of srv and gateSrv, once each has ended
+	served  chan error // of srv and gateSrv, once each has ended
+
+	idle    chan *page // the pages no transform has, all of them when none runs
+	ctx     context.Context
+	cancel  context.CancelFunc // ends ctx, at Close
+	opening sync.WaitGroup     // the pages Start left opening
+
+	closeOnce sync.Once
+	closeErr  error
+
+	mu     sync.Mutex
+	b      *browser.Browser // nil once it could not be started again
+	closed bool
 }
 
 // plugin is one plugin as the page reported it.
@@ -73,8 +100,8 @@ func (p plugin) takes(id string) bool {
 }
 
 // Start fetches the plugins' dependencies, serves them with the plugins,
-// starts the browser and opens the page, which imports the plugins. Close
-// ends it all.
+// starts the browser and opens the first page, which imports the plugins,
+// and leaves the others opening. Close ends it all.
 func Start(ctx context.Context, o Options) (_ *Host, err error) {
 	mux := http.NewServeMux()
 	var scopes = map[string]map[string]string{}
@@ -101,17 +128,19 @@ func Start(ctx context.Context, o Options) (_ *Host, err error) {
 	if err != nil {
 		return nil, err
 	}
-	page := `<!doctype html><meta charset="utf-8"><title>udone plugins</title><script type="importmap">` + string(importMap) + `</script>`
+	html := `<!doctype html><meta charset="utf-8"><title>udone plugins</title><script type="importmap">` + string(importMap) + `</script>`
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(page)) // not actionable: the page sees its own failure
+		_, _ = w.Write([]byte(html)) // not actionable: the page sees its own failure
 	})
 	mux.HandleFunc("/host.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(hostJS) // not actionable, as above
 	})
 
-	h := &Host{served: make(chan error, 2)}
+	pages := cmp.Or(o.Pages, defaultPages)
+	h := &Host{urls: urls, timeout: cmp.Or(o.Timeout, defaultTimeout), served: make(chan error, 2), idle: make(chan *page, pages)}
+	h.ctx, h.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, h.Close())
@@ -130,36 +159,19 @@ func Start(ctx context.Context, o Options) (_ *Host, err error) {
 	h.gate = newGate(ln.Addr().String())
 	h.gateSrv = &http.Server{Handler: h.gate, ReadHeaderTimeout: 10 * time.Second}
 	go func() { h.served <- h.gateSrv.Serve(gateLn) }()
+	h.origin, h.proxy = "http://"+ln.Addr().String(), gateLn.Addr().String()
 
-	bo := o.Browser
+	h.launch = o.Browser
 	// WebRTC only by a proxy, which is the gate's: no UDP of its own.
-	bo.Args = append(slices.Clone(bo.Args), "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
-	if h.b, err = browser.Launch(ctx, bo); err != nil {
+	h.launch.Args = append(slices.Clone(h.launch.Args), "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+	if h.b, err = browser.Launch(ctx, h.launch); err != nil {
 		return nil, err
 	}
-	origin := "http://" + ln.Addr().String()
-	if h.page, err = h.b.OpenProxied(ctx, origin+"/", noRTC, gateLn.Addr().String(), nil); err != nil {
-		return nil, err
-	}
-	if err := h.waitLoaded(ctx); err != nil {
-		return nil, err
-	}
-	urlsJSON, err := json.Marshal(urls)
+	first, err := h.open(ctx, h.b)
 	if err != nil {
 		return nil, err
 	}
-	if err := h.page.Eval(ctx, fmt.Sprintf(`import("/host.js").then((h) => h.load(%s))`, urlsJSON), &h.plugins); err != nil {
-		return nil, fmt.Errorf("load the plugins: %w", err)
-	}
-	var fn struct {
-		Result struct {
-			ObjectID string `json:"objectId"`
-		} `json:"result"`
-	}
-	if err := h.page.Call(ctx, "Runtime.evaluate", map[string]any{"expression": "__udoneHost.transform"}, &fn); err != nil {
-		return nil, err
-	}
-	h.transform = fn.Result.ObjectID
+	h.plugins = first.plugins
 	for i, p := range h.plugins {
 		if p.Filter == nil {
 			continue
@@ -167,6 +179,14 @@ func Start(ctx context.Context, o Options) (_ *Host, err error) {
 		if h.plugins[i].filter, err = goRegexp(p.Filter.Source, p.Filter.Flags); err != nil {
 			return nil, fmt.Errorf("plugin %s: its filter: %w", p.Name, err)
 		}
+	}
+	h.idle <- first
+	for range pages - 1 {
+		h.opening.Go(func() {
+			p := &page{}
+			p.err = h.renew(h.ctx, p) // tried again when a transform takes it
+			h.idle <- p
+		})
 	}
 	return h, nil
 }
@@ -189,22 +209,6 @@ func isolated(h http.Handler) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
-}
-
-// waitLoaded waits for the page to have loaded its document.
-func (h *Host) waitLoaded(ctx context.Context) error {
-	for range 500 {
-		var ready bool
-		if err := h.page.Eval(ctx, `document.readyState === "complete" && location.pathname === "/"`, &ready); err == nil && ready {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	return errors.New("the plugin page did not load")
 }
 
 // dependencies resolves the dependencies of the plugin in dir, with its
@@ -279,95 +283,5 @@ func (h *Host) Names() []string {
 	return names
 }
 
-// Transformed is what Transform gives.
-type Transformed struct {
-	Code    string
-	Changed bool          // whether some plugin transformed the file
-	InPage  time.Duration // what the hooks took in the page, the protocol aside
-}
-
-// Transform runs, for command ("dev" or "build"), the transform hook of each
-// plugin that takes the file id on code, in order, each on what the one before
-// gave.
-func (h *Host) Transform(ctx context.Context, command, id, code string) (Transformed, error) {
-	t := Transformed{Code: code}
-	for i, p := range h.plugins {
-		if !p.takes(id) {
-			continue
-		}
-		var out *struct {
-			Code string  `json:"code"`
-			MS   float64 `json:"ms"`
-		}
-		if err := h.call(ctx, &out, i, command, t.Code, id); err != nil {
-			return Transformed{}, fmt.Errorf("plugin %s: %w", p.Name, err)
-		}
-		if out != nil {
-			t.Code, t.Changed = out.Code, true
-			t.InPage += time.Duration(out.MS * float64(time.Millisecond))
-		}
-	}
-	return t, nil
-}
-
-// call calls the page's transform with args, by value, and decodes what it
-// gives into result. The arguments go as values of the protocol, not in an
-// expression, so that the page does not parse the code as a string literal.
-func (h *Host) call(ctx context.Context, result any, args ...any) error {
-	values := make([]map[string]any, len(args))
-	for i, a := range args {
-		values[i] = map[string]any{"value": a}
-	}
-	var out struct {
-		Result struct {
-			Value json.RawMessage `json:"value"`
-		} `json:"result"`
-		Exception *struct {
-			Text      string `json:"text"`
-			Exception struct {
-				Description string `json:"description"`
-			} `json:"exception"`
-		} `json:"exceptionDetails"`
-	}
-	err := h.page.Call(ctx, "Runtime.callFunctionOn", map[string]any{
-		"objectId": h.transform, "functionDeclaration": "function (...args) { return this(...args); }",
-		"arguments": values, "awaitPromise": true, "returnByValue": true,
-	}, &out)
-	if err != nil {
-		return err
-	}
-	if out.Exception != nil {
-		if d := out.Exception.Exception.Description; d != "" {
-			return errors.New(d)
-		}
-		return errors.New(out.Exception.Text)
-	}
-	if len(out.Result.Value) == 0 {
-		return nil
-	}
-	return json.Unmarshal(out.Result.Value, result)
-}
-
 // Refused are the hosts the page tried to reach and the gate refused.
 func (h *Host) Refused() []string { return h.gate.refused() }
-
-// Close closes the page and the browser and stops serving.
-func (h *Host) Close() error {
-	var err error
-	if h.page != nil {
-		err = errors.Join(err, h.page.Close())
-	}
-	if h.b != nil {
-		err = errors.Join(err, h.b.Stop())
-	}
-	for _, srv := range []*http.Server{h.srv, h.gateSrv} {
-		if srv == nil {
-			continue
-		}
-		err = errors.Join(err, srv.Close())
-		if e := <-h.served; !errors.Is(e, http.ErrServerClosed) {
-			err = errors.Join(err, e)
-		}
-	}
-	return err
-}
