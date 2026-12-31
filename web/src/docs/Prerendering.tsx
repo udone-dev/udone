@@ -152,7 +152,7 @@ export default function Prerendering() {
           path, or to the DevTools address of one that runs.{" "}
           For Docker, there is <a href="/deploying#docker">a Dockerfile</a> that does so.{" "}
           <span data-since="0.10.0">
-            If <code>UDONE_BROWSER</code> is set and that browser cannot be used, the build fails.
+            That browser takes the place of udone's own, and the build fails if it cannot be used.
           </span>
         </li>
         <li>

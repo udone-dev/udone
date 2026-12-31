@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking:** `udone build` fails if `UDONE_BROWSER` is set and that browser cannot be used: it does not start, nothing answers at its address, or the value is neither a full path nor a DevTools endpoint. It only warned, so a site could go out without its prerendered pages. Correct `UDONE_BROWSER`, or unset it: without it, a machine that has no browser udone can run still builds, with a warning.
+- **Breaking:** `udone build` fails, and leaves the last build as it was, if the browser that `UDONE_BROWSER` puts in place of udone's own cannot be used: it does not start, nothing answers at its address, or the value is neither a full path nor a DevTools endpoint. It only warned, so a site could go out without its prerendered pages. Correct `UDONE_BROWSER`, or unset it for udone's own browser. Where that one cannot run, `build` still only warns.
 - The Docker image is built on the current Alpine at each release, now 3.25, rather than on 3.23.
 - A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
 

@@ -1212,9 +1212,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	return nil
 }
 
-// browserOptions are the browser of command: the Chromium that UDONE_BROWSER
-// names, by its full path or its DevTools endpoint, or chrome-headless-shell,
-// kept in cacheDir.
+// browserOptions are the browser of command: by default chrome-headless-shell,
+// kept in cacheDir, or the Chromium that UDONE_BROWSER puts in its place, by
+// its full path or its DevTools endpoint.
 // What the user should know of it goes to stderr.
 func browserOptions(command, cacheDir string) (browser.Options, error) {
 	o := browser.Options{
@@ -1239,10 +1239,10 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 const prerenderWarning = "udone.prerender in package.json is no longer needed, and changes nothing: build prerenders the pages the app's links reach from /; remove it"
 
 // prerenderBrowser starts the browser that build renders the pages of sites
-// in, before it writes anything: a browser that UDONE_BROWSER names and that
-// cannot be used fails the build, which leaves the last one as it was. nil if
-// no site has a page to render, or, with a warning, if UDONE_BROWSER is not set
-// and udone has no browser it can run.
+// in, before it writes anything: one that UDONE_BROWSER puts in place of the
+// default and that cannot be used fails the build, which leaves the last one as
+// it was. nil if no site has a page to render, or, with a warning, if the
+// default cannot be used.
 func prerenderBrowser(ctx context.Context, appDir string, sites []string, cacheDir string) (*browser.Browser, error) {
 	app := os.DirFS(appDir)
 	if !slices.ContainsFunc(sites, func(name string) bool { return prerender.HasPage(reach.Site(app, name)) }) {

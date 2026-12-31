@@ -61,7 +61,7 @@ func (o Options) start(ctx context.Context, exe string, args ...string) (*Browse
 }
 
 // fixNamed is what to do about a UDONE_BROWSER that is of no use.
-const fixNamed = "\nSet UDONE_BROWSER to the full path of a Chromium that starts on this machine, or to the DevTools endpoint of one that runs, or unset it to leave the choice to udone"
+const fixNamed = "\nSet UDONE_BROWSER to the full path of a Chromium that starts on this machine, or to the DevTools endpoint of one that runs, or unset it for udone's default browser"
 
 // namedError is the error err of the browser that UDONE_BROWSER, value, names.
 func namedError(value string, err error) error {

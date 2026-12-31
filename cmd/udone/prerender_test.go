@@ -390,8 +390,8 @@ func TestBuild_Prerender_StopsBrowser(t *testing.T) {
 	}
 }
 
-// TestPrerenderBrowser_None warns when UDONE_BROWSER is not set and udone has
-// no browser, as here with no cache to keep one in.
+// TestPrerenderBrowser_None warns when the default browser cannot be used, as
+// here with no cache to keep it in.
 func TestPrerenderBrowser_None(t *testing.T) {
 	t.Setenv("UDONE_BROWSER", "")
 	app := exampleApp(t, "react", "")
