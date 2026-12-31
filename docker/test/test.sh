@@ -75,9 +75,11 @@ cp "$docs/nginx.conf" "$work/web/"
 docker build -f "$docs/web.Dockerfile" -t udone-test-web "$work/web"
 docker run --rm "$(docker build -q --target frontend -f "$docs/web.Dockerfile" "$work/web")" chromium-headless-shell --version
 
+docker build --no-cache -f "$docs/site.Dockerfile" -t udone-test-site "$work/web" 2>&1 | tee "$work/log"
+without_browser site.Dockerfile
 docker build --no-cache -f "$docs/go.Dockerfile" -t udone-test-go examples/go-server 2>&1 | tee "$work/log"
 without_browser go.Dockerfile
-for stage in "$(docker build -q --target frontend -f "$docs/web.Dockerfile" "$work/web")" udone-test-go; do
+for stage in "$image" "$(docker build -q --target frontend -f "$docs/web.Dockerfile" "$work/web")" udone-test-go; do
   docker run --rm --entrypoint sh "$stage" -ec '
     udone new -template react /tailwind && cd /tailwind
     echo "@import \"tailwindcss\";" > src/tailwind.css
@@ -100,6 +102,13 @@ has '<h1>About</h1>'
 get 8081 /users/123 200
 has '<div id="root"></div>'
 ! cached || fail "a page is kept"
+
+echo "nginx, without prerendering"
+containers+=("$(docker run -d -p 127.0.0.1:8084:80 udone-test-site)")
+get 8084 / 200
+has '<div id="root"></div>'
+hashed 8084
+get 8084 /users/123 200
 
 echo "examples/go-server"
 containers+=("$(docker run -d -p 127.0.0.1:8083:8080 udone-test-example)")

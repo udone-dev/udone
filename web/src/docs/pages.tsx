@@ -2,6 +2,7 @@ import type { Component } from "solid-js";
 import GettingStarted from "./GettingStarted.tsx";
 import Commands from "./Commands.tsx";
 import Deploying from "./Deploying.tsx";
+import Docker from "./Docker.tsx";
 import Prerendering from "./Prerendering.tsx";
 import PackageManagement from "./PackageManagement.tsx";
 import SupplyChain from "./SupplyChain.tsx";
@@ -59,6 +60,7 @@ export const docsPages: readonly DocsPage[] = [
   { slug: "plugins", title: "Plugins", view: Plugins, section: "Core workflow" },
   { slug: "testing", title: "Testing (udone test)", view: Testing, section: "Core workflow", since: "0.6.0" },
   { slug: "deploying", title: "Deploying (udone build)", view: Deploying, section: "Core workflow" },
+  { slug: "docker", title: "Docker", view: Docker, section: "Core workflow" },
   {
     slug: "prerendering",
     was: "experiments",

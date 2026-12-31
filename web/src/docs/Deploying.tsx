@@ -1,4 +1,5 @@
 import CodeBlock from "./components/CodeBlock.tsx";
+import { nginx } from "./docker/files.ts";
 
 const rsync = `rsync -av --delete dist/ user@host:/var/www/my-app/`;
 
@@ -34,17 +35,6 @@ const subdomains = `index.html          example.com        -> dist/
 docs.index.html     docs.example.com   -> docs.dist/
 favicon.ico         both
 src/brand/logo.svg  import logo from "#/brand/logo.svg"`;
-
-// CI builds and runs these (docker/test), with the versions they name.
-const docker = import.meta.glob("/src/docs/docker/*", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-
-const nginx = docker["/src/docs/docker/nginx.conf"]!.trim();
-
-const dockerfile = (name: string) => docker[`/src/docs/docker/${name}.Dockerfile`]!.trim();
 
 export default function Deploying() {
   return (
@@ -178,42 +168,8 @@ export default function Deploying() {
 
       <h2 id="docker">Docker</h2>
       <p>
-        Build the site in one stage, and serve it from another. Put the{" "}
-        <a href="#caching">nginx settings above</a> beside it as <code>nginx.conf</code>. The cache
-        mount makes later builds quick:
-      </p>
-      <CodeBlock code={dockerfile("web")} label="Dockerfile" />
-      <p>
-        Chromium is there for <a href="/prerendering">prerendering</a>. To build without
-        it, leave out both its lines, <code>RUN apt-get</code> and <code>ENV UDONE_BROWSER</code>:
-        your pages are then not prerendered. It is for the build only: the image you deploy has nginx
-        and your files.
-      </p>
-      <p>
-        Any image that has a Chromium can take the place of Debian's: leave out the line that installs
-        one, and set <code>UDONE_BROWSER</code> to its full path. Docker keeps the Chromium it
-        installed for later builds; <code>docker build --no-cache</code> installs the newest that
-        Debian has.
-      </p>
-      <p>
-        <code>--platform=$BUILDPLATFORM</code> builds the site on your machine's own CPU, whichever
-        one the image is for, as the files are the same.
-      </p>
-      <p>
-        If your backend is built in a container already, copy udone into that stage instead:
-      </p>
-      <CodeBlock code={dockerfile("go")} label="Dockerfile" />
-      <p>
-        For a whole app to start from, copy the{" "}
-        <a href="https://github.com/udone-dev/udone/tree/main/examples/go-server">
-          Go server with a React page
-        </a>
-        . Its image holds only the server's binary, with prerendered pages in it.
-      </p>
-      <p>
-        The Go stage above has no browser, so the pages are not prerendered. To have them prerendered,
-        build the site in a stage of its own, as in the first Dockerfile, and copy <code>dist</code>{" "}
-        from there.
+        udone's image builds the site with no Node.js in your Dockerfile: see{" "}
+        <a href="/docker">Docker</a>.
       </p>
 
       <h2 id="content-security-policy">Content Security Policy</h2>

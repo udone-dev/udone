@@ -51,7 +51,7 @@ const notes: readonly Release[] = [
         </p>
         <p>
           In Docker, a second image has a browser, so pages built in it show before their JavaScript
-          too. <a href="/deploying#docker">Docker</a>
+          too. <a href="/docker">Docker</a>
         </p>
       </>
     ),
@@ -110,7 +110,7 @@ const notes: readonly Release[] = [
           instead of 12.
         </p>
         <p>
-          And to build in a container, there is now <a href="/deploying#docker">a Docker image</a>. It
+          And to build in a container, there is now <a href="/docker">a Docker image</a>. It
           has no browser, so pages built in it start empty, as before.
         </p>
       </>

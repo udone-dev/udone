@@ -215,6 +215,9 @@ jobs:
           push: true
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
+          # What the image's page on GitHub says of it.
+          annotations: |
+            index:org.opencontainers.image.description=Builds React, Preact and Solid apps without Node.js or node_modules. How to use it: https://docs.udone.dev/docker
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.licenses=MIT

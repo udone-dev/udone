@@ -10,6 +10,7 @@ import Version from "#/www/features/hero/Version.tsx";
 import type { Line } from "#/www/features/hero/Terminal.tsx";
 import DemoFrame from "#/www/features/demo/DemoFrame.tsx";
 import Benchmarks from "#/www/features/bench/Benchmarks.tsx";
+import Dockerfiles from "#/www/features/docker/Dockerfiles.tsx";
 import Footprint from "#/www/features/bench/Footprint.tsx";
 
 const repo = "https://github.com/udone-dev/udone";
@@ -195,6 +196,12 @@ export default function Home() {
           node_modules again.
         </p>
         <Benchmarks />
+      </section>
+
+      <section class="section" id="docker" aria-labelledby="docker-title">
+        <p class="kicker">In containers</p>
+        <h2 id="docker-title" class="section-title">Take Node.js out of your Dockerfile</h2>
+        <Dockerfiles />
       </section>
 
       <section class="section" aria-labelledby="how-title">
