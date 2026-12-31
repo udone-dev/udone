@@ -1,0 +1,159 @@
+// Command features reports what a browser has of what internal/pluginhost
+// needs. Its argument is a DevTools endpoint; without one, it is udone's Chrome.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/foalk-inc/udone/internal/browser"
+)
+
+type hits struct {
+	mu   sync.Mutex
+	seen []string
+}
+
+func (h *hits) add(s string) { h.mu.Lock(); h.seen = append(h.seen, s); h.mu.Unlock() }
+func (h *hits) take() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := h.seen
+	h.seen = nil
+	slices.Sort(s)
+	return slices.Compact(s)
+}
+
+func listen(h http.Handler) string {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	go func() { _ = http.Serve(ln, h) }()
+	return ln.Addr().String()
+}
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	files := map[string]string{
+		"/":                `<!doctype html><title>t</title><script type="importmap">{"scopes":{"/plugin/0/":{"dep/":"/npm/0/dep@1/"}}}</script>`,
+		"/plugin/0/m.js":   `import { x } from "dep/x.js"; export default x; export const url = import.meta.resolve("dep/x.js");`,
+		"/npm/0/dep@1/x.js": `export const x = "scoped";`,
+		"/w.wasm":          "\x00asm\x01\x00\x00\x00",
+	}
+	own := listen(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+		w.Header().Set("Content-Type", map[string]string{".js": "text/javascript", ".wasm": "application/wasm", "": "text/html"}[filepath.Ext(r.URL.Path)])
+		if r.URL.Path == "/w.js" {
+			q := r.URL.Query().Get("u")
+			fmt.Fprintf(w, `fetch(%q, { mode: "no-cors" }).then(() => postMessage("fetched"), () => postMessage("refused"));`, q)
+			return
+		}
+		c, ok := files[r.URL.Path]
+		if !ok {
+			w.WriteHeader(404)
+		}
+		_, _ = w.Write([]byte(c))
+	}))
+	var outside, gated hits // what reached another server past the gate, and what the gate refused
+	other := listen(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { outside.add(r.URL.Path) }))
+	forward := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.Out.URL = r.In.URL; r.Out.Host = r.In.Host }, Transport: &http.Transport{}}
+	gate := listen(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect && r.URL.Host == own {
+			forward.ServeHTTP(w, r)
+			return
+		}
+		gated.add(r.Method + " " + r.Host + r.URL.Path)
+		if conn, _, err := http.NewResponseController(w).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+
+	cache, _ := os.UserCacheDir()
+	o := browser.Options{CacheDir: filepath.Join(cache, "udone")}
+	if len(os.Args) > 1 {
+		o.Endpoint, _ = url.Parse(os.Args[1])
+	}
+	b, err := browser.Launch(ctx, o)
+	if err != nil {
+		panic(err)
+	}
+	defer b.Stop()
+	page, err := b.OpenProxied(ctx, "http://"+own+"/", "", gate, func(string, json.RawMessage) {})
+	if err != nil {
+		panic(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	eval := func(name, expr string) {
+		var v any
+		c, stop := context.WithTimeout(ctx, 6*time.Second)
+		defer stop()
+		if err := page.Eval(c, expr, &v); err != nil {
+			fmt.Printf("  %-34s error: %s\n", name, strings.SplitN(err.Error(), "\n", 2)[0])
+			return
+		}
+		fmt.Printf("  %-34s %v\n", name, v)
+	}
+	eval("crossOriginIsolated", `String(globalThis.crossOriginIsolated)`)
+	eval("SharedArrayBuffer", `typeof SharedArrayBuffer`)
+	eval("shared WebAssembly.Memory", `new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }).buffer.constructor.name`)
+	eval("postMessage of shared memory", `(() => { try { structuredClone(new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }).buffer); return "yes"; } catch (e) { return String(e); } })()`)
+	eval("compileStreaming", `WebAssembly.compileStreaming(fetch("/w.wasm")).then((m) => m.constructor.name)`)
+	eval("scoped import map", `import("/plugin/0/m.js").then((m) => m.default + " " + m.url)`)
+	eval("new Function", `new Function("return 'yes'")()`)
+	var fn struct {
+		Result struct{ ObjectID string }
+	}
+	err = page.Call(ctx, "Runtime.evaluate", map[string]any{"expression": `(async (a, b) => ({ sum: a + b }))`}, &fn)
+	var out struct{ Result struct{ Value json.RawMessage } }
+	if err == nil {
+		err = page.Call(ctx, "Runtime.callFunctionOn", map[string]any{"objectId": fn.Result.ObjectID, "functionDeclaration": "function (...args) { return this(...args); }",
+			"arguments": []map[string]any{{"value": 1}, {"value": 2}}, "awaitPromise": true, "returnByValue": true}, &out)
+	}
+	fmt.Printf("  %-34s %s %v\n", "Runtime.callFunctionOn", out.Result.Value, err)
+	eval("WebRTC, WebTransport", `["RTCPeerConnection", "webkitRTCPeerConnection", "WebTransport", "WebSocket", "Worker", "SharedWorker", "EventSource"].map((n) => n + ":" + typeof globalThis[n]).join(" ")`)
+	fmt.Println("  -- requests to another server: past the gate, or refused by it")
+	base := "http://" + other
+	for _, c := range [][2]string{
+		{"fetch", `fetch("` + base + `/fetch", { mode: "no-cors" }).then(() => "fetched", () => "refused")`},
+		{"XHR", `new Promise((r) => { const x = new XMLHttpRequest(); x.onloadend = () => r("status " + x.status); x.open("GET", "` + base + `/xhr"); x.send(); })`},
+		{"WebSocket", `new Promise((r) => { const s = new WebSocket("ws://` + other + `/ws"); s.onopen = () => r("open"); s.onerror = () => r("error"); setTimeout(() => r("nothing"), 2000); })`},
+		{"import()", `import("` + base + `/import.js").then(() => "imported", () => "refused")`},
+		{"beacon", `(navigator.sendBeacon("` + base + `/beacon", "x"), new Promise((r) => setTimeout(() => r("sent"), 700)))`},
+		{"EventSource", `new Promise((r) => { const e = new EventSource("` + base + `/es"); e.onerror = () => { e.close(); r("error"); }; setTimeout(() => r("nothing"), 2000); })`},
+		{"image", `new Promise((r) => { const i = new Image(); i.onload = i.onerror = (e) => r(e.type); i.src = "` + base + `/img"; setTimeout(() => r("nothing"), 1000); })`},
+		{"script element", `new Promise((r) => { const s = document.createElement("script"); s.onload = s.onerror = (e) => r(e.type); s.src = "` + base + `/script.js"; document.head.append(s); setTimeout(() => r("nothing"), 1000); })`},
+		{"iframe", `new Promise((r) => { const f = document.createElement("iframe"); f.src = "` + base + `/iframe"; document.documentElement.append(f); setTimeout(() => r("added"), 700); })`},
+		{"fetch in a worker", `new Promise((r) => { const w = new Worker("/w.js?u=" + encodeURIComponent("` + base + `/worker")); w.onmessage = (e) => r(e.data); w.onerror = () => r("worker error"); setTimeout(() => r("nothing"), 2000); })`},
+	} {
+		outside.take()
+		gated.take()
+		eval(c[0], c[1])
+		fmt.Printf("      past the gate: %v; refused by it: %v\n", outside.take(), gated.take())
+	}
+	// The proxy is this context's alone.
+	b2, err := browser.Launch(ctx, o)
+	if err != nil {
+		panic(err)
+	}
+	defer b2.Stop()
+	p2, err := b2.Open(ctx, base+"/unproxied", "", func(string, json.RawMessage) {})
+	fmt.Printf("  %-34s past the gate: %v; refused by it: %v; %v\n", "a second page, with no proxy", outside.take(), gated.take(), err)
+	if err == nil {
+		_ = p2.Close()
+	}
+	fmt.Println("  close:", page.Close())
+}

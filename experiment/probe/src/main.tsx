@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 
 const Lazy = lazy(() => import("./Lazy.tsx"));
+const Big = lazy(() => import("./Big.tsx")); // made by same.sh: enough code for a chunk of its own
 
 // Data the build has a file for, and data only a backend has, by fetch and XHR.
 function Data() {
@@ -10,7 +11,7 @@ function Data() {
   const [api, setApi] = useState("waiting for the API");
   const [xhr, setXhr] = useState("waiting for the XHR");
   useEffect(() => {
-    fetch("/items.json").then((r) => r.json()).then((items) => setFile(items[0].name));
+    fetch(new URL("./items.json", import.meta.url)).then((r) => r.json()).then((items) => setFile(items[0].name));
     fetch("/api/items").then((r) => setApi("the API answered " + r.status));
     const x = new XMLHttpRequest();
     x.onloadend = () => setXhr("the XHR ended " + x.status);
@@ -73,7 +74,11 @@ function Late() {
   return <><p>{text}</p><Suspense fallback={<p>loading</p>}><Lazy /></Suspense></>;
 }
 
-const pages: Record<string, () => React.ReactNode> = { "/data": Data, "/measure": Measure, "/env": Env, "/late": Late };
+function Chunk() {
+  return <Suspense fallback={<p>loading</p>}><Big /></Suspense>;
+}
+
+const pages: Record<string, () => React.ReactNode> = { "/data": Data, "/measure": Measure, "/env": Env, "/late": Late, "/chunk": Chunk };
 const Page = pages[location.pathname] ?? (() => <h1>Probe</h1>);
 createRoot(document.getElementById("root")!).render(
   <><nav>{Object.keys(pages).map((p) => <a key={p} href={p}>{p}</a>)}</nav><Page /></>,

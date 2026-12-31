@@ -42,7 +42,7 @@ jobs:
           . experiment/lib.sh
           get "lightpanda-$(uname -m)-linux-musl" $W/lightpanda-musl
           docker run --rm -v "$PWD:/src" -v $W:$W -e W=$W alpine:3 sh -c 'apk add -q bash curl python3 && bash /src/experiment/alpine.sh'
-      - run: tar czf results.tgz -C $W results logs
+      - run: cd $W && find results logs -name '*.html' -o -path 'logs/*' -type f | tar czf $GITHUB_WORKSPACE/results.tgz -T -
         if: always()
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -50,3 +50,37 @@ jobs:
           name: results-${{ matrix.os }}
           path: results.tgz
           retention-days: 7
+
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      W: /tmp/lp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: mkdir -p $W && CGO_ENABLED=0 go build -o $W/udone ./cmd/udone
+      - run: bash experiment/cost.sh
+
+  # Draft #701's plugin host, as it is, with Lightpanda as its browser.
+  plugins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      W: /tmp/lp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: bash experiment/plugins.sh

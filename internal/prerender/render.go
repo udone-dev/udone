@@ -319,6 +319,11 @@ func render(ctx context.Context, b *browser.Browser, url string, mounts []string
 	if err := page.Call(ctx, "Network.setBypassServiceWorker", map[string]any{"bypass": true}, nil); err != nil {
 		return pageResult{}, err
 	}
+	if strings.Contains(os.Getenv("UDONE_LP"), "viewport") { // experiment: chrome-headless-shell's own
+		if err := page.Call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{"width": 800, "height": 600, "deviceScaleFactor": 1, "mobile": false}, nil); err != nil {
+			return pageResult{}, err
+		}
+	}
 	if err := page.Navigate(ctx, url); err != nil {
 		return pageResult{}, err
 	}

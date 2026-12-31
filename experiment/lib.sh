@@ -15,7 +15,7 @@ get() { # asset, file
   echo "${SUM[$1]}  $2" | sha256sum -c && chmod +x "$2"
 }
 lp_start() { # log
-  "$LP" serve --host 127.0.0.1 --port 9222 --log-level info > "$1" 2>&1 &
+  "$LP" serve --host 127.0.0.1 --port 9222 --log-level info ${LP_ARGS:-} > "$1" 2>&1 &
   LP_PID=$!
   for _ in $(seq 100); do curl -fs http://127.0.0.1:9222/json/version > /dev/null && return; sleep 0.05; done
   echo "Lightpanda did not start"; cat "$1"; return 1
@@ -31,7 +31,8 @@ build() {
     chrome*) ;;
     lp-unchanged*) udone="$W/udone-main"; lp=1 ;;
     lp-alone*) lp=1; env+=(UDONE_LP=alone) ;;
-    lp-both*) lp=1; env+=(UDONE_LP=alone,scripts) ;;
+    lp-css) lp=1; local LP_ARGS="--load-resources stylesheet"; env+=(UDONE_LP=alone,scripts) ;;
+    lp-view*) lp=1; local LP_ARGS="--load-resources stylesheet"; env+=(UDONE_LP=alone,scripts,viewport) ;;
   esac
   if [ -n "$lp" ]; then lp_start "$log.browser"; env+=(UDONE_BROWSER=http://127.0.0.1:9222); fi
   local start code; start=$(date +%s%N)
