@@ -129,6 +129,21 @@ const commandGroups: readonly CommandGroup[] = [
           "Updates udone to the latest release, or to the one UDONE_VERSION names.",
       },
       {
+        name: "stats",
+        body: (
+          <>
+            Prints what udone has counted on this machine, each month's totals exactly as they would
+            be sent: the udone version, the operating system, and how many times each command
+            succeeded or failed. Nothing about your app. Nothing is sent until you say yes: once a
+            month, after a command, udone asks in the terminal whether to send last month's.{" "}
+            <code>udone stats on</code> sends them without asking, <code>udone stats off</code>{" "}
+            counts nothing and deletes what was counted, <code>udone stats ask</code> goes back to
+            asking.
+          </>
+        ),
+        since: "0.10.0",
+      },
+      {
         name: "version",
         body: "Prints the version and the date it was released.",
       },

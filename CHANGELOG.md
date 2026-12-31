@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `udone stats` prints the usage statistics udone counts on this machine, a month at a time: its version, the operating system and architecture, and how many times each command succeeded or failed, nothing about the app. Nothing is sent until you agree: once a month, after a command run in a terminal (never in CI), udone shows last month's totals and asks whether to send them, with yes, always, no or never. `udone stats on`, `off` and `ask` set it; `off` counts nothing and deletes what was counted.
 - On Linux on ARM, udone downloads its own browser, as elsewhere: `build` prerenders, and `test` and `shot` run, with no Chromium to install. Alpine still needs one, named by `UDONE_BROWSER`.
 - When udone's browser cannot start for want of the system's libraries, as in a bare Debian or Ubuntu image, the error says so and what to do.
 - `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`, or to the file `-coverprofile` names.

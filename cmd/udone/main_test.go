@@ -78,12 +78,15 @@ func TestParse(t *testing.T) {
 		want    config
 		wantErr string
 	}{
-		"no command":   {args: nil, wantErr: "Usage:"},
-		"help":         {args: []string{"--help"}, want: config{command: "help"}},
-		"version":      {args: []string{"version"}, want: config{command: "version"}},
-		"upgrade":      {args: []string{"upgrade"}, want: config{command: "upgrade"}},
-		"version flag": {args: []string{"-version"}, want: config{command: "version"}},
-		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
+		"no command":          {args: nil, wantErr: "Usage:"},
+		"help":                {args: []string{"--help"}, want: config{command: "help"}},
+		"version":             {args: []string{"version"}, want: config{command: "version"}},
+		"upgrade":             {args: []string{"upgrade"}, want: config{command: "upgrade"}},
+		"stats":               {args: []string{"stats"}, want: config{command: "stats"}},
+		"stats off":           {args: []string{"stats", "off"}, want: config{command: "stats", statsMode: "off"}},
+		"stats, unknown mode": {args: []string{"stats", "maybe"}, wantErr: "usage: udone stats [on|off|ask]"},
+		"version flag":        {args: []string{"-version"}, want: config{command: "version"}},
+		"unknown":             {args: []string{"install"}, wantErr: `unknown command "install"`},
 		"check with a baseline": {
 			args: []string{"check", "-baseline", "widely", "-browsers", "app"},
 			want: config{command: "check", app: "app", cache: "/cache", minAge: 24 * time.Hour, baseline: "widely", browsers: true},
@@ -231,9 +234,9 @@ func TestUsage(t *testing.T) {
 		{"The app:", []string{"new", "dev", "build", "check", "fmt", "test"}},
 		{"Look and run:", []string{"shot"}},
 		{"Packages:", []string{"tidy"}},
-		{"udone itself:", []string{"upgrade", "version"}},
+		{"udone itself:", []string{"upgrade", "stats", "version"}},
 		{"For editors and tools:", []string{"env"}},
-		{"Flags of every command but fmt, upgrade and version:", []string{"-cache", "-min-age", "-offline", "-v"}},
+		{"Flags of every command but fmt, upgrade, stats and version:", []string{"-cache", "-min-age", "-offline", "-v"}},
 		{"Environment:", []string{"UDONE_CACHE", "UDONE_VERSION", "UDONELS", "UDONE_WASM"}},
 	}
 	var listed []string
@@ -258,7 +261,7 @@ func TestUsage(t *testing.T) {
 		}
 	}
 	// Every command is in a group, once.
-	assert.ElementsMatch(t, append(slices.Clone(commands), "fmt", "upgrade", "version"), listed)
+	assert.ElementsMatch(t, append(slices.Clone(commands), "fmt", "upgrade", "stats", "version"), listed)
 	assert.NotContains(t, help, "-wasm")
 }
 
