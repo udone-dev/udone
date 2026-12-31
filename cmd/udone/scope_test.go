@@ -47,7 +47,7 @@ type scopeRule struct {
 }
 
 // scopeBoundary is the sentence of the Scope page that its rules go beyond.
-const scopeBoundary = "udone resolves what the page loads, and nothing else"
+const scopeBoundary = "udone resolves what the modules below src import, and nothing else"
 
 // TestScope holds udone to the Scope page, "What udone does not do, and why":
 // for each rule, an app just inside it works, and an app just outside it
@@ -87,10 +87,7 @@ func TestScope(t *testing.T) {
 					},
 					wantErr: []string{"no version of shared satisfies all that ask for it", "udone has one version of each package"},
 				},
-				// Current behaviour: tidy reads every module below src, not
-				// what index.html loads, so a module no page loads still has
-				// its packages added and resolved.
-				"current behaviour: a module below src that no page loads is resolved": {
+				"a module below src that no page loads is resolved": {
 					app: map[string]string{
 						"src/main.ts":   `console.log(1);`,
 						"src/unused.ts": `import { plain } from "plain"; console.log(plain);`,
@@ -114,11 +111,9 @@ func TestScope(t *testing.T) {
 						assert.NoFileExists(t, filepath.Join(got.tree, "postinstalled", "ran"))
 					},
 				},
-				// Current behaviour: the error is esbuild's, which names no
-				// rule and says nothing of the script.
-				"current behaviour: a package that builds itself when installed stops on the file it lacks": {
+				"a package that builds itself when installed stops on the file it lacks, and says it has a script": {
 					app:     map[string]string{"src/main.ts": `import { native } from "native"; console.log(native);`},
-					wantErr: []string{`Could not resolve "native"`},
+					wantErr: []string{`Could not resolve "native"`, "native makes files with an install script, which udone does not run"},
 				},
 			},
 		},
@@ -132,29 +127,30 @@ func TestScope(t *testing.T) {
 				},
 				"a Vite plugin in udone.plugins stops": {
 					app:     map[string]string{"package.json": `{"udone":{"plugins":["vite-plugin-pwa"]}}`},
-					wantErr: []string{`unknown plugin "vite-plugin-pwa" in udone.plugins`, "the plugins are:", "tailwind"},
+					wantErr: []string{`unknown plugin "vite-plugin-pwa" in udone.plugins`, "udone runs only its own plugins, which are:", "tailwind"},
 				},
 			},
 			pinnedBy: []string{
 				"internal/tidy.TestTidy_ViteTool", // an import of a Vite package stops tidy
 			},
 		},
-		"An app imports no module of Node.js.": {
+		"An import names a package, or a file of the app.": {
 			cases: map[string]scopeCase{
 				"an import of node:fs stops": {
 					app:     map[string]string{"src/main.ts": `import { readFileSync } from "node:fs"; console.log(readFileSync);`},
-					wantErr: []string{`"node:fs"`, "a module of Node.js", "remove the import, or do its work on a server"},
+					wantErr: []string{`src/main.ts:1: imports "node:fs", which udone cannot resolve`},
 				},
-				// Current behaviour (#684, question 1): without "node:", the
-				// app's import is taken for a package of npm's.
-				"current behaviour: an import of fs from the app is asked of npm": {
+				"an import of another name with a colon stops alike": {
+					app:     map[string]string{"src/main.ts": `import { registerSW } from "virtual:pwa-register"; console.log(registerSW);`},
+					wantErr: []string{`src/main.ts:1: imports "virtual:pwa-register", which udone cannot resolve`},
+				},
+				// fs is a name npm could have, so the app's import of it is
+				// asked of npm.
+				"an import of fs from the app is asked of npm": {
 					app:     map[string]string{"src/main.ts": `import { readFileSync } from "fs"; console.log(readFileSync);`},
 					wantErr: []string{`imports "fs": npm has no package fs`},
 				},
-				// Current behaviour (#684, question 1): a package's import of
-				// fs stops with esbuild's error, which names neither the rule
-				// nor the package.
-				"current behaviour: a package's import of fs stops with no rule": {
+				"a package's import of fs stops": {
 					app:     map[string]string{"src/main.ts": `import { nodeish } from "nodeish"; console.log(nodeish);`},
 					wantErr: []string{`Could not resolve "fs"`},
 				},
@@ -328,7 +324,8 @@ func TestScope(t *testing.T) {
 		for _, m := range regexp.MustCompile(`rule: "([^"]+)"`).FindAllSubmatch(page, -1) {
 			onPage = append(onPage, string(m[1]))
 		}
-		if strings.Contains(strings.Join(strings.Fields(string(page)), " "), scopeBoundary) {
+		text := regexp.MustCompile(`<[^>]+>`).ReplaceAllString(string(page), "") // its words, not its markup
+		if strings.Contains(strings.Join(strings.Fields(text), " "), scopeBoundary) {
 			onPage = append(onPage, scopeBoundary)
 		}
 		tested := []string{}

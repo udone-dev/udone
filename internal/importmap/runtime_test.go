@@ -17,7 +17,7 @@ func TestRuntime(t *testing.T) {
 		"preact with preact-compat":     {plugins: []string{"preact", "preact-compat"}, want: PreactPlugin},
 		"solid":                         {plugins: []string{"solid"}, want: SolidPlugin},
 		"hono":                          {plugins: []string{"hono"}, want: HonoPlugin},
-		"two runtimes":                  {plugins: []string{"react", "solid"}, wantErr: "more than one runtime: react, solid"},
+		"two runtimes":                  {plugins: []string{"react", "solid"}, wantErr: "more than one runtime: react, solid; the app's JSX is written for one of them: keep that one in udone.plugins, and take out the others"},
 		"react-refresh without runtime": {plugins: []string{"react-refresh"}, wantErr: `the react-refresh plugin works on the react runtime`},
 		"react-refresh on preact":       {plugins: []string{"preact", "react-refresh"}, wantErr: `the react-refresh plugin works on the react runtime`},
 		"preact-compat on react":        {plugins: []string{"preact-compat", "react"}, wantErr: `the preact-compat plugin works on the preact runtime`},
