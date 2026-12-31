@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On Linux on ARM, udone downloads its own browser, as elsewhere: `build` prerenders, and `test` and `shot` run, with no Chromium to install. Alpine still needs one, named by `UDONE_BROWSER`.
 - `udone test -coverage` counts the lines of `src` the tests run, prints the share of each file's, and writes them as lcov to `coverage/lcov.info`, or to the file `-coverprofile` names.
 
 ### Changed

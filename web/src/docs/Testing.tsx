@@ -184,8 +184,8 @@ export default function Testing() {
       <h2>Using another browser</h2>
       <p>
         udone downloads a Chrome without a window, about 130 MB, the first time. To use a Chromium
-        of your own, start it on the same machine and name its address. On Linux on ARM udone
-        has none to download, so do this:
+        of your own, start it on the same machine and name its address. On Linux on ARM
+        <span data-since="0.10.0">{" "}before udone 0.10.0</span>, udone has none to download, so do this:
       </p>
       <CodeBlock code={remote} label="A browser of your own" />
       <p data-since="0.8.1">

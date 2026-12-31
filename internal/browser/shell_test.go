@@ -25,13 +25,15 @@ func TestShellPlatform(t *testing.T) {
 		want         string
 		wantErr      string
 	}{
-		"linux":            {goos: "linux", goarch: "amd64", files: []string{linuxLoader}, want: "linux64"},
+		"linux":            {goos: "linux", goarch: "amd64", files: []string{"/lib64/ld-linux-x86-64.so.2"}, want: "linux64"},
 		"alpine":           {goos: "linux", goarch: "amd64", wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
 		"mac on ARM":       {goos: "darwin", goarch: "arm64", want: "mac-arm64"},
 		"mac on Intel":     {goos: "darwin", goarch: "amd64", want: "mac-x64"},
 		"windows":          {goos: "windows", goarch: "amd64", want: "win64"},
 		"windows on ARM":   {goos: "windows", goarch: "arm64", want: "win64"},
-		"linux on ARM":     {goos: "linux", goarch: "arm64", wantErr: "no build for this platform, linux/arm64: install Chromium and set UDONE_BROWSER"},
+		"linux on ARM":     {goos: "linux", goarch: "arm64", files: []string{"/lib/ld-linux-aarch64.so.1"}, want: "linux-arm64"},
+		"alpine on ARM":    {goos: "linux", goarch: "arm64", wantErr: "no build for this platform, Linux without glibc, such as Alpine: install Chromium and set UDONE_BROWSER"},
+		"linux on RISC-V":  {goos: "linux", goarch: "riscv64", wantErr: "no build for this platform, linux/riscv64: install Chromium and set UDONE_BROWSER"},
 		"another platform": {goos: "freebsd", goarch: "amd64", wantErr: "no build for this platform, freebsd/amd64"},
 	}
 	for name, tt := range tests {
@@ -49,7 +51,7 @@ func TestShellPlatform(t *testing.T) {
 }
 
 func TestShellSHA256(t *testing.T) {
-	for _, platform := range []string{"linux64", "mac-arm64", "mac-x64", "win64"} {
+	for _, platform := range []string{"linux64", "linux-arm64", "mac-arm64", "mac-x64", "win64"} {
 		decoded, err := hex.DecodeString(shellSHA256[platform])
 
 		require.NoError(t, err, platform)
