@@ -67,7 +67,7 @@ func TestMake_UnknownPlugin(t *testing.T) {
 
 	_, err := Make(t.Context(), c, c, app, pkgDir, nil, nil, []string{"tailwindcss"})
 
-	assert.ErrorContains(t, err, `unknown plugin "tailwindcss" in udone.plugins; the plugins are:`)
+	assert.ErrorContains(t, err, `unknown plugin "tailwindcss" in udone.plugins: udone runs only its own plugins, which are:`)
 	assert.ErrorContains(t, err, "\n  tailwind       compile Tailwind CSS 4")
 }
 
