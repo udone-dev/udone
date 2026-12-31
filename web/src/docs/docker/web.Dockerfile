@@ -1,3 +1,5 @@
+# In a stage, to have the udone for this machine: COPY --from an image takes
+# the one for the CPU that you build for.
 FROM --platform=$BUILDPLATFORM ghcr.io/udone-dev/udone:0.9 AS udone
 
 FROM --platform=$BUILDPLATFORM debian:stable-slim AS frontend
