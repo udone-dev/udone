@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `udone stats` prints the usage statistics udone counts on this machine, a month at a time: its version, the operating system and architecture, and how many times each command succeeded or failed, nothing about the app. Nothing is sent until you agree: once a month, after a command run in a terminal (never in CI), udone shows last month's totals and asks whether to send them, with yes, always, no or never. `udone stats on`, `off` and `ask` set it; `off` counts nothing and deletes what was counted.
+
 ## [v0.9.0] - 2026-12-28
 
 **`udone shot -compare` tells which pages a change reached.** It compares each shot with an earlier one and says which routes differ, by how many pixels and where, and exits with 1 if any does, so CI can fail on it. Shots hold still for it: the caret and animations stop before each.

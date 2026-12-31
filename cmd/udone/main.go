@@ -13,6 +13,7 @@
 //	udone shot [flags] [DIR] [ROUTE...]  write a PNG of each route, as a headless browser shows it
 //	udone env [flags] [DIR]    print the app as appenv JSON for udonels and tools
 //	udone upgrade              replace udone with the latest release
+//	udone stats [on|off|ask]   print the usage statistics udone counts, or set what it does with them
 //	udone version              print the version
 //
 // DIR is the app, the current directory by default. Flags come before it.
@@ -146,13 +147,16 @@ Packages:
 
 udone itself:
   upgrade              replace udone with the latest release
+  stats [on|off|ask]   print the usage statistics udone counts on this machine,
+                       or set whether it asks before sending last month's (ask),
+                       sends them (on) or counts nothing (off)
   version              print the version
 
 For editors and tools:
   env [flags] [DIR]    print the app as appenv JSON for udonels and other tools,
                        fetching its packages
 
-Flags of every command but fmt, upgrade and version:
+Flags of every command but fmt, upgrade, stats and version:
 ` + flags.String() + `
 Environment:
   UDONE_CACHE    the cache directory, where -cache is not given
@@ -201,6 +205,7 @@ type config struct {
 	inspect                                                bool
 	tests                                                  []string // the test files udone test names, if any
 	fmtArgs                                                []string // udone fmt's: its flags and paths, for udonels fmt
+	statsMode                                              string   // the mode udone stats sets, or "" to print
 	shot                                                   shotConfig
 	bench                                                  benchConfig
 }
@@ -223,7 +228,19 @@ type shotConfig struct {
 }
 
 func main() {
-	os.Exit(cli(os.Args[1:]))
+	args := os.Args[1:]
+	code := cli(args)
+	// Counted once the command is done, and after its output any question:
+	// never in the middle of dev. A usage error, 2, is no run. Nothing is
+	// sent after a command not counted, such as the env that editors run.
+	if len(args) > 0 && code != 2 {
+		s := newStats()
+		_, isOffline := http.DefaultTransport.(offline.Transport)
+		if s.count(args[0], code == 0) && !isOffline {
+			s.offer(context.Background())
+		}
+	}
+	os.Exit(code)
 }
 
 // cli runs the command in args and returns the exit code.
@@ -247,6 +264,12 @@ func cli(args []string) int {
 		return 0
 	case "version":
 		fmt.Println(versionLine())
+		return 0
+	case "stats":
+		if err := runStats(newStats(), cfg.statsMode, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "udone stats:", err)
+			return 1
+		}
 		return 0
 	}
 
@@ -366,6 +389,11 @@ func parse(args []string, stderr io.Writer) (config, error) {
 			return config{}, errors.New("udone upgrade takes no arguments; set UDONE_VERSION for a particular version")
 		}
 		return config{command: "upgrade"}, nil
+	case "stats":
+		if len(args) > 2 || len(args) == 2 && !slices.Contains([]string{statsOn, statsOff, statsAsk}, args[1]) {
+			return config{}, errors.New("usage: udone stats [on|off|ask]")
+		}
+		return config{command: "stats", statsMode: strings.Join(args[1:], "")}, nil
 	}
 	if cfg.command == "fmt" {
 		cache := defaultCache()
