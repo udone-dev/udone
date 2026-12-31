@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `udone build` fails if `UDONE_BROWSER` is set and that browser cannot be used: it does not start, nothing answers at its address, or the value is neither a full path nor a DevTools endpoint. It only warned, so a site could go out without its prerendered pages. Correct `UDONE_BROWSER`, or unset it: without it, a machine that has no browser udone can run still builds, with a warning.
+
 ### Removed
 
 - The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, take the image without a browser and add `RUN apk add --no-cache chromium` and `ENV UDONE_BROWSER=/usr/bin/chromium` to the build stage. See [Docker](https://docs.udone.dev/deploying#docker).

@@ -4,10 +4,12 @@
 // scripts have run. The scripts then draw the page again, in place of what was
 // written: this is not hydration.
 //
-// It is only an optimization: it writes what it can of each page and never
-// fails the build. A request the app makes to its own server for what the
-// build has no file for is held, never answered, so that what the app shows
-// while it waits is written: no backend is asked while the app is built.
+// It is only an optimization: it writes what it can of each page, and a page
+// that does not render, or a machine with no browser, does not fail the build.
+// A browser that UDONE_BROWSER names and that cannot be used does. A request
+// the app makes to its own server for what the build has no file for is held,
+// never answered, so that what the app shows while it waits is written: no
+// backend is asked while the app is built.
 //
 // The pages are found by following the app's links from /.
 package prerender
@@ -52,8 +54,8 @@ type Options struct {
 	// React says that the app is React's, which needs reactQuiet.
 	React   bool
 	Browser browser.Options
-	// NoBrowser, if not nil, says why Browser names no browser, as of a
-	// UDONE_BROWSER that is neither a path nor an endpoint: the pages are written as built.
+	// NoBrowser, if not nil, is the error of a UDONE_BROWSER that is neither
+	// a path nor an endpoint: Run fails with it once there is a page to render.
 	NoBrowser error
 }
 
@@ -180,9 +182,11 @@ type builtElement struct {
 
 // Run renders the pages of the app built into o.OutDir and writes each into
 // its file, as far as it rendered: one that shows nothing, and every page if
-// no browser can be had, stays as it was built. An index.html with nowhere to
-// render, as of a site with no app, is left alone. Run fails only if the
-// output cannot be read or written, or ctx ends.
+// udone has no browser to run, stays as it was built. An index.html with
+// nowhere to render, as of a site with no app, is left alone. Run fails only
+// if the output cannot be read or written, ctx ends, or the browser that
+// UDONE_BROWSER names cannot be used: then it removes index.html, so that the
+// output is not taken for a finished one.
 func Run(ctx context.Context, o Options) (rep Report, err error) {
 	indexFile := filepath.Join(o.OutDir, "index.html")
 	content, err := os.ReadFile(indexFile)
@@ -228,6 +232,9 @@ func Run(ctx context.Context, o Options) (rep Report, err error) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return rep, ctx.Err()
+		}
+		if o.NoBrowser != nil || o.Browser.Program != "" || o.Browser.Endpoint != nil {
+			return rep, errors.Join(err, os.Remove(indexFile))
 		}
 		rep.Warnings = append(rep.Warnings, "prerender: no browser to render the pages in, so they are written as they were built: "+err.Error())
 		return rep, nil

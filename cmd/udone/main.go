@@ -1211,8 +1211,7 @@ const prerenderWarning = "udone.prerender in package.json is no longer needed, a
 // prerenderPages renders the pages of the site app built into outDir, as cfg
 // says, into their HTML.
 func prerenderPages(ctx context.Context, cfg config, app fs.FS, outDir, cacheDir, runtime string) error {
-	// A UDONE_BROWSER that names no browser is only warned of: prerendering
-	// never fails the build.
+	// Run fails with noBrowser only if there is a page to render.
 	b, noBrowser := browserOptions("build", cacheDir)
 	o := prerender.Options{App: app, OutDir: outDir, Base: cfg.base, RendersInPlace: importmap.RendersInPlace(runtime), React: runtime == importmap.ReactPlugin, Browser: b, NoBrowser: noBrowser}
 	start := time.Now()

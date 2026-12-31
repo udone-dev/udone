@@ -132,7 +132,7 @@ func TestConnectBrowser_NotListening(t *testing.T) {
 
 	_, err = browser.Launch(ctx, browser.Options{Endpoint: u})
 
-	assert.ErrorContains(t, err, "UDONE_BROWSER: "+server.URL+"/json/version: ")
+	assert.ErrorContains(t, err, "UDONE_BROWSER="+server.URL+": "+server.URL+"/json/version: 404 Not Found\nSet UDONE_BROWSER to ")
 }
 
 // TestPage_DevToolsURL names the page at the host udone reached the browser

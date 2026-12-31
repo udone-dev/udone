@@ -7,6 +7,7 @@ package browser
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"runtime"
 )
@@ -47,7 +48,24 @@ func Launch(ctx context.Context, o Options) (*Browser, error) {
 			return nil, err
 		}
 	}
-	return startBrowser(ctx, exe, append([]string{"--headless"}, o.sandboxArgs()...))
+	return o.start(ctx, exe, "--headless")
+}
+
+// start starts the browser at exe with the arguments args and the sandbox's.
+func (o Options) start(ctx context.Context, exe string, args ...string) (*Browser, error) {
+	b, err := startBrowser(ctx, exe, append(args, o.sandboxArgs()...))
+	if err != nil && o.Program != "" {
+		return nil, namedError(o.Program, err)
+	}
+	return b, err
+}
+
+// fixNamed is what to do about a UDONE_BROWSER that is of no use.
+const fixNamed = "\nSet UDONE_BROWSER to the full path of a Chromium that starts on this machine, or to the DevTools endpoint of one that runs, or unset it to leave the choice to udone"
+
+// namedError is the error err of the browser that UDONE_BROWSER, value, names.
+func namedError(value string, err error) error {
+	return fmt.Errorf("UDONE_BROWSER=%s: %w%s", value, err, fixNamed)
 }
 
 // fetchShell is the chrome-headless-shell in o.CacheDir, fetched if it is not

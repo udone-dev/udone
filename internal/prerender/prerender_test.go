@@ -361,14 +361,13 @@ func TestBelow(t *testing.T) {
 	}
 }
 
-// TestRun_NoBrowser warns when there is no browser to render in, and leaves
-// the pages as they were built.
+// TestRun_NoBrowser warns when UDONE_BROWSER is not set and udone has no
+// browser, as here with no cache to keep one in, and leaves the pages as they
+// were built.
 func TestRun_NoBrowser(t *testing.T) {
-	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
-	require.NoError(t, err)
 	dir := apptest.App(t, map[string]string{"index.html": testPage})
 
-	rep, err := Run(t.Context(), Options{OutDir: dir, Browser: browser.Options{Endpoint: nowhere}})
+	rep, err := Run(t.Context(), Options{OutDir: dir})
 
 	require.NoError(t, err)
 	require.Len(t, rep.Warnings, 1)
@@ -382,19 +381,19 @@ func TestRun_NoBrowser(t *testing.T) {
 	assert.Equal(t, testPage, string(shell), "the host may be set to answer with it")
 }
 
-// TestRun_NoBrowserNamed warns, as with no browser, when the browser named is
-// none, as of a UDONE_BROWSER that is no endpoint.
-func TestRun_NoBrowserNamed(t *testing.T) {
+// TestRun_NamedBrowser fails when nothing listens at the endpoint that
+// UDONE_BROWSER names, and leaves no page that looks finished.
+func TestRun_NamedBrowser(t *testing.T) {
+	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
+	require.NoError(t, err)
 	dir := apptest.App(t, map[string]string{"index.html": testPage})
 
-	rep, err := Run(t.Context(), Options{OutDir: dir, NoBrowser: errors.New("UDONE_BROWSER=x is not a DevTools endpoint")})
+	rep, err := Run(t.Context(), Options{OutDir: dir, Browser: browser.Options{Endpoint: nowhere}})
 
-	require.NoError(t, err)
-	assert.Equal(t, []string{"prerender: no browser to render the pages in, so they are written as they were built: UDONE_BROWSER=x is not a DevTools endpoint"}, rep.Warnings)
-	page, err := os.ReadFile(filepath.Join(dir, "index.html"))
-	require.NoError(t, err)
-	assert.Equal(t, testPage, string(page))
-	assert.FileExists(t, filepath.Join(dir, "200.html"))
+	assert.ErrorContains(t, err, "UDONE_BROWSER=ws://127.0.0.1:1/devtools/browser/1: ")
+	assert.ErrorContains(t, err, "\nSet UDONE_BROWSER to ")
+	assert.Empty(t, rep.Warnings)
+	assert.NoFileExists(t, filepath.Join(dir, "index.html"))
 }
 
 func TestRun_Canceled(t *testing.T) {
@@ -411,12 +410,12 @@ func TestRun_Canceled(t *testing.T) {
 }
 
 // TestRun_NoMount leaves an index.html with nowhere to render alone, as of a
-// site with no app, and starts no browser.
+// site with no app, and starts no browser, nor fails for a bad UDONE_BROWSER.
 func TestRun_NoMount(t *testing.T) {
 	page := `<html><body><div id="root">Loading</div></body></html>`
 	dir := apptest.App(t, map[string]string{"index.html": page})
 
-	rep, err := Run(t.Context(), Options{OutDir: dir})
+	rep, err := Run(t.Context(), Options{OutDir: dir, NoBrowser: errors.New("UDONE_BROWSER=x")})
 
 	require.NoError(t, err)
 	assert.Empty(t, rep.Warnings)
@@ -426,10 +425,8 @@ func TestRun_NoMount(t *testing.T) {
 // TestRun_OwnFile keeps a file of the app's where the shell would be written.
 func TestRun_OwnFile(t *testing.T) {
 	dir := apptest.App(t, map[string]string{"index.html": testPage, "200.html": "its own"})
-	nowhere, err := url.Parse("ws://127.0.0.1:1/devtools/browser/1")
-	require.NoError(t, err)
 
-	_, err = Run(t.Context(), Options{App: os.DirFS(dir), OutDir: dir, Browser: browser.Options{Endpoint: nowhere}})
+	_, err := Run(t.Context(), Options{App: os.DirFS(dir), OutDir: dir})
 
 	require.NoError(t, err)
 	shell, err := os.ReadFile(filepath.Join(dir, "200.html"))

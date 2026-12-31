@@ -302,28 +302,26 @@ createRoot(document.getElementById("root")!).render(<h1>{location.pathname}</h1>
 }
 
 // TestBuild_Prerender_BadBrowser builds an app with a UDONE_BROWSER that is
-// no browser: the build warns, and writes the pages as they were
-// built.
+// no browser: the build fails, and leaves no page that looks finished.
 func TestBuild_Prerender_BadBrowser(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "chromium")
+	exits, err := os.Executable() // this test, which has none of a browser's flags
+	require.NoError(t, err)
 	tests := map[string]struct{ browser, want string }{
 		"neither a path nor an endpoint": {browser: "nowhere", want: "UDONE_BROWSER=nowhere is neither the full path of a browser nor a DevTools endpoint"},
-		"a path with no program":         {browser: missing, want: "start " + missing + ": "},
+		"a path with no program":         {browser: missing, want: "UDONE_BROWSER=" + missing + ": start " + missing + ": "},
+		"a program that exits":           {browser: exits, want: "UDONE_BROWSER=" + exits + ": " + exits + ": the browser exited (exit status 2) before it listened"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			app := exampleApp(t, "react", "")
 			t.Setenv("UDONE_BROWSER", tt.browser)
 
-			var err error
-			stderr := captureStderr(t, func() { err = buildApp(t, app) })
+			err := buildApp(t, app)
 
-			require.NoError(t, err)
-			assert.Contains(t, stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: "+tt.want)
-			home, err := os.ReadFile(filepath.Join(app, "dist", "index.html"))
-			require.NoError(t, err)
-			assert.Contains(t, string(home), `<div id="root"></div>`)
-			assert.FileExists(t, filepath.Join(app, "dist", "200.html"), "the host may be set to answer with it")
+			assert.ErrorContains(t, err, tt.want)
+			assert.ErrorContains(t, err, "\nSet UDONE_BROWSER to ")
+			assert.NoFileExists(t, filepath.Join(app, "dist", "index.html"))
 		})
 	}
 }

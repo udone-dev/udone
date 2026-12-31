@@ -31,7 +31,7 @@ func ParseEndpoint(value string) (*url.URL, error) {
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("UDONE_BROWSER=%s is neither the full path of a browser nor a DevTools endpoint, ws://host:port/devtools/browser/… or http://host:port: %w", value, err)
+		return nil, fmt.Errorf("UDONE_BROWSER=%s is neither the full path of a browser nor a DevTools endpoint, ws://host:port/devtools/browser/… or http://host:port: %w%s", value, err, fixNamed)
 	}
 	return u, nil
 }
@@ -45,12 +45,12 @@ func connectBrowser(ctx context.Context, u *url.URL) (*Browser, error) {
 	if u.Scheme == "http" || u.Scheme == "https" {
 		var err error
 		if ws, err = versionEndpoint(ctx, u); err != nil {
-			return nil, err
+			return nil, namedError(u.String(), err)
 		}
 	}
 	c, err := dialCDP(ctx, ws)
 	if err != nil {
-		return nil, fmt.Errorf("UDONE_BROWSER=%s: %w", u, err)
+		return nil, namedError(u.String(), err)
 	}
 	return &Browser{cdp: c}, nil
 }
@@ -67,7 +67,7 @@ func versionEndpoint(ctx context.Context, u *url.URL) (string, error) {
 		if err == nil {
 			parsed, err := url.Parse(ws)
 			if err != nil || (parsed.Scheme != "ws" && parsed.Scheme != "wss") {
-				return "", fmt.Errorf("UDONE_BROWSER: %s names %q, not a WebSocket URL", version, ws)
+				return "", fmt.Errorf("%s names %q, not a WebSocket URL", version, ws)
 			}
 			parsed.Host = u.Host
 			if u.Scheme == "https" {
@@ -77,7 +77,7 @@ func versionEndpoint(ctx context.Context, u *url.URL) (string, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return "", fmt.Errorf("UDONE_BROWSER: %s: %w", version, err)
+			return "", fmt.Errorf("%s: %w", version, err)
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
