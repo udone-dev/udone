@@ -51,5 +51,9 @@ git push origin site-2026-12-10
 A second one on the same day is `site-2026-12-10.2`. Releases of udone itself
 have `v*` tags and publish no site.
 
+After a release, first move the Dockerfiles in `web/src/docs/docker` and
+`examples/go-server` to its image: the sites are not published while they name
+another.
+
 The installers (`install/`) are served from udone.dev, so a fix to them needs
 publishing too.
