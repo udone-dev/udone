@@ -1017,6 +1017,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			if err := prerenderPages(ctx, cfg, reach.Site(os.DirFS(appDir), name), outDir, b, runtime); err != nil {
 				return err
 			}
+			if b != nil && b.Gone() && injectedBrowser() {
+				if ctx.Err() != nil { // Ctrl-C ends the browser too
+					return ctx.Err()
+				}
+				return errors.New("prerender: the browser that UDONE_BROWSER names was lost while the pages rendered: it crashed, or closed the connection. Build again, or unset UDONE_BROWSER for udone's default browser")
+			}
 			sources, err := build.WriteCSP(outDir)
 			if err != nil {
 				return err
@@ -1238,14 +1244,18 @@ func browserOptions(command, cacheDir string) (browser.Options, error) {
 	return o, nil
 }
 
+// injectedBrowser reports whether UDONE_BROWSER puts a browser in place of the
+// default: build fails without it, where it only warns without the default.
+func injectedBrowser() bool { return os.Getenv("UDONE_BROWSER") != "" }
+
 // prerenderWarning is the warning for an app that sets udone.prerender.
 const prerenderWarning = "udone.prerender in package.json is no longer needed, and changes nothing: build prerenders the pages the app's links reach from /; remove it"
 
 // prerenderBrowser starts the browser that build renders the pages of sites
-// in, before it writes anything: one that UDONE_BROWSER puts in place of the
-// default and that cannot be used fails the build, which leaves the last one as
-// it was. nil if no site has a page to render, or, with a warning, if the
-// default cannot be used.
+// in. It fails if one that UDONE_BROWSER puts in place of the default cannot be
+// used: called before anything is written, it leaves the last build as it was.
+// nil if no site has a page to render, or, with a warning, if the default
+// cannot be used.
 func prerenderBrowser(ctx context.Context, appDir string, sites []string, cacheDir string) (*browser.Browser, error) {
 	app := os.DirFS(appDir)
 	if !slices.ContainsFunc(sites, func(name string) bool { return prerender.HasPage(reach.Site(app, name)) }) {
@@ -1261,7 +1271,7 @@ func prerenderBrowser(ctx context.Context, appDir string, sites []string, cacheD
 		return b, nil
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case o.Program != "" || o.Endpoint != nil:
+	case injectedBrowser():
 		return nil, fmt.Errorf("prerender: %w", err)
 	}
 	fmt.Fprintf(os.Stderr, "warning: prerender: no browser to render the pages in, so they are written as they were built: %v\n", err)

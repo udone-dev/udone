@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/browser"
 	"github.com/foalk-inc/udone/internal/browser/browsertest"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
@@ -105,10 +106,9 @@ func TestBuild_Sites(t *testing.T) {
 	}
 }
 
-// TestBuild_BrowserGone builds an app whose browser goes, as the first of two
-// sites is to render, or while the only one compiles: what is still to render
-// is prerendered all the same, or, if the browser UDONE_BROWSER names does not
-// come back, the build fails.
+// TestBuild_BrowserGone builds an app whose browser, one that UDONE_BROWSER
+// names, goes. While the site compiles, it is reached again, or the build
+// fails. While the first of two sites renders, the build fails.
 func TestBuild_BrowserGone(t *testing.T) {
 	b := browsertest.Launch(t)
 	defer func() { assert.NoError(t, b.Stop()) }()
@@ -137,10 +137,9 @@ func TestBuild_BrowserGone(t *testing.T) {
 		wantErr   string
 		want      map[string]string // in the page of each output
 	}{
-		"after a site, and comes back": {comesBack: true, wantErr: "warning: prerender: / was not rendered", want: map[string]string{"docs.dist": ">docs</div>"}},
-		"after a site, and stays away": {wantCode: 1, wantErr: "udone: prerender: UDONE_BROWSER=ws://", want: map[string]string{"docs.dist": "the last docs"}},
-		"compiling, and comes back":    {compiling: true, comesBack: true, want: map[string]string{"dist": ">www</div>"}},
-		"compiling, and stays away":    {compiling: true, wantCode: 1, wantErr: "udone: prerender: UDONE_BROWSER=ws://"},
+		"rendering":                 {comesBack: true, wantCode: 1, wantErr: "udone: prerender: the browser that UDONE_BROWSER names was lost while the pages rendered", want: map[string]string{"docs.dist": "the last docs"}},
+		"compiling, and comes back": {compiling: true, comesBack: true, want: map[string]string{"dist": ">www</div>"}},
+		"compiling, and stays away": {compiling: true, wantCode: 1, wantErr: "udone: prerender: UDONE_BROWSER=ws://"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -203,4 +202,30 @@ func TestBuild_BrowserGone(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLivePrerenderBrowser_Default starts the default browser again once it
+// has gone, as for the site after the one it crashed on.
+func TestLivePrerenderBrowser_Default(t *testing.T) {
+	require.NoError(t, browsertest.Launch(t).Stop()) // only to skip the test without a browser
+	closes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if assert.NoError(t, err) {
+			assert.NoError(t, conn.CloseNow())
+		}
+	}))
+	defer closes.Close()
+	u, err := url.Parse("ws" + strings.TrimPrefix(closes.URL, "http"))
+	require.NoError(t, err)
+	gone, err := browser.Launch(t.Context(), browser.Options{Endpoint: u})
+	require.NoError(t, err)
+	require.Eventually(t, gone.Gone, 10*time.Second, time.Millisecond)
+	t.Setenv("UDONE_BROWSER", "")
+
+	b, err := livePrerenderBrowser(t.Context(), gone, exampleApp(t, "react", ""), []string{""}, browsertest.Cache(t))
+
+	require.NoError(t, err)
+	require.NotNil(t, b)
+	assert.False(t, b.Gone())
+	assert.NoError(t, b.Stop())
 }

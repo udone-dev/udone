@@ -48,7 +48,7 @@ func TestParseEndpoint(t *testing.T) {
 	}
 }
 
-// TestEndpoint_Secrets keeps the password and the token of an endpoint that
+// TestEndpoint_Secrets keeps the user, the password and the token of an endpoint that
 // is of no use out of the error.
 func TestEndpoint_Secrets(t *testing.T) {
 	refuses := httptest.NewServer(http.NotFoundHandler())
@@ -60,13 +60,15 @@ func TestEndpoint_Secrets(t *testing.T) {
 	t.Cleanup(namesNone.Close)
 	at := func(server *httptest.Server) string { return strings.TrimPrefix(server.URL, "http://") }
 	tests := map[string]struct{ value, want string }{
-		"nothing listens":                {value: "ws://me:hunter2@127.0.0.1:1/devtools/browser/1?token=hunter2", want: "UDONE_BROWSER=ws://me:xxxxx@127.0.0.1:1/devtools/browser/1?xxxxx: "},
-		"nothing listens, http":          {value: "http://me:hunter2@127.0.0.1:1?token=hunter2", want: "UDONE_BROWSER=http://me:xxxxx@127.0.0.1:1?xxxxx: "},
+		"nothing listens":                {value: "ws://me:hunter2@127.0.0.1:1/devtools/browser/1?token=hunter2", want: "UDONE_BROWSER=ws://xxxxx@127.0.0.1:1/devtools/browser/1?xxxxx: "},
+		"nothing listens, http":          {value: "http://me:hunter2@127.0.0.1:1?token=hunter2", want: "UDONE_BROWSER=http://xxxxx@127.0.0.1:1?xxxxx: "},
 		"no WebSocket there":             {value: "ws://me:hunter2@" + at(refuses) + "/?token=hunter2", want: "/?xxxxx: "},
 		"no DevTools there":              {value: "http://me:hunter2@" + at(refuses) + "?token=hunter2", want: "?xxxxx: /json/version: 404 Not Found"},
 		"no WebSocket URL named":         {value: "http://me:hunter2@" + at(namesNone) + "?token=hunter2", want: "?xxxxx: /json/version names no WebSocket URL"},
-		"another scheme":                 {value: "ftp://me:hunter2@host?token=hunter2", want: "UDONE_BROWSER=ftp://me:xxxxx@host?xxxxx is neither"},
-		"no scheme":                      {value: "me:hunter2@host?token=hunter2", want: "UDONE_BROWSER=me:xxxxx@host?xxxxx is neither"},
+		"another scheme":                 {value: "ftp://me:hunter2@host?token=hunter2", want: "UDONE_BROWSER=ftp://xxxxx@host?xxxxx is neither"},
+		"no scheme":                      {value: "me:hunter2@host?token=hunter2", want: "UDONE_BROWSER=… is neither"},
+		"a token for a user":             {value: "ws://hunter2@127.0.0.1:1/", want: "UDONE_BROWSER=ws://xxxxx@127.0.0.1:1/: "},
+		"one slash":                      {value: "ws:/me:hunter2@host", want: "UDONE_BROWSER=… is neither"},
 		"a password that is not escaped": {value: "ws://me:hunter2#@host?token=hunter2", want: "UDONE_BROWSER=… is neither"},
 	}
 	for name, tt := range tests {

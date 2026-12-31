@@ -44,18 +44,22 @@ func ParseEndpoint(value string) (*url.URL, error) {
 	return u, nil
 }
 
-// withoutSecrets is u for an error, which may end in CI's log: without its
-// password and its query, which may be a token.
+// withoutSecrets is u for an error, which may end in CI's log: without its user
+// and its query, either of which may be a token. It is "…" if what is no user
+// to net/url may be one, as in user:password@host or ws:/user:password@host.
 func withoutSecrets(u *url.URL) string {
+	if strings.Contains(u.Opaque+u.Path, "@") {
+		return "…"
+	}
 	shown := *u
+	if shown.User != nil {
+		shown.User = url.User("xxxxx") // as net/url writes a password it leaves out
+	}
 	if shown.RawQuery != "" {
-		shown.RawQuery = "xxxxx" // as Redacted writes a password
+		shown.RawQuery = "xxxxx"
 	}
 	shown.Fragment, shown.RawFragment = "", ""
-	if _, host, ok := strings.Cut(shown.Opaque, "@"); ok { // user:password@host, with no scheme
-		shown.Opaque = "xxxxx@" + host
-	}
-	return shown.Redacted()
+	return shown.String()
 }
 
 // endpointError is the error err of the browser at u, which UDONE_BROWSER
