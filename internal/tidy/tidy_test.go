@@ -665,3 +665,47 @@ func TestImports(t *testing.T) {
 		})
 	}
 }
+
+func TestSheetsOnly(t *testing.T) {
+	const manifest = `{"udone":{"plugins":["tailwind"]},"dependencies":{"shadcn":"^4","tw-animate-css":"^1","react":"^19"},"devDependencies":{"tailwindcss":"^4"}}`
+	tests := map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"what only a style sheet imports": {
+			files: map[string]string{
+				"index.css": `@import "tailwindcss"; @import "tw-animate-css"; @import "shadcn/tailwind.css";`,
+				"main.tsx":  `import { createRoot } from "react-dom/client"; import "./index.css";`,
+			},
+			want: []string{"shadcn", "tw-animate-css"},
+		},
+		"what a module imports too": {
+			files: map[string]string{
+				"index.css": `@import "shadcn/tailwind.css";`,
+				"main.ts":   `import { registry } from "shadcn/registry";`,
+			},
+		},
+		"what a style sheet imports, not declared": {
+			files: map[string]string{"index.css": `@import "other/x.css";`},
+		},
+		"a file beside the sheet": {
+			files: map[string]string{"index.css": `@import "shadcn/tailwind.css";`, "shadcn/tailwind.css": ``},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"package.json": manifest}
+			for name, content := range tt.files {
+				files["src/"+name] = content
+			}
+			app := apptest.App(t, files)
+			m, err := npm.ParseManifest([]byte(manifest))
+			require.NoError(t, err)
+
+			got, err := SheetsOnly(app, m)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

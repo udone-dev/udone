@@ -35,6 +35,10 @@ type lockPackage struct {
 	Scripts              bool     `json:"scripts"`
 	Bin                  bool     `json:"bin"`
 	Tarball              *string  `json:"tarball"`
+	// SheetsOnly is that the package was locked for its style sheets, which
+	// are all the app loads of it, and its dependencies were not: see
+	// Manifest.ForSheets. Only a package that has some is so marked.
+	SheetsOnly bool `json:"sheetsOnly"`
 }
 
 // readLock gives the packages that reqs ("name@range") reach in lock, and the
@@ -53,11 +57,11 @@ func readLock(reqs []string, lock []byte, jsrRegistry string, frozen bool) (pack
 	if file.Version != "5" {
 		return nil, nil, fmt.Errorf("js.lock: unsupported version %q; run udone tidy -u, which makes it again with the newest versions", file.Version)
 	}
-	roots, err := file.declare(reqs, frozen)
+	roots, sheets, err := file.declare(reqs, frozen)
 	if err != nil {
 		return nil, nil, err
 	}
-	reached, err := file.reach(roots)
+	reached, err := file.reach(roots, sheets)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -100,9 +104,10 @@ func readLock(reqs []string, lock []byte, jsrRegistry string, frozen bool) (pack
 	return packages, []byte(printed), nil
 }
 
-// declare gives the ids that reqs have in the lock, and leaves the lock's
+// declare gives the ids that reqs have in the lock, of which sheets are those
+// of packages that only style sheets @import, and leaves the lock's
 // specifiers with theirs only.
-func (f *lockFile) declare(reqs []string, frozen bool) (roots []string, err error) {
+func (f *lockFile) declare(reqs []string, frozen bool) (roots []string, sheets map[string]bool, err error) {
 	locked := map[string]string{} // the lock's keys, by what they mean
 	for key := range f.Specifiers {
 		name, text, ok := splitNameAt(strings.TrimPrefix(key, "npm:"))
@@ -110,12 +115,13 @@ func (f *lockFile) declare(reqs []string, frozen bool) (roots []string, err erro
 			locked[name+"@"+meaning(text)] = key
 		}
 	}
-	wanted := map[string]bool{}
+	wanted, sheets := map[string]bool{}, map[string]bool{}
 	var missing, extra []string
 	for _, req := range reqs {
+		req, forSheets := strings.CutPrefix(req, sheetsPrefix)
 		name, text, ok := splitNameAt(req)
 		if !ok {
-			return nil, fmt.Errorf("%s: expected name@range", req)
+			return nil, nil, fmt.Errorf("%s: expected name@range", req)
 		}
 		key, ok := locked[name+"@"+meaning(text)]
 		if !ok {
@@ -124,6 +130,9 @@ func (f *lockFile) declare(reqs []string, frozen bool) (roots []string, err erro
 		}
 		wanted[key] = true
 		roots = append(roots, name+"@"+f.Specifiers[key])
+		if forSheets {
+			sheets[name+"@"+f.Specifiers[key]] = true
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(f.Specifiers)) {
 		if !wanted[key] {
@@ -131,16 +140,19 @@ func (f *lockFile) declare(reqs []string, frozen bool) (roots []string, err erro
 		}
 	}
 	if len(missing) > 0 || frozen && len(extra) > 0 {
-		return nil, fmt.Errorf("js.lock does not match package.json (not locked: %q, no longer declared: %q); run udone tidy", missing, extra)
+		return nil, nil, fmt.Errorf("js.lock does not match package.json (not locked: %q, no longer declared: %q); run udone tidy", missing, extra)
 	}
 	for _, key := range extra {
 		delete(f.Specifiers, key)
 	}
-	return roots, nil
+	return roots, sheets, nil
 }
 
-// reach gives the ids that roots reach.
-func (f *lockFile) reach(roots []string) (map[string]bool, error) {
+// reach gives the ids that roots reach. A package locked without its
+// dependencies, as SheetsOnly says, has to be one of sheets, the roots that
+// only style sheets @import, and no package's dependency: else the app
+// loads its modules now, and the lock lacks what they import.
+func (f *lockFile) reach(roots []string, sheets map[string]bool) (map[string]bool, error) {
 	// A dependency written as a name alone is the package of that name.
 	versionByName := map[string]string{}
 	for _, id := range slices.Sorted(maps.Keys(f.NPM)) {
@@ -150,7 +162,7 @@ func (f *lockFile) reach(roots []string) (map[string]bool, error) {
 		}
 		versionByName[name] = version
 	}
-	reached := map[string]bool{}
+	reached, depended := map[string]bool{}, map[string]bool{}
 	for queue := slices.Clone(roots); len(queue) > 0; {
 		id := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
@@ -171,6 +183,12 @@ func (f *lockFile) reach(roots []string) (map[string]bool, error) {
 				return nil, fmt.Errorf("js.lock: %s depends on %s, which is not there; run udone tidy -u", id, dep)
 			}
 			queue = append(queue, target)
+			depended[target] = true
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(reached)) {
+		if f.NPM[id].SheetsOnly && (!sheets[id] || depended[id]) {
+			return nil, fmt.Errorf("js.lock has %s for its style sheets only, without its dependencies, but the app now loads its modules; run udone tidy", id)
 		}
 	}
 	return reached, nil
@@ -356,6 +374,7 @@ func printPackage(b *bytes.Buffer, p lockPackage, multiple map[string]bool) erro
 	flag("deprecated", p.Deprecated)
 	flag("scripts", p.Scripts)
 	flag("bin", p.Bin)
+	flag("sheetsOnly", p.SheetsOnly)
 	if p.Tarball != nil {
 		field("tarball")
 		writeString(b, *p.Tarball)

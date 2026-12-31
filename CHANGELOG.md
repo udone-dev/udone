@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A few errors that said only what udone does not support now say what to do: an import of a Vite package, a CSS module that uses Tailwind or composes from another file, and a package's CSS module. The docs' Scope page lists the rules that udone's errors come from, under "What udone does not do, and why" (#681).
 
+### Removed
+
+- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, take the image without a browser and add `RUN apk add --no-cache chromium` and `ENV UDONE_BROWSER=/usr/bin/chromium` to the build stage. See [Docker](https://docs.udone.dev/deploying#docker).
+
+### Fixed
+
+- `udone tidy` resolves an app that shadcn/ui sets up, with `@import "shadcn/tailwind.css";` in its style sheet: a package that only style sheets under `src` `@import`, and no module there mentions, is locked for its sheets, without its dependencies, which the page never loads. Those of shadcn, its command-line tool's, asked for several versions of eight packages, and `tidy` stopped on them. `js.lock` marks such a package `"sheetsOnly": true`; once a module imports it, `tidy` resolves its dependencies as before, and `dev` and `build` say to run it (#655).
+
 ## [v0.9.0] - 2026-12-28
 
 **`udone shot -compare` tells which pages a change reached.** It compares each shot with an earlier one and says which routes differ, by how many pixels and where, and exits with 1 if any does, so CI can fail on it. Shots hold still for it: the caret and animations stop before each.

@@ -140,6 +140,12 @@ func TestReadLock_Refused(t *testing.T) {
 		"a package not there":               {reqs: a, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"}}`, wantErr: "a@1.0.0 is asked for"},
 		"a JSR package without its tarball": {reqs: []string{"@jsr/a__b@1.0.0"}, lock: oneLocked("@jsr/a__b", ""), wantErr: "run udone tidy -u"},
 		"a JSR package's tarball elsewhere": {reqs: []string{"@jsr/a__b@1.0.0"}, lock: oneLocked("@jsr/a__b", "https://registry.npmjs.org/@jsr/a__b/-/a__b-1.0.0.tgz"), wantErr: "run udone tidy -u"},
+		"a package locked for its sheets, whose modules the app loads now": {reqs: a, lock: field("sheetsOnly", "true"), wantErr: "a@1.0.0 for its style sheets only"},
+		"a package locked for its sheets, that another depends on now": {
+			reqs:    []string{"sheets:a@1", "b@1"},
+			lock:    `{"version":"5","specifiers":{"npm:a@1":"1.0.0","npm:b@1":"1.0.0"},"npm":{"a@1.0.0":{"sheetsOnly":true},"b@1.0.0":{"dependencies":["a"]}}}`,
+			wantErr: "a@1.0.0 for its style sheets only",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -162,6 +168,10 @@ func TestReadLock_Taken(t *testing.T) {
 		"the npm registry's tarball":           {reqs: []string{"a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{"tarball":"https://registry.npmjs.org/a/-/a-1.0.0.tgz"}}}`, packages: 1},
 		"an optional peer not locked":          {reqs: []string{"a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{"optionalPeers":["b"]}}}`, packages: 1},
 		"one range declared twice":             {reqs: []string{"a@^1.0.0", "a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{}}}`, packages: 1},
+		"a package for its sheets":             {reqs: []string{"sheets:a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{"sheetsOnly":true}}}`, packages: 1},
+		"a package for its sheets, locked with its dependencies": {
+			reqs: []string{"sheets:a@1"}, lock: `{"version":"5","specifiers":{"npm:a@1":"1.0.0"},"npm":{"a@1.0.0":{"dependencies":["b"]},"b@1.0.0":{}}}`, packages: 2,
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
