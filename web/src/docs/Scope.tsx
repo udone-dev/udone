@@ -99,7 +99,7 @@ export default function Scope() {
           The modules that <code>index.html</code> loads, what they import, and what that imports in
           turn, are resolved.
         </li>
-        <li data-since="1.0.0">
+        <li data-since="0.10.0">
           A package that only a style sheet <code>@import</code>s has its style sheets fetched, and
           those they <code>@import</code>, but not its JavaScript dependencies.
         </li>
