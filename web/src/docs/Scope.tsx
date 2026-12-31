@@ -67,7 +67,7 @@ const rules: readonly Rule[] = [
   {
     rule: "What the page loads is below src.",
     body:
-      'An import of a file outside src, or of a test, stops. Import the app\'s own files as "#/...", with "imports": { "#/*": "./src/*" } in package.json; @/ and relative imports work too, and ~/ stops tidy.',
+      'An import of a file outside src, or of a test, stops. Import the app\'s own files as "#/...", with "imports": { "#/*": "./src/*" } in package.json; relative imports work too, and so does @/, which is deprecated. ~/ stops tidy.',
     link: { href: `${repo}/discussions/431`, label: "Why" },
   },
   {
