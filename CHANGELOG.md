@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The Docker images with a browser, `ghcr.io/udone-dev/udone:<version>-chromium`, are no longer published. Those there are stay, and the tag `chromium` stays at 0.9. To prerender in a container, take the image without a browser and add `RUN apk add --no-cache chromium` and `ENV UDONE_BROWSER=/usr/bin/chromium` to the build stage. See [Docker](https://docs.udone.dev/deploying#docker).
+
 ### Fixed
 
 - `udone tidy` resolves an app that shadcn/ui sets up, with `@import "shadcn/tailwind.css";` in its style sheet: a package that only style sheets under `src` `@import`, and no module there mentions, is locked for its sheets, without its dependencies, which the page never loads. Those of shadcn, its command-line tool's, asked for several versions of eight packages, and `tidy` stopped on them. `js.lock` marks such a package `"sheetsOnly": true`; once a module imports it, `tidy` resolves its dependencies as before, and `dev` and `build` say to run it (#655).

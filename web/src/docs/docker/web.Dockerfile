@@ -1,4 +1,6 @@
-FROM ghcr.io/udone-dev/udone:0.8-chromium AS frontend
+FROM --platform=$BUILDPLATFORM ghcr.io/udone-dev/udone:0.9 AS frontend
+RUN apk add --no-cache chromium
+ENV UDONE_BROWSER=/usr/bin/chromium
 WORKDIR /app
 COPY . .
 RUN --mount=type=cache,target=/root/.cache/udone udone build
