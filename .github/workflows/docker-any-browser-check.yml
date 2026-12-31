@@ -1,0 +1,21 @@
+name: Docker any browser check
+
+# Temporary, on its own branch only. Uses the published image, for both CPUs.
+on:
+  push:
+    branches: [docker-any-browser-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash docker/check.sh
