@@ -118,7 +118,7 @@ func TestMake_PackageStyleSheet_Unsupported(t *testing.T) {
 		},
 		"a CSS module": {
 			main: `import "greet/style.module.css";`, index: `export const greet = 1;`,
-			want: `src/main.ts imports "greet/style.module.css": CSS modules are not supported`,
+			want: `src/main.ts imports "greet/style.module.css", a CSS module of a package, which udone does not load`,
 		},
 		"importing another package's sheet": {
 			main: `import "greet/themed.css";`, index: `export const greet = 1;`,

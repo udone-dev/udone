@@ -32,10 +32,9 @@ const released = { version: "0.9.0", date: "2026-12-28" };
 const milestones: readonly Milestone[] = [
   {
     title: "0.10.0",
-    summary: "Shots of every state, not only of pages.",
+    summary: "What udone does, and does not, written down.",
     milestone: 9,
     items: [
-      { name: "A shot of any state a test reaches", issues: [662] },
       { name: "The promise, in the docs", issues: [541] },
     ],
   },
